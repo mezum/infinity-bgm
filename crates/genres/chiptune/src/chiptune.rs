@@ -9,7 +9,7 @@ use crate::compose::Plan;
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{adsr, synth};
 use crate::score::Scale::{self, *};
-use crate::score::{Instrument, Score};
+use crate::score::{Draft, Instrument};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
@@ -417,10 +417,10 @@ const FORMS: &[FormTemplate] = &[
 /// 2A03 のパルスは 2 本 (docs/genres/chiptune.md 10 章): 1 本目は主旋律 (`lead`・`lead_alt`)、2 本目は小節ごとに
 /// エコー / ハモリ (`pulse2`) > アルペジオ (`arp`) > 主旋律に重ねたハモリ (`lead` の `harm*`) のどれか 1 つだけ。
 /// `pulse2` の鳴る小節からアルペジオを外し、`pulse2` かアルペジオの鳴る小節にかかる主旋律のハモリを外す
-fn two_pulses(s: &mut Score, _: &Plan) {
+fn two_pulses(s: &mut Draft, _: &Plan) {
     use crate::compose::stats;
     use std::collections::BTreeSet;
-    let bars = |s: &Score, t: &str| -> BTreeSet<u32> {
+    let bars = |s: &Draft, t: &str| -> BTreeSet<u32> {
         stats::expand(s, t)
             .iter()
             .flat_map(|e| {

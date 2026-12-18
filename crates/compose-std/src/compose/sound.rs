@@ -2414,7 +2414,7 @@ pub fn swap_inst(b: &mut Builder, track: &str, inst: Instrument, volume: f32) {
 
 /// 主旋律のまとまり (`lead`・`riff`・名前が `lead` で始まる層) のシンセを、声の内側で 4 倍のレートで回す (`oversample`。
 /// 発振器の折り返しを減らす。docs/sound_baseline.md「発振器の折り返し」)。譜面にした後 (`Hooks::finish`) に呼ぶ
-pub fn oversample_leads(s: &mut crate::score::Score) {
+pub fn oversample_leads(s: &mut crate::score::Draft) {
     for t in s.tracks.iter_mut() {
         if let Instrument::Synth(p) = &mut t.inst
             && (t.name == "riff" || t.name.starts_with("lead"))

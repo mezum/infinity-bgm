@@ -23,7 +23,7 @@ use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument, Placement, Pos, Score};
+use crate::score::{Draft, Follow, Instrument, Placement, Pos};
 use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
 
 pub const DEF: GenreDef = GenreDef {
@@ -723,7 +723,7 @@ fn kick_tune(p: &Plan) -> f32 {
 
 /// ランブルの大きさを揃える (`Hooks::finish`)。主題の無い曲 ([`themed`]) は、ドロップの中 (最後の小節を除く) の sus を三和音に戻す
 /// (sus は主題の頂点に合わせて置いたもの。主題を外すと頂点の無い所に残る)
-fn finish(s: &mut Score, p: &Plan) {
+fn finish(s: &mut Draft, p: &Plan) {
     use crate::score::Quality as Q;
     if !themed(p) {
         let inside: Vec<u32> = p

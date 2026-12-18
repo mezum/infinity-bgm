@@ -8,14 +8,14 @@
 //! `SEG` (8192 フレーム) のチャンクごとに描く。入力の描き終わったノードから並列に描ける ([`Renderer::set_threads`])。
 //! スレッド数・チャンクの大きさで PCM は変わらない。
 
-use crate::fx::{Fx, FxSpec};
+use crate::fx::FxSpec;
 use crate::graph::Graph;
 use crate::score::{
     Curve, KeyChange, Placement, Pos, ResolvedChord, Root, Scale, Score, SectionKind, Token,
     Transform, degree_to_midi,
 };
 use crate::synth::param_index;
-use ibgm_sdk::{BlockEvent, MAX_BLOCK, Source};
+use ibgm_sdk::{BlockEvent, MAX_BLOCK};
 
 pub const SAMPLE_RATE: u32 = 48_000;
 
@@ -298,8 +298,8 @@ pub(crate) enum Target {
 }
 
 pub(crate) struct Lane {
+    /// 出力の名前 (配置の `out:`)
     pub(crate) param: String,
-    pub(crate) target: Target,
     /// (サンプル位置, 値, 次の点まで指数補間するか)
     pts: Vec<(u64, f32, bool)>,
     i: usize,
@@ -327,8 +327,8 @@ impl Lane {
     }
 }
 
-/// "volume" / "pan" / "input" / "fx.<種類か番号>.<名前>" / それ以外は音源のプロパティ
-fn parse_target(
+/// "volume" / "pan" / "input" / "fx.<種類か番号>.<名前>" / それ以外は音源のプロパティ (作曲のまとまりの `param:`)
+pub(crate) fn parse_target(
     param: &str,
     fx: &[FxSpec],
     inst: Option<&crate::score::Instrument>,
@@ -508,14 +508,8 @@ impl Resolved<'_> {
         Ok(evs)
     }
 
-    /// env clip の配置 → オートメーションレーン (param ごとに 1 本)
-    pub(crate) fn lanes(
-        &self,
-        ps: &[Placement],
-        fx: &[FxSpec],
-        inst: Option<&crate::score::Instrument>,
-        path: &str,
-    ) -> Result<Vec<Lane>, String> {
+    /// env clip の配置 → オートメーションレーン (出力の名前 `out:` ごとに 1 本、最初に現れた順)
+    pub(crate) fn lanes(&self, ps: &[Placement], path: &str) -> Result<Vec<Lane>, String> {
         let mut lanes: Vec<Lane> = vec![];
         for (pi, p) in ps.iter().enumerate() {
             let clip = &self.score.clips[&p.clip];
@@ -527,11 +521,8 @@ impl Resolved<'_> {
             let li = match lanes.iter().position(|l| &l.param == param) {
                 Some(i) => i,
                 None => {
-                    let target =
-                        parse_target(param, fx, inst).map_err(|e| format!("{path}: {e}"))?;
                     lanes.push(Lane {
                         param: param.clone(),
-                        target,
                         pts: vec![],
                         i: 0,
                     });
@@ -561,6 +552,8 @@ impl Resolved<'_> {
 /// インクリメンタルレンダラ。譜面を配線 (`lower`) に下ろし、配線のエンジン (`graph`) で描く
 pub struct Renderer {
     tl: Timeline,
+    /// 配線の確定で見つけた警告 (描画は続ける。docs/node_graph.md 4.12)
+    warnings: Vec<String>,
     meta: RenderMeta,
     graph: Graph,
     /// 出力の遅れ (renderer の入力の遅れ。トラックのチェーン・マスターのエフェクト・先読みの和)。描いた頭のこの長さを捨て、
@@ -599,6 +592,8 @@ pub struct Rendered {
     pub meta: RenderMeta,
     /// renderer に届いた NaN・無限大の数 (その値は 0 にした。docs/node_graph.md 10.3 の N1)
     pub nonfinite: u64,
+    /// 配線の確定で見つけた警告 ([`Renderer::warnings`])
+    pub warnings: Vec<String>,
 }
 
 /// 譜面を一括でレンダリングする (1 スレッド)
@@ -619,6 +614,7 @@ pub fn render_with(
     Ok(Rendered {
         pcm,
         nonfinite: r.nonfinite(),
+        warnings: r.warnings.clone(),
         meta: r.meta,
     })
 }
@@ -724,10 +720,11 @@ impl Renderer {
     ) -> Result<Renderer, String> {
         let sr = SAMPLE_RATE as f32;
         let (res, total) = resolve(score)?;
-        let mut defs = crate::lower::lower(score, &res, total, sr)?;
+        let (mut defs, warnings) = crate::lower::lower(score, &res, total, sr)?;
         edit(&mut defs);
         let graph = Graph::new(defs, chunk)?;
         Ok(Renderer {
+            warnings,
             meta: meta_of(score, &res, total),
             tl: res.tl,
             head: graph.head() as u64,
@@ -744,6 +741,11 @@ impl Renderer {
 
     pub fn meta(&self) -> &RenderMeta {
         &self.meta
+    }
+
+    /// 配線の確定で見つけた警告 (renderer の直前が limiter でない、など。呼び出し側が標準エラーや GUI に 1 回出す)
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 
     pub fn total_frames(&self) -> u64 {
@@ -821,10 +823,11 @@ impl Renderer {
         for s in stems.iter_mut() {
             s[..frames * 2].fill(0.0);
         }
-        let wires = self.graph.wires(crate::lower::MASTER);
+        let wires = self.graph.wires("master");
         self.deliver(out, |me, done, at, k| {
-            for (ti, w) in wires.iter().enumerate() {
-                if let (Some(s), Some(w)) = (stems.get_mut(group[ti]), w) {
+            // mixer のポートは in[0..n] の後に weight[0..n] (トラックは in の分だけ)
+            for (&g, w) in group.iter().zip(&wires) {
+                if let (Some(s), Some(w)) = (stems.get_mut(g), w) {
                     me.graph.read(*w, |b| {
                         let [l, r] = b else {
                             unreachable!("mixer の入力はステレオ")
@@ -865,90 +868,35 @@ pub(crate) fn balance(vol: f32, pan: f32) -> (f32, f32) {
     (vol * (1.0 - pan).min(1.0), vol * (1.0 + pan).min(1.0))
 }
 
-/// エフェクトを作り、source の参照 (duck / notepan のトリガー、comp のサイドチェイン) を解決する。
-/// me はそのチェーンを持つトラック (マスターなら None)
-pub(crate) fn build_fx(
-    specs: &[FxSpec],
-    score: &Score,
-    events: &[Vec<Event>],
-    sr: f32,
-    path: &str,
-    me: Option<usize>,
-) -> Result<Vec<Fx>, String> {
-    specs
-        .iter()
-        .enumerate()
-        .map(|(i, spec)| {
-            let kind = spec.kind();
-            let src = match spec.source() {
-                None => None,
-                Some("") => match kind.source() {
-                    Source::Notes {
-                        self_if_empty: true,
-                    } => Some(me.ok_or_else(|| {
-                        format!(
-                            "{path}.fx[{i}]: マスターの {} には source が必要です",
-                            spec.name()
-                        )
-                    })?),
-                    // comp: 自分の入力で検出、duck: 参照しない
-                    _ => None,
-                },
-                Some(name) => Some(
-                    score
-                        .tracks
-                        .iter()
-                        .position(|t| t.name == name)
-                        .ok_or_else(|| {
-                            format!(
-                                "{path}.fx[{i}]: {} の source トラック '{name}' がありません",
-                                spec.name()
-                            )
-                        })?,
-                ),
-            };
-            let mut trig = vec![];
-            if let (Some(ti), Source::Notes { .. }) = (src, kind.source()) {
-                trig = events[ti]
-                    .iter()
-                    .filter(|e| matches!(e.ev, Ev::On { .. }))
-                    .map(|e| e.frame)
-                    .collect();
-                trig.dedup();
-            }
-            let mut fx = Fx::new(spec, sr, trig).map_err(|e| format!("{path}.fx[{i}]: {e}"))?;
-            if kind.source() == Source::Signal {
-                if src.is_some() && src == me {
-                    return Err(format!(
-                        "{path}.fx[{i}]: {} の source に自分自身は指定できません (省略すると自分の入力で検出します)",
-                        spec.name()
-                    ));
-                }
-                fx.sc = src;
-            }
-            Ok(fx)
-        })
-        .collect()
-}
-
-/// クラップの前打ち (D7): ノートオンは拍の位置のまま、`pre` に前打ちの長さを渡す。音源は前打ちから鳴らし、主バーストは
-/// その長さだけ後ろに出る。返す値 (前打ちの長さ) を音源のノードの遅れにすると、エンジンの揃えで主バーストが拍の上に来る
-pub(crate) fn preroll(evs: &mut [Event], inst: &crate::score::Instrument, sr: f32) -> usize {
-    let crate::score::Instrument::Drum(d) = inst else {
-        return 0;
-    };
-    let n = (d.preroll() * sr) as u32;
-    for e in evs {
-        if let Ev::On { pre, .. } = &mut e.ev {
-            *pre = n;
-        }
-    }
-    n as usize
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::draft::Draft;
+    use ibgm_sdk::Source;
+
+    /// テストの譜面 (配線の形か、作曲のまとまり) を配線の譜面にする
+    trait ToScore {
+        fn score(&self) -> Result<Score, String>;
+    }
+    impl ToScore for Score {
+        fn score(&self) -> Result<Score, String> {
+            Ok(self.clone())
+        }
+    }
+    impl ToScore for Draft {
+        fn score(&self) -> Result<Score, String> {
+            self.lower()
+        }
+    }
+    fn low(s: &impl ToScore) -> Score {
+        s.score().unwrap()
+    }
+    fn render(s: &impl ToScore) -> Result<Rendered, String> {
+        super::render(&s.score()?)
+    }
+    fn renderer(s: &impl ToScore) -> Result<Renderer, String> {
+        Renderer::new(&s.score()?)
+    }
 
     const EXAMPLE: &str = include_str!("../../../tests/fixtures/neon_highway.yaml");
 
@@ -992,12 +940,12 @@ mod tests {
                 .contains("tracks[6] (crash).clips[1]")
         );
         let bad = EXAMPLE.replace("param: duty", "param: dutyy");
-        assert!(Renderer::new(&Score::from_yaml(&bad).unwrap()).is_err());
+        assert!(Score::from_yaml(&bad).is_err_and(|e| e.contains("param 'dutyy'")));
     }
 
     #[test]
     fn bar_to_sample_with_tempo_and_meter_changes() {
-        let mut s = Score::from_yaml(EXAMPLE).unwrap();
+        let mut s = Draft::from_yaml(EXAMPLE).unwrap();
         // 120 bpm で 4/4 が 2 小節、3 小節目から 3/4、3 小節目 2 拍目から 60 bpm
         s.bars = 4;
         s.tempo = vec![
@@ -1019,7 +967,7 @@ mod tests {
         s.sections.clear();
         s.tracks.clear();
         s.master.clips.clear();
-        let r = Renderer::new(&s).unwrap();
+        let r = renderer(&s).unwrap();
         let m = r.meta();
         // 1 拍 = 0.5 秒 (24000)。3 小節目 2 拍目 (= 9 拍目, 216000) 以降は 1 拍 = 1 秒 (48000)
         assert_eq!(
@@ -1044,7 +992,7 @@ mod tests {
         let s = Score::from_yaml(EXAMPLE).unwrap();
         let a = render(&s).unwrap();
         // ブロックサイズを変えても同じ PCM になる
-        let mut r = Renderer::new(&s).unwrap();
+        let mut r = renderer(&s).unwrap();
         let mut b = vec![];
         let mut buf = vec![0.0; 2 * 1000];
         loop {
@@ -1071,14 +1019,14 @@ mod tests {
     #[test]
     fn duck_follows_source_track() {
         // パッドだけ鳴らし、kick の音量を 0 にしてダッキングの有無を比べる
-        let mut s = Score::from_yaml(EXAMPLE).unwrap();
+        let mut s = Draft::from_yaml(EXAMPLE).unwrap();
         for t in &mut s.tracks {
             if t.name != "pad" && t.name != "kick" {
                 t.clips.clear();
             }
         }
         s.tracks[0].volume = 0.0;
-        let rms = |s: &Score| {
+        let rms = |s: &Draft| {
             let p = render(s).unwrap().pcm;
             (p.iter().map(|x| x * x).sum::<f32>() / p.len() as f32).sqrt()
         };
@@ -1100,7 +1048,7 @@ mod tests {
         let s = Score::from_yaml(SHOWCASE).unwrap();
         let a = render(&s).unwrap();
         // ブロックサイズ (制御ブロックの途中で切れる大きさ) を変えても同じ PCM
-        let mut r = Renderer::new(&s).unwrap();
+        let mut r = renderer(&s).unwrap();
         let mut b = vec![];
         let mut buf = vec![0.0; 2 * 777];
         while let n @ 1.. = r.render_block(&mut buf) {
@@ -1116,8 +1064,8 @@ mod tests {
     }
 
     /// 1 トラックだけの譜面 (C4 を 1 小節鳴らす)
-    fn one_track(inst: &str, fx: &str) -> Score {
-        Score::from_yaml(&format!(
+    fn one_track(inst: &str, fx: &str) -> Draft {
+        Draft::from_yaml(&format!(
             "title: t\ngenre: pianohouse\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\n\
              key: [{{ at: 1, root: C, scale: major }}]\n\
              clips: {{ n: {{ notes: \"1@127 . . .\" }}, k: {{ notes: x x x x }} }}\n\
@@ -1129,7 +1077,7 @@ mod tests {
     }
 
     /// トラック a の 1 拍目の L チャンネル
-    fn first_beat(s: &Score) -> Vec<f32> {
+    fn first_beat(s: &impl ToScore) -> Vec<f32> {
         render(s)
             .unwrap()
             .pcm
@@ -1171,15 +1119,15 @@ mod tests {
         if let FxSpec::Comp(c) = &mut s.tracks[0].fx[0] {
             c.source = "a".into();
         }
-        assert!(Renderer::new(&s).err().unwrap().contains("循環"));
+        assert!(renderer(&s).err().unwrap().contains("循環"));
         let s = one_track("{ type: synth }", "{ type: comp, source: a }");
-        assert!(Renderer::new(&s).is_err());
+        assert!(renderer(&s).is_err());
     }
 
     /// サイドチェインを 3 段 (kick → bass → lead) にし、マスターの comp も kick で検出する譜面。
     /// 遅れの揃えも通るよう、lead の歪みを 4 倍のオーバーサンプリングにし、マスターを先読みのリミッタにする
-    fn wired_score() -> Score {
-        let mut s = Score::from_yaml(EXAMPLE).unwrap();
+    fn wired_score() -> Draft {
+        let mut s = Draft::from_yaml(EXAMPLE).unwrap();
         let comp = |src: &str| -> FxSpec {
             serde_saphyr::from_str(&format!(
                 "{{ type: comp, source: {src}, threshold: -30, ratio: 8 }}"
@@ -1204,7 +1152,7 @@ mod tests {
         let s = wired_score();
         let base = render(&s).unwrap().pcm;
         for threads in [2, 3, 4] {
-            let mut r = Renderer::new(&s).unwrap();
+            let mut r = renderer(&s).unwrap();
             r.set_threads(threads, || {});
             assert_eq!(r.graph.workers(), threads - 1);
             let mut pcm = vec![];
@@ -1222,7 +1170,7 @@ mod tests {
         let s = wired_score();
         let base = render(&s).unwrap().pcm;
         for chunk in [MAX_BLOCK, 3 * MAX_BLOCK] {
-            let mut r = Renderer::with_chunk(&s, chunk).unwrap();
+            let mut r = Renderer::with_chunk(&low(&s), chunk).unwrap();
             let mut pcm = vec![0.0; r.total_frames() as usize * 2];
             r.render_block(&mut pcm);
             assert!(pcm == base, "チャンク {chunk} で PCM が変わった");
@@ -1262,7 +1210,7 @@ mod tests {
         }
         let s = wired_score();
         let base = render(&s).unwrap().pcm;
-        let mut r = Renderer::build(&s, SEG, |defs| {
+        let mut r = Renderer::build(&low(&s), SEG, |defs| {
             for d in defs.iter_mut() {
                 for (_, r) in d.ins.iter_mut().filter(|(_, r)| r.node == "bass/inst") {
                     *r = Ref::to("bass/late");
@@ -1275,7 +1223,7 @@ mod tests {
             });
         })
         .unwrap();
-        assert!(r.head > Renderer::new(&s).unwrap().head);
+        assert!(r.head > renderer(&s).unwrap().head);
         let mut pcm = vec![0.0; r.total_frames() as usize * 2];
         r.render_block(&mut pcm);
         assert!(pcm == base, "遅れを足すと PCM が変わった");
@@ -1299,7 +1247,7 @@ mod tests {
             yaml.contains("{type: hardclip, drive: 8.0, ceiling: 0.05}"),
             "{yaml}"
         );
-        assert_eq!(Score::from_yaml(&yaml).unwrap(), s);
+        assert_eq!(Draft::from_yaml(&yaml).unwrap(), s);
         let fx = &s.tracks[1].fx;
         assert!(parse_target("fx.hardclip.ceiling", fx, None).is_ok());
         assert!(parse_target("fx.hardclip.ceil", fx, None).is_err());
@@ -1312,13 +1260,13 @@ mod tests {
         assert!((0.04..0.055).contains(&r), "{r}");
         let yaml = os.to_yaml().unwrap();
         assert!(yaml.contains("oversample: true"), "{yaml}");
-        assert_eq!(Score::from_yaml(&yaml).unwrap(), os);
+        assert_eq!(Draft::from_yaml(&yaml).unwrap(), os);
     }
 
     /// マスターの `lookahead: true`: 書き出しに残る。天井より下の音は変わらない (遅れは頭を詰めて消す)、大きい音も天井以下
     #[test]
     fn lookahead_limiter_from_score() {
-        let with = |s: &Score| {
+        let with = |s: &Draft| {
             let mut s = s.clone();
             s.master.lookahead = true;
             s
@@ -1329,7 +1277,7 @@ mod tests {
         let yaml = s.to_yaml().unwrap();
         assert!(yaml.contains("lookahead: true"), "{yaml}");
         assert!(!quiet.to_yaml().unwrap().contains("lookahead"));
-        assert_eq!(Score::from_yaml(&yaml).unwrap(), s);
+        assert_eq!(Draft::from_yaml(&yaml).unwrap(), s);
         assert_eq!(first_beat(&quiet), first_beat(&s));
         let ceiling = 10f32.powf(-1.0 / 20.0);
         let loud = with(&one_track(
@@ -1346,7 +1294,7 @@ mod tests {
     #[test]
     fn latency_keeps_beats_in_place() {
         let score_with = |fx: &str, kick_fx: &str, la: bool, inst: &str| {
-            let mut s = Score::from_yaml(&format!(
+            let mut s = Draft::from_yaml(&format!(
                 "title: t\ngenre: pianohouse\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\n\
                  key: [{{ at: 1, root: C, scale: major }}]\n\
                  clips: {{ n: {{ notes: \"1:8 . 1 . 1 . 1 .\" }}, k: {{ notes: x x x x }} }}\n\
@@ -1360,7 +1308,7 @@ mod tests {
         };
         let score = |fx: &str, kick_fx: &str, la: bool| score_with(fx, kick_fx, la, "");
         // 拍ごとの立ち上がり (拍の 10 ms 前から探し、最大の 5 % を越えた所)
-        let onsets = |s: &Score| {
+        let onsets = |s: &Draft| {
             let pcm = render(s).unwrap().pcm;
             let x: Vec<f32> = pcm.iter().step_by(2).copied().collect();
             let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
@@ -1419,7 +1367,7 @@ mod tests {
             yaml.contains("type: fm4\n    algo: 7\n    feedback: 0.4\n    op1_ratio: 3.5\n"),
             "{yaml}"
         );
-        let back = Score::from_yaml(&yaml).unwrap();
+        let back = Draft::from_yaml(&yaml).unwrap();
         assert_eq!(back, s);
         assert_eq!(back.to_yaml().unwrap(), yaml);
         // type が先頭でない手書き (組み込みも同じ扱い)
@@ -1429,7 +1377,7 @@ mod tests {
         let early = one_track("{ type: synth, preset: pad, filter: { cutoff: 900 } }", "");
         assert_eq!(late.tracks[1].inst, early.tracks[1].inst);
         // オートメーション: キャリア (algo 7 の op2・3・4) のレベルを 0 にすると無音
-        let auto = Score::from_yaml(&yaml.replacen(
+        let auto = Draft::from_yaml(&yaml.replacen(
             "clips:\n  k:",
             "clips:\n  z: {env: 0=0 8=0}\n  k:",
             1,
@@ -1476,7 +1424,7 @@ mod tests {
         let Err(e) = render(&one_track("{ type: fm4, algo: 9 }", "")) else {
             panic!("algo 9 が通った")
         };
-        assert!(e.contains("tracks[1] (a)") && e.contains("algo"), "{e}");
+        assert!(e.contains("nodes[4] (a/inst)") && e.contains("algo"), "{e}");
     }
 
     /// 第三者の音源の出力が NaN・過大なら、その区間を無音にする
@@ -1593,17 +1541,17 @@ mod tests {
             s
         };
         // kick は 1 拍ごと (120 bpm で 24000 サンプル) を 2 小節、a は 1 拍目の 1 音だけ
-        let e = Renderer::new(&with(&NOTES, "kick")).err().unwrap();
+        let e = renderer(&with(&NOTES, "kick")).err().unwrap();
         assert!(
-            e.contains("tracks[1] (a).fx[0]: triggers [0, 24000, 48000"),
+            e.contains("nodes[5] (a/fx0): triggers [0, 24000, 48000"),
             "{e}"
         );
-        let e = Renderer::new(&with(&NOTES, "")).err().unwrap();
+        let e = renderer(&with(&NOTES, "")).err().unwrap();
         assert!(e.ends_with("triggers [0]"), "{e}");
         // 検出元は kick の fx 通過後・volume 前 (kick の fader の入力と同じ出力)
-        let r = Renderer::new(&with(&SIGNAL, "kick")).unwrap();
+        let r = renderer(&with(&SIGNAL, "kick")).unwrap();
         assert_eq!(r.graph.wires("a/fx0")[1], r.graph.wires("kick/fader")[0]);
-        assert!(Renderer::new(&with(&SIGNAL, "a")).is_err());
+        assert!(renderer(&with(&SIGNAL, "a")).is_err());
     }
 
     #[test]
@@ -1709,7 +1657,7 @@ mod tests {
         paths.sort();
         for path in paths {
             let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-            let s = Score::from_yaml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let s = Draft::from_yaml(&std::fs::read_to_string(&path).unwrap()).unwrap();
             let mut heavy = s.clone();
             for (i, t) in heavy.tracks.iter_mut().enumerate() {
                 t.fx.insert(
@@ -1734,7 +1682,7 @@ mod tests {
                     _ => FxSpec::Tremolo(Tremolo::default()),
                 });
             }
-            let time = |s: &Score| {
+            let time = |s: &Draft| {
                 let t0 = std::time::Instant::now();
                 let r = render(s).unwrap();
                 (
@@ -1762,7 +1710,7 @@ mod tests {
              tracks:\n  - name: d\n    inst: {{ type: drum, kind: {kind}, kit: {kit} }}\n    volume: 0.3\n    clips: [{{ clip: hit, at: 1 }}]\n"
         );
         let s = Score::from_yaml(&y).unwrap();
-        let mut r = Renderer::new(&s).unwrap();
+        let mut r = renderer(&s).unwrap();
         let beat = r.meta().beats[1] as usize;
         let mut x = vec![];
         let mut buf = vec![0.0; 2 * block.unwrap_or(CTRL * 64)];
@@ -1976,5 +1924,152 @@ mod tests {
         assert_eq!(s, ParamMap::defaults(crate::wasm::synth().params()));
         let d = crate::synth::drum_map(&DrumParams::default(), &DrumKit::Basic.def());
         assert_eq!(d, ParamMap::defaults(crate::wasm::drum().params()));
+    }
+
+    /// 配線の譜面の 3.5 のエラー (loopback の行は段 5)。見つけたものを全部、場所つきで並べる
+    #[test]
+    fn node_wiring_errors() {
+        const BASE: &str = r#"title: t
+genre: pianohouse
+bars: 1
+tempo: [{at: 1, bpm: 120.0}]
+key: [{at: 1, root: C, scale: major}]
+clips: {"n": {notes: "1"}, e: {env: 0=1 4=0}}
+nodes:
+- {id: a, group: a, type: track, clips: [{clip: "n", at: 1}, {clip: e, at: 1, out: lv}]}
+- {id: a/inst, group: a, type: synth, in: {notes: a}}
+- {id: a/fx0, group: a, type: comp, in: {audio: a/inst}}
+- {id: a/fader, group: a, type: fader, in: {audio: a/fx0}}
+- {id: master, group: master, type: mixer, in: [a/fader]}
+- {id: master/band, group: master, type: bandlimit, in: {audio: master}}
+- {id: master/limit, group: master, type: limiter, in: {audio: master/band}}
+- {id: out, group: master, type: renderer, in: {audio: master/limit}}
+"#;
+        let err = |from: &str, to: &str| -> String {
+            assert!(BASE.contains(from), "{from}");
+            let y = BASE.replace(from, to);
+            match Score::from_yaml(&y) {
+                Err(e) => e,
+                Ok(s) => renderer(&s).err().unwrap_or_else(|| panic!("通った: {to}")),
+            }
+        };
+        renderer(&Score::from_yaml(BASE).unwrap()).unwrap();
+        let cases: &[(&str, &str, &str)] = &[
+            // ID の重複・使えない文字
+            (
+                "{id: a/fx0,",
+                "{id: a/inst,",
+                "nodes[2]: ID 'a/inst' は nodes[1] と重複しています",
+            ),
+            ("{id: a/fx0,", "{id: \"a fx\",", "ID 'a fx' に使えない文字"),
+            // 種類が無い (候補を並べる)
+            ("type: comp", "type: compp", "expected one of `track`"),
+            // 参照先のノード・出力・番号・入力ポート
+            (
+                "{audio: a/inst}",
+                "{audio: a/inst2}",
+                "nodes[2] (a/fx0).in.audio: ノード 'a/inst2' がありません (近い名前: a/inst)",
+            ),
+            (
+                "{audio: a/inst}",
+                "{audio: \"a/inst:pich\"}",
+                "'a/inst' に出力 'pich' はありません (出力: audio)",
+            ),
+            (
+                "{audio: a/inst}",
+                "{audio: \"a/inst:audio[1]\"}",
+                "番号は 0〜0 です",
+            ),
+            (
+                "{audio: a/inst}",
+                "{side: a/inst}",
+                "nodes[2] (a/fx0).in: ポート 'side' はありません (ポート: audio, sidechain)",
+            ),
+            // 型・チャンネルの違い
+            (
+                "{notes: a}",
+                "{notes: a/fx0}",
+                "nodes[1] (a/inst).in.notes: 'a/fx0' は値 [left, right]です (このポートはイベント)",
+            ),
+            (
+                "{audio: a/inst}",
+                "{audio: \"a:lv\"}",
+                "{ node: a, ch: value }",
+            ),
+            // 1 つのポートに 2 つ
+            (
+                "{audio: a/inst}",
+                "{audio: a/inst, audio.left: a/inst}",
+                "nodes[2] (a/fx0).in.audio.left: 1 つのポート (チャンネル) に 2 つ以上",
+            ),
+            // ループ
+            (
+                "{audio: a/inst}",
+                "{audio: a/fader}",
+                "配線が循環しています: a/fx0 → a/fader → a/fx0",
+            ),
+            // renderer の数・必須の入力
+            (
+                "- {id: out, group: master, type: renderer, in: {audio: master/limit}}\n",
+                "",
+                "renderer は 1 つだけ置いてください (0 個あります)",
+            ),
+            (
+                "in: {audio: master/limit}}",
+                "in: {audio: master/limit}}\n- {id: out2, group: master, type: renderer, in: {audio: master/limit}}",
+                "(2 個あります)",
+            ),
+            (
+                "type: renderer, in: {audio: master/limit}}",
+                "type: renderer}",
+                "nodes[7] (out).in.audio: renderer の audio をつないでください",
+            ),
+            // group の文字
+            (
+                "{id: a/fx0, group: a,",
+                "{id: a/fx0, group: \"a b\",",
+                "nodes[2] (a/fx0).group: 'a b' に使えない文字",
+            ),
+            // パラメータのポート: 数値でないパラメータ・無いパラメータ
+            (
+                "type: synth, in: {notes: a}",
+                "type: synth, in: {notes: a}, auto: {osc: \"a:lv\"}",
+                "synth に数値のパラメータ 'osc' はありません",
+            ),
+            (
+                "type: synth, in: {notes: a}",
+                "type: synth, in: {notes: a}, auto: {cutof: \"a:lv\"}",
+                "nodes[1] (a/inst).auto.cutof: synth に数値のパラメータ 'cutof' はありません",
+            ),
+        ];
+        let mut got = vec![];
+        for (from, to, want) in cases {
+            let e = err(from, to);
+            got.push(format!("{to} => {e}"));
+            if !e.contains(want) {
+                got.push(format!("  ^^^ 期待: {want}"));
+            }
+        }
+        // ポートのチャンネルの上限 (D12)
+        let many = (0..130).map(|_| "a/fader").collect::<Vec<_>>().join(", ");
+        let e = err("in: [a/fader]", &format!("in: [{many}]"));
+        got.push(format!("130 本 => {e}"));
+        if !e.contains("nodes[4] (master): 入力のチャンネルが 390 本あります (1 ノード 256 本まで)")
+        {
+            got.push("  ^^^ 期待: 256".into());
+        }
+        let txt = got.join("\n");
+        assert!(!txt.contains("^^^"), "{txt}");
+    }
+
+    /// ステムはトラックの数だけ (mixer の weight のポートは数えない)
+    #[test]
+    fn stems_follow_tracks() {
+        let d = Draft::from_yaml(EXAMPLE).unwrap();
+        let mut r = renderer(&d).unwrap();
+        let mut out = vec![0.0; 4096 * 2];
+        let mut st = vec![vec![0.0; 4096 * 2]];
+        let n = r.render_stems(&mut out, &vec![0; d.tracks.len()], &mut st);
+        assert!(n > 0 && st[0].iter().any(|x| *x != 0.0));
     }
 }

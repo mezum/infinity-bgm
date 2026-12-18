@@ -1,7 +1,7 @@
 //! peak-time から上げた部品 (作曲の中の描画。docs/compose_split_plan.md 1.6)。使うジャンル: peak-time・hard-techno (`level_rumble`)、
 //! peak-time・acid-techno・detroit-techno (`thin_seams`)
 
-use crate::score::{ChordBars, ChordProg, Clip, Follow, NoteSeq, Placement, Pos, Score};
+use crate::score::{ChordBars, ChordProg, Clip, Draft, Follow, NoteSeq, Placement, Pos};
 
 /// ランブルの大きさの目標 (8 小節の 4 つ打ちをランブルだけで鳴らした後半 4 小節の RMS、dBFS。マスターを通さない)
 const RUMBLE_RMS: f64 = -27.0;
@@ -9,7 +9,7 @@ const RUMBLE_RMS: f64 = -27.0;
 /// ランブルの音量を、試しに鳴らして測った大きさで決める。ランブルは長く伸ばしたキックをリバーブで重ねるので、
 /// 前の拍の余韻と次の拍が同じ高さで干渉し、キックの高さ (主音に合わせた tune)・テンポ・リバーブの大きさの
 /// 組み合わせで大きさが 9 dB ほど変わる (計算で予測しにくい)。曲のテンポで 8 小節だけ描画して揃える (数十 ms)
-pub fn level_rumble(s: &mut Score) {
+pub fn level_rumble(s: &mut Draft) {
     let Some(ri) = s.tracks.iter().position(|t| t.name == "rumble") else {
         return;
     };
@@ -54,7 +54,7 @@ pub fn level_rumble(s: &mut Score) {
     x.master.fx.clear();
     x.master.clips.clear();
     x.master.volume = 1.0;
-    let pcm = crate::render(&x).unwrap().pcm;
+    let pcm = crate::render(&x.lower().unwrap()).unwrap().pcm;
     let tail = &pcm[pcm.len() / 2..];
     let ms = tail.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / tail.len() as f64;
     let db = 10.0 * ms.max(1e-20).log10();

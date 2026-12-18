@@ -60,6 +60,7 @@ pub(super) fn digest(g: Genre) -> String {
     let mut parts: BTreeMap<String, u64> = BTreeMap::new();
     for (label, seed, o) in cases() {
         let s = generate(g, seed, &o);
+        lowered_ends_safely(&s, &format!("{} {label}", g.name()));
         let mut add = |part: &str, text: &str| {
             let h = parts
                 .entry(part.to_string())
@@ -90,6 +91,35 @@ pub(super) fn digest(g: Genre) -> String {
         .iter()
         .map(|(k, v)| format!("{k} {v:016x}\n"))
         .collect()
+}
+
+/// 下ろした譜面は renderer の前が limiter、その前が bandlimit で、全ノードに group がある (docs/node_graph.md 9 章の段 2)
+fn lowered_ends_safely(d: &crate::score::Score, at: &str) {
+    use ibgm_core::score::NodeKind;
+    let s = d.lower().unwrap_or_else(|e| panic!("{at}: {e}"));
+    let node = |id: &str| s.nodes.iter().find(|n| n.id == id).unwrap();
+    let src = |id: &str| node(id).ins[0].1.node.clone();
+    let r = s
+        .nodes
+        .iter()
+        .find(|n| matches!(n.kind, NodeKind::Renderer));
+    let lim = node(&src(&r
+        .unwrap_or_else(|| panic!("{at}: renderer が無い"))
+        .id));
+    assert!(
+        matches!(lim.kind, NodeKind::Limiter { .. }),
+        "{at}: renderer の前が {}",
+        lim.kind.type_name()
+    );
+    let band = node(&src(&lim.id));
+    assert!(
+        matches!(band.kind, NodeKind::Bandlimit),
+        "{at}: limiter の前が {}",
+        band.kind.type_name()
+    );
+    for n in &s.nodes {
+        assert!(!n.group.is_empty(), "{at}: {} に group が無い", n.id);
+    }
 }
 
 /// `部分 ハッシュ` の行を表に (改行の CR は無視する。Windows の checkout で CRLF になっても同じ)

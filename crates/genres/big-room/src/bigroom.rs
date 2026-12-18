@@ -14,8 +14,8 @@ use crate::compose::sound::{BELL_LP, adsr, drum, duck, fx, rave_orch, synth, vib
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Rng, stats};
 use crate::fx::FxSpec;
+use crate::score::Draft;
 use crate::score::Scale::{self, *};
-use crate::score::Score;
 use crate::score::{Follow, Instrument, Placement, Pos};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
@@ -788,7 +788,7 @@ const SUB_GAIN: f32 = 0.5;
 /// 分けたサブベースを 6 dB 下げる (`Hooks::finish`)。サブのサイン (音量 0.24) はミッドのベースより 7 dB ほど大きく、ミッドの
 /// ベースは 110 Hz の hp でもほとんど小さくならないので、サブのある曲だけ曲全体の RMS が 1.2〜1.3 dB 大きかった
 /// (曲ごとのばらつきのいちばん大きな原因。docs/loudness_sweep.md)
-fn finish(s: &mut Score, _: &Plan) {
+fn finish(s: &mut Draft, _: &Plan) {
     if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "sub") {
         t.volume *= SUB_GAIN;
     }

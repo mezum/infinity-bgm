@@ -686,6 +686,14 @@ impl Worker {
             Err(e) => drop(self.tx.send(FromWorker::Error(format!("譜面の保存: {e}")))),
         }
         let mut r = Renderer::new(&score).map_err(|e| format!("{}: {e}", score.title))?;
+        // 配線の警告 (リミッタの置き忘れ。docs/node_graph.md 4.12) は標準エラーと下端の赤い行に 1 回
+        for w in r.warnings() {
+            eprintln!("{}: {w}", score.title);
+            drop(
+                self.tx
+                    .send(FromWorker::Error(format!("{}: {w}", score.title))),
+            );
+        }
         let p = self.priority;
         r.set_threads(self.render_threads, move || set_thread_priority(p));
         let mut pcm = vec![0f32; r.total_frames() as usize * 2];
@@ -712,6 +720,17 @@ impl Worker {
             if duty < 1.0 {
                 std::thread::sleep(busy.mul_f64(1.0 / duty - 1.0));
             }
+        }
+        // 描いた後の知らせ (0 dBFS を超えたサンプル・0 にした NaN と無限大。超えた時だけ。4.12 の 3)
+        let over = pcm.iter().filter(|x| x.abs() > 1.0).count();
+        if over > 0 || r.nonfinite() > 0 {
+            let m = format!(
+                "{}: 0 dBFS を超えたサンプル {over}、NaN・無限大 {} (0 にした)",
+                score.title,
+                r.nonfinite()
+            );
+            eprintln!("{m}");
+            drop(self.tx.send(FromWorker::Error(m)));
         }
         self.after = Some(after);
         Ok(Some(Song::new(

@@ -1,281 +1,197 @@
-//! 今の譜面 (`tracks`・`master`) → 配線 (docs/node_graph.md 4.13 の対応。9 章の段 1a)。
+//! 配線の譜面 (`nodes`) → エンジンのノード (docs/node_graph.md 4 章)。
 //!
-//! トラックごとに `bass` (track) → `bass/inst` → (`bass/input`) → `bass/fx0`〜 → `bass/fader` → `master` (mixer) の `in[k]`。
-//! マスターは `master` → `master/fx0`〜 → `master/gain` → `master/band` → `master/limit` → `out` (renderer)。
-//! マスターの env の clip は音符の無い track (`master/clips`)。サイドチェイン (comp の `source`) は相手の fader の手前のノードの
-//! `audio` → `sidechain`。duck・notepan のトリガーは今と同じく作る時に渡す (段 4 でポートにする)。
-//! 音源の乱数の種はトラックの位置から今と同じ式で作る (N3)。クラップの前打ちは音源の遅れにする (D7)。
+//! 譜面のノード 1 つがエンジンのノード 1 つ (並びも同じなので、配線のエラーの `nodes[番号]` は譜面の番号)。
+//! duck・notepan の `triggers` は、今は作る時に渡す (相手は track の `notes` だけ。ポートにするのは段 4)。
+//! 音源の乱数の種は「音源の中で何番目か」から今と同じ式で作る (N3)。クラップの前打ちは音源の遅れにする (D7)。
 
-use crate::fx::{BandLimit, Limiter, LookaheadLimiter};
+use crate::fx::{BandLimit, Fx, Limiter, LookaheadLimiter};
 use crate::graph::{Band, Effect, Fader, Gain, Inst, Limit, Mixer, NodeDef, Ref, Renderer, Track};
-use crate::render::{Lane, Resolved, Target, build_fx, preroll};
-use crate::score::{Instrument, Score};
-use crate::synth::{new_instrument, param_value};
+use crate::render::{Ev, Event, Resolved};
+use crate::score::{Instrument, NodeKind, Score};
+use crate::synth::{new_instrument, param_index};
 use ibgm_sdk::Source;
+use std::collections::HashMap;
 
-/// マスターの mixer の ID (入力 `in[k]` がトラック k の fader)
-pub(crate) const MASTER: &str = "master";
-
-/// レーンの行き先: (ノードの ID, ポートの名前, 音源・エフェクトの `set` の番号)
-type Route = (String, String, u32);
-
+/// 下ろしたノードと、警告 (renderer の直前が limiter でない。4.12)
 pub(crate) fn lower(
     score: &Score,
     res: &Resolved,
     total: u64,
     sr: f32,
-) -> Result<Vec<NodeDef>, String> {
-    let mut all_events = vec![];
-    for (ti, t) in score.tracks.iter().enumerate() {
-        let path = format!("tracks[{ti}] ({})", t.name);
-        all_events.push(res.events(&t.clips, total, &path)?);
-    }
-    // トラックの音源・エフェクト・レーン (エラーの順は今と同じ)
-    let mut built = vec![];
-    for (ti, t) in score.tracks.iter().enumerate() {
-        let path = format!("tracks[{ti}] ({})", t.name);
-        let seed = (score.seed as u32)
-            ^ (score.seed >> 32) as u32
-            ^ (ti as u32 + 1).wrapping_mul(0x9E37_79B9);
-        let inst = new_instrument(&t.inst, seed, sr).map_err(|e| format!("{path}: {e}"))?;
-        let fx = build_fx(&t.fx, score, &all_events, sr, &path, Some(ti))?;
-        let lanes = res.lanes(&t.clips, &t.fx, Some(&t.inst), &path)?;
-        built.push((inst, fx, lanes));
-    }
-    let master_fx = build_fx(&score.master.fx, score, &all_events, sr, "master", None)?;
-    let master_lanes = res.lanes(&score.master.clips, &score.master.fx, None, "master")?;
-
-    // トラックの fx 通過後・volume 前 (サイドチェインの検出元)
-    let last: Vec<String> = score
-        .tracks
+) -> Result<(Vec<NodeDef>, Vec<String>), String> {
+    let by_id: HashMap<&str, usize> = score
+        .nodes
         .iter()
-        .zip(&built)
-        .map(|(t, (_, fx, lanes))| match fx.len() {
-            0 if lanes.iter().any(|l| l.target == Target::Input) => format!("{}/input", t.name),
-            0 => format!("{}/inst", t.name),
-            k => format!("{}/fx{}", t.name, k - 1),
-        })
+        .enumerate()
+        .map(|(i, n)| (n.id.as_str(), i))
         .collect();
-    let sidechain = |sc: Option<usize>| sc.map(|d| ("sidechain".to_string(), Ref::to(&last[d])));
-
+    // track の音符 (エラーの順は譜面の順)
+    let mut events: Vec<Vec<Event>> = vec![];
+    for (i, n) in score.nodes.iter().enumerate() {
+        events.push(match &n.kind {
+            NodeKind::Track { clips } => {
+                res.events(clips, total, &format!("nodes[{i}] ({})", n.id))?
+            }
+            _ => vec![],
+        });
+    }
     let mut defs = vec![];
-    for ((ti, t), (inst, fx, lanes)) in score.tracks.iter().enumerate().zip(built) {
-        let name = &t.name;
-        let id = |s: &str| format!("{name}/{s}");
-        let fxn = |i: usize| id(&format!("fx{i}"));
-        let mut routes = vec![];
-        let mut inits = vec![];
-        for l in &lanes {
-            let (route, init) = match &l.target {
-                Target::Volume => ((id("fader"), "volume".into(), 0), t.volume),
-                Target::Pan => ((id("fader"), "pan".into(), 0), t.pan),
-                Target::Input => ((id("input"), "gain".into(), 0), 1.0),
-                Target::Inst(i) => (
-                    (id("inst"), l.param.clone(), *i as u32),
-                    inst_value(&t.inst, *i),
-                ),
-                Target::Fx(i, p) => match fx[*i].index(p) {
-                    Some(k) => ((fxn(*i), p.clone(), k as u32), fx_value(&t.fx[*i], p)),
-                    None => ((String::new(), String::new(), 0), f32::NAN), // 今も送っていない
+    let mut errs = vec![];
+    let mut insts = 0u32;
+    for (i, n) in score.nodes.iter().enumerate() {
+        let at = format!("nodes[{i}] ({})", n.id);
+        let mut ins: Vec<(String, Ref)> =
+            n.ins.iter().map(|(p, r)| (p.clone(), r.into())).collect();
+        let autos = n.auto.iter().map(|(p, r)| {
+            (
+                p.clone(),
+                Ref {
+                    auto: true,
+                    ..r.into()
                 },
-            };
-            routes.push(route);
-            inits.push(init);
-        }
-        let has_input = lanes.iter().any(|l| l.target == Target::Input);
-        let mut events = all_events[ti].clone();
-        let pre = preroll(&mut events, &t.inst, sr);
-        defs.push(NodeDef {
-            id: name.clone(),
-            node: Box::new(Track {
-                events,
+            )
+        });
+        let node: Box<dyn crate::graph::Node> = match &n.kind {
+            NodeKind::Track { clips } => Box::new(Track {
+                events: events[i].clone(),
                 ei: 0,
-                lanes: lanes.into_iter().zip(inits).collect(),
+                lanes: res.lanes(clips, &at)?,
             }),
-            ins: vec![],
-        });
-        // 音源の遅れ: シンセの oversample と、クラップの前打ち (D7)
-        let inst_lat = pre
-            + match &t.inst {
-                Instrument::Synth(p) if p.oversample => ibgm_dsp::os::DOWN4_DELAY,
-                _ => 0,
-            };
-        let (params, mut ins) = params_of(&routes, name, &id("inst"));
-        ins.insert(0, ("notes".into(), Ref::to(name)));
-        defs.push(NodeDef {
-            id: id("inst"),
-            node: Box::new(Inst {
-                inst,
-                params,
-                latency: inst_lat,
-                ev: vec![],
-            }),
-            ins,
-        });
-        let mut prev = id("inst");
-        if has_input {
-            let (_, mut ins) = params_of(&routes, name, &id("input"));
-            ins.push(("audio".into(), Ref::to(&prev)));
-            defs.push(NodeDef {
-                id: id("input"),
-                node: Box::new(Gain {
-                    gain: 1.0,
-                    g: 1.0,
-                    snap: true,
-                }),
-                ins,
-            });
-            prev = id("input");
-        }
-        for (i, (f, spec)) in fx.into_iter().zip(&t.fx).enumerate() {
-            let (params, mut ins) = params_of(&routes, name, &fxn(i));
-            ins.push(("audio".into(), Ref::to(&prev)));
-            ins.extend(sidechain(f.sc));
-            defs.push(NodeDef {
-                id: fxn(i),
-                node: Box::new(Effect {
+            NodeKind::Inst(inst) => {
+                insts += 1;
+                let seed = (score.seed as u32)
+                    ^ (score.seed >> 32) as u32
+                    ^ insts.wrapping_mul(0x9E37_79B9);
+                let rt = new_instrument(inst, seed, sr).map_err(|e| format!("{at}: {e}"))?;
+                let params = params(n, &at, |p| param_index(inst, p), &mut errs);
+                // 音源の遅れ: シンセの oversample と、クラップの前打ち (D7)
+                let pre = match inst {
+                    Instrument::Drum(d) => (d.preroll() * sr) as u32,
+                    _ => 0,
+                };
+                let latency = pre as usize
+                    + match inst {
+                        Instrument::Synth(p) if p.oversample => ibgm_dsp::os::DOWN4_DELAY,
+                        _ => 0,
+                    };
+                Box::new(Inst {
+                    inst: rt,
+                    params,
+                    latency,
+                    pre,
+                    ev: vec![],
+                })
+            }
+            NodeKind::Fx(spec) => {
+                // triggers: 相手の track のノートの開始位置
+                let mut trig = vec![];
+                if let Some(k) = ins.iter().position(|(p, _)| p == "triggers") {
+                    let (_, r) = ins.remove(k);
+                    let notes = spec.kind().source() != Source::None
+                        && spec.kind().source() != Source::Signal;
+                    match by_id.get(r.node.as_str()) {
+                        _ if !notes => errs.push(format!(
+                            "{at}.in: ポート 'triggers' はありません ({} はノートで動く種類ではありません)",
+                            spec.name()
+                        )),
+                        Some(&s)
+                            if matches!(score.nodes[s].kind, NodeKind::Track { .. })
+                                && r.out.as_deref().is_none_or(|o| o == "notes")
+                                && r.index == 0
+                                && r.ch.is_none() =>
+                        {
+                            trig = events[s]
+                                .iter()
+                                .filter(|e| matches!(e.ev, Ev::On { .. }))
+                                .map(|e| e.frame)
+                                .collect();
+                            trig.dedup();
+                        }
+                        _ => errs.push(format!(
+                            "{at}.in.triggers: '{r}' は track のノードの notes にしてください (今は track の音符だけをつなげます)"
+                        )),
+                    }
+                }
+                let fx = Fx::new(spec, sr, trig).map_err(|e| format!("{at}: {e}"))?;
+                let params = params(n, &at, |p| fx.index(p), &mut errs);
+                Box::new(Effect {
                     sidechain: spec.kind().source() == Source::Signal,
-                    fx: f,
+                    fx,
                     params,
                     latency: spec.latency(),
                     ev: vec![],
-                }),
-                ins,
-            });
-            prev = fxn(i);
-        }
-        let (_, mut ins) = params_of(&routes, name, &id("fader"));
-        ins.push(("audio".into(), Ref::to(&prev)));
-        defs.push(NodeDef {
-            id: id("fader"),
-            node: Box::new(Fader::new(t.volume, t.pan)),
-            ins,
-        });
-    }
-
-    // マスター
-    let m = &score.master;
-    defs.push(NodeDef {
-        id: MASTER.into(),
-        node: Box::new(Mixer {
-            n: score.tracks.len(),
-        }),
-        ins: score
-            .tracks
-            .iter()
-            .enumerate()
-            .map(|(k, t)| (format!("in[{k}]"), Ref::to(format!("{}/fader", t.name))))
-            .collect(),
-    });
-    let clips = "master/clips";
-    let mut routes = vec![];
-    let mut inits = vec![];
-    for l in &master_lanes {
-        let (route, init) = match &l.target {
-            Target::Volume => (("master/gain".into(), "gain".into(), 0), m.volume),
-            Target::Fx(i, p) => match master_fx[*i].index(p) {
-                Some(k) => (
-                    (format!("master/fx{i}"), p.clone(), k as u32),
-                    fx_value(&m.fx[*i], p),
-                ),
-                None => ((String::new(), String::new(), 0), f32::NAN),
-            },
-            _ => unreachable!("マスターのレーンは volume と fx だけ (parse_target)"),
+                })
+            }
+            NodeKind::Mixer { weights } => {
+                let n_in = ins.len();
+                if !weights.is_empty() && weights.len() != n_in {
+                    errs.push(format!(
+                        "{at}.weights: 長さ {} が入力の数 {n_in} と違います",
+                        weights.len()
+                    ));
+                }
+                Box::new(Mixer {
+                    n: n_in,
+                    weights: weights.clone(),
+                })
+            }
+            &NodeKind::Fader { volume, pan } => Box::new(Fader::new(volume, pan)),
+            &NodeKind::Gain { gain, snap } => Box::new(Gain {
+                gain,
+                g: gain,
+                snap,
+            }),
+            NodeKind::Bandlimit => Box::new(Band(BandLimit::new(sr))),
+            &NodeKind::Limiter { ceiling, lookahead } => Box::new(Limit {
+                ceiling: 10f32.powf(ceiling.min(0.0) / 20.0),
+                limiter: Limiter::new(sr),
+                lookahead: lookahead.then(|| LookaheadLimiter::new(sr)),
+            }),
+            NodeKind::Renderer => Box::new(Renderer),
         };
-        routes.push(route);
-        inits.push(init);
-    }
-    if !master_lanes.is_empty() {
+        ins.extend(autos);
         defs.push(NodeDef {
-            id: clips.into(),
-            node: Box::new(Track {
-                events: vec![],
-                ei: 0,
-                lanes: master_lanes
-                    .into_iter()
-                    .zip(inits)
-                    .collect::<Vec<(Lane, f32)>>(),
-            }),
-            ins: vec![],
-        });
-    }
-    let mut prev = MASTER.to_string();
-    for (i, (f, spec)) in master_fx.into_iter().zip(&m.fx).enumerate() {
-        let id = format!("master/fx{i}");
-        let (params, mut ins) = params_of(&routes, clips, &id);
-        ins.push(("audio".into(), Ref::to(&prev)));
-        ins.extend(sidechain(f.sc));
-        defs.push(NodeDef {
-            id: id.clone(),
-            node: Box::new(Effect {
-                sidechain: spec.kind().source() == Source::Signal,
-                fx: f,
-                params,
-                latency: spec.latency(),
-                ev: vec![],
-            }),
+            id: n.id.clone(),
+            node,
             ins,
         });
-        prev = id;
     }
-    let (_, mut ins) = params_of(&routes, clips, "master/gain");
-    ins.push(("audio".into(), Ref::to(&prev)));
-    defs.push(NodeDef {
-        id: "master/gain".into(),
-        node: Box::new(Gain {
-            gain: m.volume,
-            g: m.volume,
-            snap: false,
-        }),
-        ins,
-    });
-    defs.push(NodeDef {
-        id: "master/band".into(),
-        node: Box::new(Band(BandLimit::new(sr))),
-        ins: vec![("audio".into(), Ref::to("master/gain"))],
-    });
-    defs.push(NodeDef {
-        id: "master/limit".into(),
-        node: Box::new(Limit {
-            ceiling: 10f32.powf(m.ceiling.min(0.0) / 20.0),
-            limiter: Limiter::new(sr),
-            lookahead: m.lookahead.then(|| LookaheadLimiter::new(sr)),
-        }),
-        ins: vec![("audio".into(), Ref::to("master/band"))],
-    });
-    defs.push(NodeDef {
-        id: "out".into(),
-        node: Box::new(Renderer),
-        ins: vec![("audio".into(), Ref::to("master/limit"))],
-    });
-    Ok(defs)
+    if !errs.is_empty() {
+        return Err(errs.join("\n"));
+    }
+    // リミッタの置き忘れ (4.12。N5 = a: renderer の直前のノードが limiter でなければ)
+    let mut warnings = vec![];
+    for n in &score.nodes {
+        if let NodeKind::Renderer = n.kind
+            && let Some((_, r)) = n.ins.iter().find(|(p, _)| p.starts_with("audio"))
+            && let Some(&s) = by_id.get(r.node.as_str())
+            && !matches!(score.nodes[s].kind, NodeKind::Limiter { .. })
+        {
+            warnings.push(format!(
+                "renderer '{}' の直前 ('{}') が limiter ではありません。ピークが 0 dBFS を超えると WAV や再生で割れます",
+                n.id, r.node
+            ));
+        }
+    }
+    Ok((defs, warnings))
 }
 
-/// ノード `node` に行くレーンの、パラメータのポート (音源・エフェクトの `set` の番号つき) と配線 (`track` の `auto{k}` から)。
-/// 並びはレーンの順 (今の `set` を送る順)
-fn params_of(
-    routes: &[Route],
-    track: &str,
-    node: &str,
-) -> (crate::graph::Params, Vec<(String, Ref)>) {
-    routes
-        .iter()
-        .enumerate()
-        .filter(|(_, r)| r.0 == node)
-        .map(|(k, (_, port, i))| {
-            (
-                (port.clone(), *i),
-                (port.clone(), Ref::out(track, format!("auto{k}"))),
-            )
-        })
-        .unzip()
-}
-
-/// レーンの最初の点より前に流す値 = つなぐ先のパラメータの譜面の値 (D3)。数値でなければ NaN (送らない)
-fn inst_value(inst: &Instrument, i: usize) -> f32 {
-    param_value(inst, i).unwrap_or(f32::NAN)
-}
-
-fn fx_value(spec: &crate::fx::FxSpec, name: &str) -> f32 {
-    spec.num(name).unwrap_or(f32::NAN)
+/// パラメータのポート: (名前, `set` の番号)。数値でないパラメータはエラー
+fn params(
+    n: &crate::score::Node,
+    at: &str,
+    index: impl Fn(&str) -> Option<usize>,
+    errs: &mut Vec<String>,
+) -> crate::graph::Params {
+    let mut v = vec![];
+    for (p, _) in &n.auto {
+        match index(p) {
+            Some(k) => v.push((p.clone(), k as u32)),
+            None => errs.push(format!(
+                "{at}.auto.{p}: {} に数値のパラメータ '{p}' はありません (オートメーションできないプロパティです)",
+                n.kind.type_name()
+            )),
+        }
+    }
+    v
 }

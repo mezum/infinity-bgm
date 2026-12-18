@@ -8,7 +8,7 @@ use crate::synth::{DrumParams, SynthParams};
 use ibgm_sdk::{InstrumentKind, ParamMap};
 use serde::de::{self, Deserializer, Visitor};
 use serde::{Deserialize, Serialize, Serializer};
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 use std::fmt;
 
 // ---------------------------------------------------------------------------
@@ -49,12 +49,12 @@ pub struct Score {
         serialize_with = "flow_items"
     )]
     pub sections: Vec<Section>,
-    /// 名前付きの断片素材。トラックから名前で参照する。
+    /// 名前付きの断片素材。track のノードから名前で参照する。
     #[serde(default)]
     pub clips: BTreeMap<String, Clip>,
-    pub tracks: Vec<Track>,
-    #[serde(default)]
-    pub master: Master,
+    /// 配線のノードの並び (docs/node_graph.md 6 章)
+    #[serde(serialize_with = "write_nodes")]
+    pub nodes: Vec<Node>,
 }
 
 /// 曲の明るさ (docs/cli.md の「明るさの設定」、docs/metrics.md 6 章)
@@ -69,19 +69,19 @@ pub struct MoodInfo {
 }
 
 /// リストの各要素を 1 行のフロー形式 (`- { at: 1, bpm: 138 }`) で書き出す。人が読みやすいように
-fn flow_items<T: Serialize, S: Serializer>(v: &[T], s: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn flow_items<T: Serialize, S: Serializer>(v: &[T], s: S) -> Result<S::Ok, S::Error> {
     s.collect_seq(v.iter().map(serde_saphyr::FlowMap))
 }
 
 /// ドラムはプロパティが少ないので 1 行で書き出す
-fn flow_drum<S: Serializer>(i: &Instrument, s: S) -> Result<S::Ok, S::Error> {
+pub(crate) fn flow_drum<S: Serializer>(i: &Instrument, s: S) -> Result<S::Ok, S::Error> {
     match i {
         Instrument::Drum(_) => serde_saphyr::FlowMap(i).serialize(s),
         Instrument::Synth(_) | Instrument::Plugin(_) => i.serialize(s),
     }
 }
 
-fn default_meter() -> Vec<MeterChange> {
+pub(crate) fn default_meter() -> Vec<MeterChange> {
     vec![MeterChange {
         at: 1,
         sig: Meter { num: 4, den: 4 },
@@ -248,32 +248,13 @@ pub enum Curve {
 fn is_zero(v: &f64) -> bool {
     *v == 0.0
 }
-fn is_default<T: Default + PartialEq>(v: &T) -> bool {
+pub(crate) fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Track {
-    pub name: String,
-    #[serde(serialize_with = "flow_drum")]
-    pub inst: Instrument,
-    #[serde(default = "one")]
-    pub volume: f32,
-    /// -1 (左) .. 0 (中央) .. 1 (右)
-    #[serde(default, skip_serializing_if = "is_default")]
-    pub pan: f32,
-    #[serde(
-        default,
-        skip_serializing_if = "Vec::is_empty",
-        serialize_with = "flow_items"
-    )]
-    pub fx: Vec<FxSpec>,
-    #[serde(default, serialize_with = "flow_items")]
-    pub clips: Vec<Placement>,
-}
+pub use crate::draft::{Draft, Master, Track};
 
-fn one() -> f32 {
+pub(crate) fn one() -> f32 {
     1.0
 }
 fn one_u32() -> u32 {
@@ -558,32 +539,564 @@ pub enum Follow {
     ChordNear,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Master {
-    pub volume: f32,
-    /// リミッタの上限 (dBFS)
-    pub ceiling: f32,
-    /// true でリミッタを先読み 5 ms・トゥルーピーク (4 倍) のものにする (出力は 5.6 ms 遅れる)
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub lookahead: bool,
-    #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "flow_items")]
-    pub fx: Vec<FxSpec>,
-    /// env clip の配置のみ (param: volume / fx.* )
-    #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "flow_items")]
-    pub clips: Vec<Placement>,
+// ---------------------------------------------------------------------------
+// 配線のノード (docs/node_graph.md 4・6 章)
+// ---------------------------------------------------------------------------
+
+/// 配線の 1 つの箱。YAML では `{ id, group, type, <パラメータ>…, in: {…}, auto: {…} }` の平らな表
+#[derive(Debug, Clone, PartialEq)]
+pub struct Node {
+    /// 曲の中で一意の名前 (a-z・0-9・_・-・/。どの文字も特別な意味を持たない)
+    pub id: String,
+    /// 所属 (ダイジェストと計測の単位。書かなければ ID。N2)
+    pub group: String,
+    pub kind: NodeKind,
+    /// 信号の入力ポート (ポートの名前, 相手)。書いた順
+    pub ins: Vec<(String, PortRef)>,
+    /// パラメータのポート (パラメータ名, 相手)。書いた順 (同じ制御ブロックの `set` を送る順)
+    pub auto: Vec<(String, PortRef)>,
 }
 
-impl Default for Master {
-    fn default() -> Self {
-        Master {
-            volume: 1.0,
-            ceiling: -1.0,
-            lookahead: false,
-            fx: vec![],
-            clips: vec![],
+/// ノードの種類とパラメータ
+#[derive(Debug, Clone, PartialEq)]
+#[allow(clippy::large_enum_variant)]
+pub enum NodeKind {
+    /// 音符 (`notes`) と env の配置ごとの値ストリーム (名前は配置の `out:`。[`Placement::param`] に持つ)
+    Track { clips: Vec<Placement> },
+    /// 音源 (`synth`・`drum`・登録簿の音源)
+    Inst(Instrument),
+    /// エフェクト (`source` は書かない。`sidechain`・`triggers` の入力ポートでつなぐ)
+    Fx(FxSpec),
+    /// `in[0]`〜`in[N-1]` × `weights` の和 (`weights` が空なら全部 1)
+    Mixer { weights: Vec<f32> },
+    /// 音量とバランス型のパン
+    Fader { volume: f32, pan: f32 },
+    /// 音量 (`snap`: 差が 1e-4 未満で値に揃える)
+    Gain { gain: f32, snap: bool },
+    /// 20 Hz のハイパスと 20 kHz のローパス
+    Bandlimit,
+    /// リミッタ (`ceiling` は dBFS、`lookahead` で先読み)
+    Limiter { ceiling: f32, lookahead: bool },
+    /// 曲の出力
+    Renderer,
+}
+
+impl NodeKind {
+    /// `type:` に書く名前
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            NodeKind::Track { .. } => "track",
+            NodeKind::Inst(Instrument::Synth(_)) => "synth",
+            NodeKind::Inst(Instrument::Drum(_)) => "drum",
+            NodeKind::Inst(Instrument::Plugin(p)) => p.kind.name(),
+            NodeKind::Fx(f) => f.name(),
+            NodeKind::Mixer { .. } => "mixer",
+            NodeKind::Fader { .. } => "fader",
+            NodeKind::Gain { .. } => "gain",
+            NodeKind::Bandlimit => "bandlimit",
+            NodeKind::Limiter { .. } => "limiter",
+            NodeKind::Renderer => "renderer",
         }
     }
+}
+
+/// 入力ポートにつなぐ相手 (docs/node_graph.md 3.2)。短い形 `ノードID` / `ノードID:名前` / `ノードID:名前[番号]`、
+/// チャンネルを明示するときは長い形 `{ node, out, index, ch }`
+#[derive(Debug, Clone, PartialEq)]
+pub struct PortRef {
+    pub node: String,
+    /// セマンティック名 (省くと既定の出力)
+    pub out: Option<String>,
+    /// セマンティック内番号
+    pub index: u32,
+    /// チャンネル (`left`・`right`・`value`。省くとポートのチャンネル名に合わせる)
+    pub ch: Option<String>,
+}
+
+impl PortRef {
+    pub fn to(node: impl Into<String>) -> PortRef {
+        PortRef {
+            node: node.into(),
+            out: None,
+            index: 0,
+            ch: None,
+        }
+    }
+
+    pub fn out(node: impl Into<String>, out: impl Into<String>) -> PortRef {
+        PortRef {
+            out: Some(out.into()),
+            ..PortRef::to(node)
+        }
+    }
+
+    /// 短い形の文字列を読む
+    pub fn parse(s: &str) -> Result<PortRef, String> {
+        let (node, rest) = s.split_once(':').map_or((s, None), |(a, b)| (a, Some(b)));
+        let mut r = PortRef::to(node);
+        if let Some(rest) = rest {
+            let (name, index) = match rest.strip_suffix(']').and_then(|x| x.split_once('[')) {
+                Some((n, i)) => (
+                    n,
+                    i.parse()
+                        .map_err(|_| format!("'{s}': 番号は 0 以上の整数で書いてください"))?,
+                ),
+                None => (rest, 0),
+            };
+            if !name_ok(name) {
+                return Err(format!(
+                    "'{s}': 出力の名前 '{name}' に使えない文字があります (a-z・0-9・_)"
+                ));
+            }
+            (r.out, r.index) = (Some(name.into()), index);
+        }
+        if !id_ok(node) {
+            return Err(format!(
+                "'{s}': ノードの ID '{node}' に使えない文字があります (a-z・0-9・_・-・/)"
+            ));
+        }
+        Ok(r)
+    }
+}
+
+impl fmt::Display for PortRef {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        f.write_str(&self.node)?;
+        match (&self.out, self.index) {
+            (None, 0) => Ok(()),
+            (o, 0) => write!(f, ":{}", o.as_deref().unwrap_or("")),
+            (o, i) => write!(f, ":{}[{i}]", o.as_deref().unwrap_or("")),
+        }
+    }
+}
+
+/// ノードの ID・グループに使える文字 (D13)
+pub(crate) fn id_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_' | b'-' | b'/'))
+}
+
+/// セマンティック名に使える文字 (3.1)
+pub(crate) fn name_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s.bytes()
+            .all(|b| matches!(b, b'a'..=b'z' | b'0'..=b'9' | b'_'))
+}
+
+/// track のノードの配置 (env の行き先は `out:`)。[`Placement`] と同じ項目で、`param` を `out` と書く
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TrackClip {
+    clip: String,
+    at: Pos,
+    #[serde(rename = "loop", default = "one_u32", skip_serializing_if = "is_one")]
+    loops: u32,
+    #[serde(default, skip_serializing_if = "is_default")]
+    transpose: i32,
+    #[serde(default, skip_serializing_if = "is_default")]
+    octave: i32,
+    #[serde(default, skip_serializing_if = "is_default")]
+    follow: Follow,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    out: Option<String>,
+    #[serde(default, skip_serializing_if = "is_zero")]
+    ahead: f64,
+}
+
+impl From<&Placement> for TrackClip {
+    fn from(p: &Placement) -> TrackClip {
+        TrackClip {
+            clip: p.clip.clone(),
+            at: p.at,
+            loops: p.loops,
+            transpose: p.transpose,
+            octave: p.octave,
+            follow: p.follow,
+            out: p.param.clone(),
+            ahead: p.ahead,
+        }
+    }
+}
+
+impl From<TrackClip> for Placement {
+    fn from(c: TrackClip) -> Placement {
+        Placement {
+            clip: c.clip,
+            at: c.at,
+            loops: c.loops,
+            transpose: c.transpose,
+            octave: c.octave,
+            follow: c.follow,
+            param: c.out,
+            ahead: c.ahead,
+        }
+    }
+}
+
+impl Serialize for PortRef {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let Some(ch) = &self.ch else {
+            return s.collect_str(self);
+        };
+        let mut m = s.serialize_map(None)?;
+        m.serialize_entry("node", &self.node)?;
+        if let Some(o) = &self.out {
+            m.serialize_entry("out", o)?;
+        }
+        if self.index != 0 {
+            m.serialize_entry("index", &self.index)?;
+        }
+        m.serialize_entry("ch", ch)?;
+        m.end()
+    }
+}
+
+/// 書き出しの組み込みの種類 (`type:` を先頭に、既定値でないパラメータだけ)
+#[derive(Serialize)]
+#[serde(tag = "type", rename_all = "lowercase")]
+enum Own {
+    Track {
+        #[serde(serialize_with = "flow_items")]
+        clips: Vec<TrackClip>,
+    },
+    Mixer {
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        weights: Vec<f32>,
+    },
+    Fader {
+        volume: f32,
+        #[serde(skip_serializing_if = "is_default")]
+        pan: f32,
+    },
+    Gain {
+        gain: f32,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        snap: bool,
+    },
+    Bandlimit,
+    Limiter {
+        ceiling: f32,
+        #[serde(skip_serializing_if = "std::ops::Not::not")]
+        lookahead: bool,
+    },
+    Renderer,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum KindRef<'a> {
+    Inst(&'a Instrument),
+    Fx(&'a FxSpec),
+    Own(Own),
+}
+
+/// `in:`・`auto:` の書き出し (1 行の表。mixer の `in[0]`〜 は並び)
+struct Ports<'a>(&'a [(String, PortRef)]);
+
+impl Serialize for Ports<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let seq = self
+            .0
+            .iter()
+            .enumerate()
+            .all(|(k, (p, _))| *p == format!("in[{k}]"));
+        if seq && !self.0.is_empty() {
+            serde_saphyr::FlowSeq(self.0.iter().map(|x| &x.1).collect::<Vec<_>>()).serialize(s)
+        } else {
+            let m: Vec<(&str, &PortRef)> = self.0.iter().map(|(p, r)| (p.as_str(), r)).collect();
+            serde_saphyr::FlowMap(PairMap(&m)).serialize(s)
+        }
+    }
+}
+
+struct PairMap<'a>(&'a [(&'a str, &'a PortRef)]);
+
+impl Serialize for PairMap<'_> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.collect_map(self.0.iter().copied())
+    }
+}
+
+impl Serialize for Node {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct N<'a> {
+            id: &'a str,
+            group: &'a str,
+            #[serde(flatten)]
+            kind: KindRef<'a>,
+            #[serde(rename = "in", skip_serializing_if = "Option::is_none")]
+            ins: Option<Ports<'a>>,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            auto: Option<Ports<'a>>,
+        }
+        let kind = match &self.kind {
+            NodeKind::Inst(i) => KindRef::Inst(i),
+            NodeKind::Fx(f) => KindRef::Fx(f),
+            NodeKind::Track { clips } => KindRef::Own(Own::Track {
+                clips: clips.iter().map(TrackClip::from).collect(),
+            }),
+            NodeKind::Mixer { weights } => KindRef::Own(Own::Mixer {
+                weights: weights.clone(),
+            }),
+            &NodeKind::Fader { volume, pan } => KindRef::Own(Own::Fader { volume, pan }),
+            &NodeKind::Gain { gain, snap } => KindRef::Own(Own::Gain { gain, snap }),
+            NodeKind::Bandlimit => KindRef::Own(Own::Bandlimit),
+            &NodeKind::Limiter { ceiling, lookahead } => {
+                KindRef::Own(Own::Limiter { ceiling, lookahead })
+            }
+            NodeKind::Renderer => KindRef::Own(Own::Renderer),
+        };
+        fn ports(v: &[(String, PortRef)]) -> Option<Ports<'_>> {
+            (!v.is_empty()).then_some(Ports(v))
+        }
+        N {
+            id: &self.id,
+            group: &self.group,
+            kind,
+            ins: ports(&self.ins),
+            auto: ports(&self.auto),
+        }
+        .serialize(s)
+    }
+}
+
+/// ノードの並びの書き出し: 音源 (synth・プラグイン) と track は複数行、ほかは 1 行
+fn write_nodes<S: Serializer>(v: &[Node], s: S) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeSeq;
+    let mut q = s.serialize_seq(Some(v.len()))?;
+    for n in v {
+        match n.kind {
+            NodeKind::Track { .. }
+            | NodeKind::Inst(Instrument::Synth(_) | Instrument::Plugin(_)) => {
+                q.serialize_element(n)?
+            }
+            _ => q.serialize_element(&serde_saphyr::FlowMap(n))?,
+        }
+    }
+    q.end()
+}
+
+/// YAML の値の木を型に読む (一度 YAML に書いて読み直す。エラーは 1 行目だけ)
+fn from_tree<T: serde::de::DeserializeOwned>(t: &Tree) -> Result<T, String> {
+    let y = serde_saphyr::to_string(t).map_err(|e| e.to_string())?;
+    serde_saphyr::from_str(&y).map_err(|e| e.to_string().lines().next().unwrap_or("").to_string())
+}
+
+impl<'de> Deserialize<'de> for Node {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Node, D::Error> {
+        let Tree::Map(entries) = Tree::deserialize(d)? else {
+            return Err(de::Error::custom(
+                "ノードは { id: …, type: …, … } の表で書いてください",
+            ));
+        };
+        node_of(entries).map_err(de::Error::custom)
+    }
+}
+
+fn tree_str(t: Tree, what: &str) -> Result<String, String> {
+    match t {
+        Tree::Str(s) => Ok(s),
+        _ => Err(format!("{what} は文字列で書いてください")),
+    }
+}
+
+fn port_ref(t: Tree, at: &str) -> Result<PortRef, String> {
+    match t {
+        Tree::Str(s) => PortRef::parse(&s).map_err(|e| format!("{at}: {e}")),
+        Tree::Map(m) => {
+            let mut r = PortRef::to("");
+            for (k, v) in m {
+                let k = tree_str(k, at)?;
+                match k.as_str() {
+                    "node" => r.node = tree_str(v, &format!("{at}.node"))?,
+                    "out" => r.out = Some(tree_str(v, &format!("{at}.out"))?),
+                    "ch" => r.ch = Some(tree_str(v, &format!("{at}.ch"))?),
+                    "index" => {
+                        r.index = match v {
+                            Tree::U64(x) => x as u32,
+                            Tree::I64(x) if x >= 0 => x as u32,
+                            _ => return Err(format!("{at}.index: 0 以上の整数で書いてください")),
+                        }
+                    }
+                    _ => {
+                        return Err(format!(
+                            "{at}: 項目 '{k}' はありません (node・out・index・ch)"
+                        ));
+                    }
+                }
+            }
+            if !id_ok(&r.node) {
+                return Err(format!("{at}: node にノードの ID を書いてください"));
+            }
+            Ok(r)
+        }
+        _ => Err(format!(
+            "{at}: 相手は 'ノードID:名前[番号]' か {{ node: …, ch: … }} で書いてください"
+        )),
+    }
+}
+
+fn ports(t: Tree, what: &str) -> Result<Vec<(String, PortRef)>, String> {
+    match t {
+        Tree::Seq(v) => v
+            .into_iter()
+            .enumerate()
+            .map(|(k, x)| Ok((format!("in[{k}]"), port_ref(x, &format!("{what}[{k}]"))?)))
+            .collect(),
+        Tree::Map(m) => m
+            .into_iter()
+            .map(|(k, x)| {
+                let k = tree_str(k, what)?;
+                let r = port_ref(x, &format!("{what}.{k}"))?;
+                Ok((k, r))
+            })
+            .collect(),
+        _ => Err(format!("{what} は {{ ポート: 相手 }} の表で書いてください")),
+    }
+}
+
+fn node_of(entries: Vec<(Tree, Tree)>) -> Result<Node, String> {
+    let (mut id, mut group, mut ty) = (None, None, None);
+    let (mut ins, mut auto, mut rest) = (vec![], vec![], vec![]);
+    for (k, v) in entries {
+        let k = tree_str(k, "項目の名前")?;
+        match k.as_str() {
+            "id" => id = Some(tree_str(v, "id")?),
+            "group" => group = Some(tree_str(v, "group")?),
+            "type" => ty = Some(tree_str(v, "type")?),
+            "in" => ins = ports(v, "in")?,
+            "auto" => auto = ports(v, "auto")?,
+            _ => rest.push((Tree::Str(k), v)),
+        }
+    }
+    let id = id.ok_or("ノードに id がありません")?;
+    let at = |e: String| format!("ノード '{id}': {e}");
+    let ty = ty.ok_or_else(|| at("type がありません".into()))?;
+    let reg = crate::fx::registry();
+    // 組み込みの種類は小さな表として読む
+    fn own<T: serde::de::DeserializeOwned>(rest: Vec<(Tree, Tree)>) -> Result<T, String> {
+        from_tree(&Tree::Map(rest))
+    }
+    let kind = match ty.as_str() {
+        "track" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct P {
+                #[serde(default)]
+                clips: Vec<TrackClip>,
+            }
+            let p: P = own(rest).map_err(at)?;
+            NodeKind::Track {
+                clips: p.clips.into_iter().map(Placement::from).collect(),
+            }
+        }
+        "mixer" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct P {
+                #[serde(default)]
+                weights: Vec<f32>,
+            }
+            let p: P = own(rest).map_err(at)?;
+            NodeKind::Mixer { weights: p.weights }
+        }
+        "fader" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct P {
+                #[serde(default = "one")]
+                volume: f32,
+                #[serde(default)]
+                pan: f32,
+            }
+            let p: P = own(rest).map_err(at)?;
+            NodeKind::Fader {
+                volume: p.volume,
+                pan: p.pan,
+            }
+        }
+        "gain" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct P {
+                #[serde(default = "one")]
+                gain: f32,
+                #[serde(default)]
+                snap: bool,
+            }
+            let p: P = own(rest).map_err(at)?;
+            NodeKind::Gain {
+                gain: p.gain,
+                snap: p.snap,
+            }
+        }
+        "limiter" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct P {
+                #[serde(default = "minus_one")]
+                ceiling: f32,
+                #[serde(default)]
+                lookahead: bool,
+            }
+            fn minus_one() -> f32 {
+                -1.0
+            }
+            let p: P = own(rest).map_err(at)?;
+            NodeKind::Limiter {
+                ceiling: p.ceiling,
+                lookahead: p.lookahead,
+            }
+        }
+        "bandlimit" | "renderer" => {
+            if let Some((Tree::Str(k), _)) = rest.first() {
+                return Err(at(format!("{ty} にパラメータ '{k}' はありません")));
+            }
+            if ty == "bandlimit" {
+                NodeKind::Bandlimit
+            } else {
+                NodeKind::Renderer
+            }
+        }
+        _ => {
+            // 音源・エフェクト: `type:` を先頭にした表として、今の読み方で読む
+            let mut m = vec![(Tree::Str("type".into()), Tree::Str(ty.clone()))];
+            m.extend(rest);
+            if matches!(ty.as_str(), "synth" | "drum") || reg.instrument(&ty).is_some() {
+                NodeKind::Inst(from_tree(&Tree::Map(m)).map_err(at)?)
+            } else if crate::fx::BUILTIN.contains(&ty.as_str()) || reg.effect(&ty).is_some() {
+                NodeKind::Fx(from_tree(&Tree::Map(m)).map_err(at)?)
+            } else {
+                let mut names = vec![
+                    "track",
+                    "mixer",
+                    "fader",
+                    "gain",
+                    "bandlimit",
+                    "limiter",
+                    "renderer",
+                    "synth",
+                    "drum",
+                ];
+                names.extend(reg.instruments().map(|k| k.name()));
+                names.extend(reg.effects().map(|k| k.name()));
+                return Err(at(format!(
+                    "unknown variant `{ty}`, expected {}",
+                    crate::fx::one_of(&names)
+                )));
+            }
+        }
+    };
+    Ok(Node {
+        group: group.unwrap_or_else(|| id.clone()),
+        id,
+        kind,
+        ins,
+        auto,
+    })
 }
 
 // ---------------------------------------------------------------------------
@@ -594,6 +1107,13 @@ impl Score {
     /// YAML を読み、構造的な検証まで行う。エラーには行・列 (YAML 構文/型エラー) か
     /// フィールドのパス (意味的エラー) が入る。
     pub fn from_yaml(s: &str) -> Result<Score, String> {
+        // 配線にする前の形 (`tracks:`・`master:`) は作曲のまとまりとして読んで下ろす
+        // (段 3 で、変換の道具を案内するエラーに替える。docs/node_graph.md 9 章)
+        if s.lines()
+            .any(|l| l.starts_with("tracks:") || l.starts_with("master:"))
+        {
+            return crate::draft::Draft::from_yaml(s)?.lower();
+        }
         check_lost_accidentals(s)?;
         let score: Score = serde_saphyr::from_str(s).map_err(|e| e.to_string())?;
         score.validate()?;
@@ -685,21 +1205,64 @@ impl Score {
                 return Err(format!("{path}: curve: exp の値は正の数にしてください"));
             }
         }
-        let mut names = HashSet::new();
-        for (ti, t) in self.tracks.iter().enumerate() {
-            if !names.insert(t.name.as_str()) {
-                return Err(format!(
-                    "tracks[{ti}]: トラック名 '{}' が重複しています",
-                    t.name
+        let mut errs = vec![];
+        let mut ids = HashMap::new();
+        for (i, n) in self.nodes.iter().enumerate() {
+            let at = format!("nodes[{i}] ({})", n.id);
+            if !id_ok(&n.id) {
+                errs.push(format!(
+                    "nodes[{i}]: ID '{}' に使えない文字があります (使えるのは a-z・0-9・_・-・/)",
+                    n.id
+                ));
+            } else if let Some(j) = ids.insert(n.id.as_str(), i) {
+                errs.push(format!(
+                    "nodes[{i}]: ID '{}' は nodes[{j}] と重複しています",
+                    n.id
                 ));
             }
-            self.check_placements(&t.clips, &format!("tracks[{ti}] ({})", t.name), false)?;
+            if !id_ok(&n.group) {
+                errs.push(format!(
+                    "{at}.group: '{}' に使えない文字があります (ID と同じく a-z・0-9・_・-・/)",
+                    n.group
+                ));
+            }
+            if let NodeKind::Track { clips } = &n.kind {
+                if let Err(e) = self.check_placements(clips, &at, false, "out") {
+                    errs.push(e);
+                }
+                for (k, p) in clips.iter().enumerate() {
+                    if let Some(o) = &p.param
+                        && (!name_ok(o) || o == "notes")
+                    {
+                        errs.push(format!(
+                            "{at}.clips[{k}].out: 出力の名前 '{o}' は使えません (a-z・0-9・_ だけ。notes は音符の出力)"
+                        ));
+                    }
+                }
+            }
+            if let NodeKind::Fx(f) = &n.kind
+                && f.source().is_some_and(|x| !x.is_empty())
+            {
+                errs.push(format!(
+                    "{at}: source は書けません。in: {{ sidechain: … }} (comp) か in: {{ triggers: … }} (duck・notepan) でつないでください"
+                ));
+            }
         }
-        self.check_placements(&self.master.clips, "master", true)?;
-        Ok(())
+        if errs.is_empty() {
+            Ok(())
+        } else {
+            Err(errs.join("\n"))
+        }
     }
 
-    fn check_placements(&self, ps: &[Placement], path: &str, env_only: bool) -> Result<(), String> {
+    /// clip の配置の検証。`key` は env の行き先の項目名 (配線の譜面は `out`、作曲のまとまりは `param`)
+    pub(crate) fn check_placements(
+        &self,
+        ps: &[Placement],
+        path: &str,
+        env_only: bool,
+        key: &str,
+    ) -> Result<(), String> {
         for (i, p) in ps.iter().enumerate() {
             let path = format!("{path}.clips[{i}]");
             let Some(c) = self.clips.get(&p.clip) else {
@@ -718,10 +1281,10 @@ impl Score {
             }
             match (c.env.is_some(), &p.param) {
                 (true, None) => {
-                    return Err(format!("{path}: env clip には param を指定してください"));
+                    return Err(format!("{path}: env clip には {key} を指定してください"));
                 }
                 (false, Some(_)) => {
-                    return Err(format!("{path}: param は env clip にのみ指定できます"));
+                    return Err(format!("{path}: {key} は env clip にのみ指定できます"));
                 }
                 (false, None) if env_only => {
                     return Err(format!("{path}: master には env clip のみ配置できます"));
@@ -738,7 +1301,7 @@ impl Score {
 /// 消える (`notes: 1 #4 5` は `1` だけになる)。`#` の直後が数字か `#` で始まるコメントはこの事故と
 /// みなしてエラーにする (本当のコメントは `# ` と空白を空ければよい)。
 /// ブロックスカラー (`|` / `>`) と引用符の中の `#` は文字なので対象外。
-fn check_lost_accidentals(src: &str) -> Result<(), String> {
+pub(crate) fn check_lost_accidentals(src: &str) -> Result<(), String> {
     let mut block: Option<usize> = None; // ブロックスカラーを始めた行の字下げ
     let mut quote: Option<char> = None; // 開いている引用符 (複数行に渡りうる)
     for (ln, line) in src.lines().enumerate() {

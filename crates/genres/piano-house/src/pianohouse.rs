@@ -13,9 +13,9 @@ use crate::compose::sound::{BELL_LP, adsr, fm_epiano_keys, synth};
 use crate::compose::sound::{copy_notes, echo, fx, hp, sidechain, swap, track_preset};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::fx::FxSpec;
+use crate::score::Draft;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
-use crate::score::Score;
 use crate::score::{Follow, Placement, Pos};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
@@ -343,8 +343,8 @@ const BASS_GAIN: &[(Preset, f32)] = &[(Preset::HouseFmBass, 1.6), (Preset::Acid,
 
 /// 曲ごとに選ばれる音色 (サブベースの有無・ベース・パッド) で変わる曲の大きさとモノラル化の落ち込みを揃える
 /// (`Hooks::finish`)。どれもトラックの音量 (と音量のオートメーション) の倍率で、音色・フレーズは変えない
-fn finish(s: &mut Score, _: &Plan) {
-    let preset = |s: &Score, name: &str| {
+fn finish(s: &mut Draft, _: &Plan) {
+    let preset = |s: &Draft, name: &str| {
         s.tracks
             .iter()
             .find(|t| t.name == name)
@@ -364,7 +364,7 @@ fn finish(s: &mut Score, _: &Plan) {
 }
 
 /// トラックの音量と音量のオートメーションに同じ倍率を掛ける (トラックが無ければ何もしない)
-fn scale_track(s: &mut Score, name: &str, g: f32) {
+fn scale_track(s: &mut Draft, name: &str, g: f32) {
     let r4 = |v: f32| (v * 10000.0).round() / 10000.0;
     let Some(t) = s.tracks.iter_mut().find(|t| t.name == name) else {
         return;

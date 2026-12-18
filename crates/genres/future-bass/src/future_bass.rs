@@ -866,7 +866,7 @@ const TOP_RANGE: (i32, i32) = (64, 84);
 /// 3 半音以上あけて 4 つまで積む (短 9 度になる音は除く)。和音のトップノートが旋律の線になる (future bass の旋律は
 /// 和音で担う。docs/genres/future-bass.md 11.6)。打点が主旋律の休みなら、小節の中の直前の音 (無ければ直後の音) を使う。
 /// 小節に主旋律が無い・下に 2 音積めない打点がある小節は元の積み方 (`[1 3 5 7 9]`) のまま
-fn melody_tops(s: &mut crate::score::Score, p: &Plan) {
+fn melody_tops(s: &mut crate::score::Draft, p: &Plan) {
     use crate::score::{SectionKind, Token};
     let mel = crate::compose::stats::expand(s, "lead");
     let harm = crate::compose::stats::expand_harm(s, "lead");
@@ -1072,7 +1072,7 @@ const ANTICIPATE: f64 = 0.5;
 const SUS_HEAD: f64 = 0.7;
 
 /// 和音の並び (拍, 根音の音名 0〜11, 構成音 (根音からの半音))。1 小節に 2 つあれば小節を等分する
-pub fn chord_roots(s: &crate::score::Score) -> Vec<(f64, i32, Vec<i32>)> {
+pub fn chord_roots(s: &crate::score::Draft) -> Vec<(f64, i32, Vec<i32>)> {
     let seq = crate::compose::stats::chord_seq(s);
     seq.iter()
         .enumerate()

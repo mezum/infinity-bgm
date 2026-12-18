@@ -21,7 +21,7 @@ use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{
-    ChordBars, ChordProg, Clip, Follow, Instrument, NoteSeq, Placement, Pos, Score,
+    ChordBars, ChordProg, Clip, Draft, Follow, Instrument, NoteSeq, Placement, Pos,
 };
 use crate::synth::{DrumKind, DrumKit, ModDst, ModRoute, ModSrc, Preset, SynthParams};
 
@@ -747,7 +747,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
 
 /// ランブルの大きさを揃え (peaktime と同じ基準。上げると中央の低域が増えて曲の Side / Mid が足りない)、そのあとキックと
 /// ランブルの組の大きさを揃える (`Hooks::finish`)
-fn finish(s: &mut Score, _: &Plan) {
+fn finish(s: &mut Draft, _: &Plan) {
     crate::compose::parts::peaktime::level_rumble(s);
     level_low(s);
 }
@@ -760,7 +760,7 @@ const LOW_RMS: f64 = -18.1;
 const LOW: [&str; 2] = ["kick", "rumble"];
 
 /// キックとランブルだけを曲のテンポで 8 小節の 4 つ打ちで鳴らした後半 4 小節の RMS (dBFS。マスターを通さない)
-fn low_probe_db(s: &Score) -> Option<f64> {
+fn low_probe_db(s: &Draft) -> Option<f64> {
     s.tracks.iter().find(|t| t.name == "kick")?;
     let bars = 8;
     let mut x = s.clone();
@@ -799,14 +799,14 @@ fn low_probe_db(s: &Score) -> Option<f64> {
     x.master.fx.clear();
     x.master.clips.clear();
     x.master.volume = 1.0;
-    let pcm = crate::render(&x).unwrap().pcm;
+    let pcm = crate::render(&x.lower().unwrap()).unwrap().pcm;
     let tail = &pcm[pcm.len() / 2..];
     let ms = tail.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / tail.len() as f64;
     Some(10.0 * ms.max(1e-20).log10())
 }
 
 /// 曲の中でキックの鳴る拍の割合 (0.5〜1)
-fn kick_share(s: &Score) -> f64 {
+fn kick_share(s: &Draft) -> f64 {
     let Some(k) = s.tracks.iter().find(|t| t.name == "kick") else {
         return 1.0;
     };
@@ -824,7 +824,7 @@ fn kick_share(s: &Score) -> f64 {
 /// リバーブの組み合わせで強め合ったり打ち消し合ったりして、組の大きさが 4 dB ほど変わる (キック単体はクリップで揃っていて 1 dB ほど)。
 /// これが曲全体の RMS のばらつきのいちばん大きな原因だった (D・E♭ の曲が小さく、G・B・C の曲が大きい)。次に大きいのはキックの
 /// 鳴る割合 (ブレイクの長さ) なので、その分も目標に入れる。音量のオートメーション (ブレイク明けの立ち上がりなど) も同じ倍率に
-fn level_low(s: &mut Score) {
+fn level_low(s: &mut Draft) {
     let Some(db) = low_probe_db(s) else {
         return;
     };

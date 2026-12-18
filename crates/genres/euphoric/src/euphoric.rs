@@ -22,7 +22,7 @@ use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Score};
+use crate::score::{Draft, Follow};
 use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
 
 pub const DEF: GenreDef = GenreDef {
@@ -480,7 +480,7 @@ fn build_sub(b: &mut Builder, p: &Plan) {
 /// ユーザーの仕様 4: リバースベースはミッドイントロだけで使う。docs/genres/euphoric.md 11 章)。強弱の後で抜く (強弱の乱数の
 /// 引き方を変えず、ほかのパートの譜面を変えない)。ビルドも抜く (回答 6 通目の 4: ビルドの低域はスネアロールとライザーに譲る。
 /// リバースベースはイントロ・ミッドイントロ・アウトロだけ。docs/genres/euphoric.md 12 章)
-fn finish(s: &mut Score, p: &Plan) {
+fn finish(s: &mut Draft, p: &Plan) {
     // マスターは先読みのリミッタ (標本の間の山を -1 dBTP に収める)。主旋律のまとまりのシンセは内側 4 倍で回す
     // (発振器の折り返しを減らす。docs/sound_baseline.md「発振器の折り返し」)
     s.master.lookahead = true;

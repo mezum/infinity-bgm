@@ -13,7 +13,7 @@ use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Score};
+use crate::score::{Draft, Follow};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
@@ -781,7 +781,7 @@ fn bass_slide() -> Instrument {
 /// 外す。主旋律のまとまりのシンセは内側 4 倍で回し (発振器の折り返しを減らす)、歪みの 4 倍は空気の層 (`lead_air`) だけに
 /// 残す (ほかの段は付けても外しても折り返しが変わらなかった。docs/sound_baseline.md「発振器の折り返し」)。マスターは先読みのリミッタにする
 /// (トゥルーピークを天井 −1 dBTP の下に。どの遅れも描画で揃える)
-fn finish(s: &mut Score, _: &Plan) {
+fn finish(s: &mut Draft, _: &Plan) {
     crate::compose::transition::drop_orch_call_rubs(s);
     orch_layers(s);
     crate::compose::sound::oversample_leads(s);
@@ -963,7 +963,7 @@ fn orch_perc() -> Instrument {
 const ORCH_COMP: (f32, f32, f32, f32, f32) = (-18.0, 6.0, 15.0, 100.0, 8.0);
 
 /// `orch` の打を層のトラックに写す (譜面にした後。半音のぶつかりを抜いた後の和音から選ぶ)
-fn orch_layers(s: &mut Score) {
+fn orch_layers(s: &mut Draft) {
     use crate::score::{Pitch, Token};
     let Some(orch) = s.tracks.iter_mut().find(|t| t.name == "orch") else {
         return;
