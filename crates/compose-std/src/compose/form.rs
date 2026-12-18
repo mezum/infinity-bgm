@@ -1431,6 +1431,22 @@ pub fn half_of(p: &Plan, s: &Sec) -> Option<(u32, u32, u32)> {
 /// ponytail: ほかの役は足さない (Part の既定の編曲に無い役は鳴らない。次の段)。1 小節単位の配置だけ割る (`cut`) ので、
 /// セクションをまたぐ小節の途中の配置 (弱起など) は残る
 pub fn apply_plays(b: &mut Builder, p: &Plan) {
+    // セットアップは続く行に合わせる (`GenreDef::setup_follow`)。アプローチの音など小節の途中の配置も含めて、セットアップの中で
+    // 始まる音を全部抜く
+    if let Some(s) = p.secs.first().filter(|s| s.part == Setup) {
+        let names: Vec<String> = b
+            .tracks
+            .iter()
+            .filter(|t| Role::of(&t.name).is_some_and(|r| setup_cuts(p, r)))
+            .map(|t| t.name.clone())
+            .collect();
+        for t in names {
+            let i = b.tracks.iter().position(|x| x.name == t).unwrap();
+            b.tracks[i]
+                .clips
+                .retain(|pl| pl.param.is_some() || !(s.at..s.end()).contains(&pl.at.bar));
+        }
+    }
     for s in &p.secs {
         let Some(t) = s.tpl else {
             continue;
@@ -1473,8 +1489,33 @@ pub fn apply_plays(b: &mut Builder, p: &Plan) {
             if plays.contains(&Role::Kick) && matches!(s.part, Break | Quiet) {
                 b.put("kick", "four", a, e - a);
             }
+            // キックを抜いたアウトロは、終わりの合図 (アウトロの次の小節) でもキックを鳴らさない (`setup_follow` のジャンル)
+            if p.genre.setup_follow && s.part == Outro && !plays.contains(&Role::Kick) {
+                let names: Vec<String> = b
+                    .tracks
+                    .iter()
+                    .filter(|t| Role::of(&t.name) == Some(Role::Kick))
+                    .map(|t| t.name.clone())
+                    .collect();
+                for t in names {
+                    cut(b, &t, e, e + super::ending::TAIL);
+                }
+            }
         }
     }
+}
+
+/// セットアップが鳴らさないリズムの役 (`GenreDef::setup_follow` のジャンルで、続くセクションの雛形の行の `plays` に無い
+/// キック・ハット・クラップ・ベース)。それ以外は false (今まで通り)
+pub fn setup_cuts(p: &Plan, r: Role) -> bool {
+    p.genre.setup_follow
+        && matches!(r, Role::Kick | Role::Hat | Role::Clap | Role::Bass)
+        && p.secs.first().is_some_and(|s| s.part == Setup)
+        && p.secs
+            .get(1)
+            .and_then(|s| s.tpl)
+            .and_then(|t| t.plays)
+            .is_some_and(|x| !x.contains(&r))
 }
 
 /// ドロップの行 (始まり, 終わり) を曲の順に (フェイクを除く)。雛形の 32 小節の行 (16 + 16 のセクション) は 1 つに数える。雛形の無い
