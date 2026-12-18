@@ -99,20 +99,15 @@ fn eurobeat_shape() {
     );
 }
 
-/// オケヒの重さ (docs/genres/eurobeat.md 7 章): orch (金管の芯) に低音・弦・木管・打楽器の 4 層が
-/// そろい、どの層も orch と同じ所で鳴る。曲の最初のドロップ頭の 1 発を層だけで描くと、200 Hz より下が全体の −9 dB 以上
-/// (作り直す前は orch だけで −10〜−14 dB)
+/// 頭 30 ms の 4〜10 kHz の下限 (dB)。層を組み直す前は −12〜−13 dB
+const ORCH_METAL_DB: f64 = -10.5;
+
+/// オケヒの層 (docs/genres/eurobeat.md 7 章): 中域の核の orch に、低域 (`orch_low`)・中域の芯 (`orch_tp`)・高域 (`orch_hi`)・
+/// 頭の打撃 (`orch_air`) の 4 層がそろい、どの層も orch と同じ所で鳴る。曲の最初のドロップ頭の 1 発を層だけで描くと、
+/// 200 Hz より下が全体の −9 dB 以上 (重さ)、頭 30 ms の 4〜10 kHz が頭 30 ms 全体の ORCH_METAL_DB 以上 (金属的なアタック)
 #[test]
 fn euro_orch_layers() {
-    let layers = [
-        "orch_low",
-        "orch_str",
-        "orch_ww",
-        "orch_tp",
-        "orch_hn",
-        "orch_vn",
-        "orch_perc",
-    ];
+    let layers = ["orch_low", "orch_tp", "orch_hi", "orch_air"];
     let mut bad = vec![];
     for seed in [1, 2, 3] {
         let mut s = generate(Genre::Eurobeat, seed, &Options::default());
@@ -161,9 +156,17 @@ fn euro_orch_layers() {
                 .max(1e-12)
         };
         let low = 10.0 * (e(&lowpass(&mono, 200.0)) / e(&mono)).log10();
-        println!("seed {seed}: <200 Hz {low:.1} dB");
+        let on = mono.iter().position(|v| v.abs() > 1e-4).unwrap_or(0);
+        let head = &mono[on..(on + 1440).min(mono.len())];
+        let metal = 10.0
+            * ((e(&lowpass(head, 10_000.0)) - e(&lowpass(head, 4000.0))).max(1e-12) / e(head))
+                .log10();
+        println!("seed {seed}: <200 Hz {low:.1} dB / 頭 4〜10 kHz {metal:.1} dB");
         if low < -9.0 {
             bad.push(format!("seed {seed}: <200 Hz {low:.1} dB"));
+        }
+        if metal < ORCH_METAL_DB {
+            bad.push(format!("seed {seed}: 頭 4〜10 kHz {metal:.1} dB"));
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
