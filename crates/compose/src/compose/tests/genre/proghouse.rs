@@ -523,3 +523,39 @@ fn proghouse_answers() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 雛形の行が `Arp` を鳴らす型 1 のイントロ (イントロ・ビルド) と型 2 のミニ・ブレイクで、アルペジオがどの小節にも鳴り、
+/// 型 1 のイントロの後のヴァースも頭の小節から鳴り続ける (以前は共通のイントロ・ブレイクがアルペジオを置かず空振り。issue #5)
+#[test]
+fn proghouse_arp_rows() {
+    if super::super::common::skip_genre(Genre::ProgHouse) {
+        return;
+    }
+    let mut bad = vec![];
+    let mut seen = [0u32; 2];
+    for seed in 1..=30 {
+        let s = generate(Genre::ProgHouse, seed, &Options::default());
+        let bars: std::collections::BTreeSet<u32> = stats::expand(&s, "arp")
+            .iter()
+            .map(|e| (e.beat / 4.0) as u32 + 1)
+            .collect();
+        for (i, x) in s.sections.iter().enumerate() {
+            let k = match x.label.as_str() {
+                "イントロ・ビルド" => 0,
+                "ミニ・ブレイク" => 1,
+                _ => continue,
+            };
+            seen[k] += 1;
+            let mut want: Vec<u32> = (x.at..x.at + x.bars).collect();
+            if k == 0 {
+                want.extend(s.sections.get(i + 1).map(|v| v.at));
+            }
+            if let Some(m) = want.iter().find(|b| !bars.contains(b)) {
+                bad.push(format!("{seed}: {} の {m} 小節にアルペジオが無い", x.name));
+            }
+        }
+    }
+    println!("イントロ・ビルド {} / ミニ・ブレイク {}", seen[0], seen[1]);
+    assert!(seen.iter().all(|&n| n > 0), "型が出ない {seen:?}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

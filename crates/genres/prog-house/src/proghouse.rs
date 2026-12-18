@@ -326,6 +326,9 @@ pub const DEF: GenreDef = GenreDef {
         pad: true,
         bass: false,
     },
+    // セットアップは続くイントロの行に合わせる: どちらの型のイントロもベースとクラップを抜くので、セットアップでも鳴らさない
+    // (ベースが 1〜8 小節で鳴ってイントロで消え、ヴァースで戻るのを無くす。型 2 はパッドも。issue #5)
+    setup_follow: true,
     ..GenreDef::DEFAULT
 };
 
@@ -434,13 +437,26 @@ fn vox() -> Instrument {
 /// ビルドの終わり (= ドロップの頭) → ドロップの前半の終わり。セクションをまたいで続けて開く
 const CUT: [f32; 4] = [250.0, 800.0, 1800.0, 6000.0];
 
+/// 型 1 のイントロの終わりのアルペジオのカットオフ (Hz)。ヴァースはここから開く
+const ARP_INTRO_CUT: f32 = 600.0;
+
 /// 直前のセクションの種類
 fn prev(p: &Plan, s: &Sec) -> Option<Part> {
     let i = p.secs.iter().position(|x| x.at == s.at)?;
     i.checked_sub(1).map(|j| p.secs[j].part)
 }
 
+/// 直前のセクションが雛形の行でアルペジオを鳴らす ([`arranged`] が置く型 1 のイントロ・型 2 のミニ・ブレイク)
+fn after_arp(p: &Plan, s: &Sec) -> bool {
+    let i = p.secs.iter().position(|x| x.at == s.at).unwrap_or(0);
+    i.checked_sub(1)
+        .and_then(|j| p.secs[j].tpl)
+        .and_then(|t| t.plays)
+        .is_some_and(|x| x.contains(&Arp))
+}
+
 /// ヴァース: 暗いパッドの上で、プラックのコードのフィルタを閉じた所から開いていく。アルペジオは後半から重ねる
+/// (アルペジオのあるイントロの後は、途切れないよう頭から続けて開く。issue #5)
 fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     let k = &p.kit;
     let (a, n, e) = (s.at, s.bars, s.end());
@@ -448,7 +464,10 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
     b.hold("pad", "filter.cutoff", a, 1800.0);
     b.put("chords", k.chords, a, n);
     b.sweep("chords", "filter.cutoff", a, n, CUT[0], CUT[1]);
-    if n > 8 {
+    if after_arp(p, s) {
+        b.put("arp", k.arp, a, n);
+        b.sweep("arp", "filter.cutoff", a, n, ARP_INTRO_CUT, 1500.0);
+    } else if n > 8 {
         let h = a + n / 2;
         b.put("arp", k.arp, h, e - h);
         b.sweep("arp", "filter.cutoff", h, e - h, 600.0, 1500.0);
@@ -474,6 +493,24 @@ fn build(b: &mut Builder, p: &Plan, s: &Sec) {
 /// ブレイクの前半かヴァースの間に少しずつ開ける。ブレイク全体にかけるのは憶測。docs/genres/prog-house.md 11 章)
 fn arranged(b: &mut Builder, p: &Plan) {
     for (i, s) in p.secs.iter().enumerate() {
+        // 雛形の行がアルペジオを鳴らす型 1 のイントロ (閉じ気味) と型 2 のミニ・ブレイク (ヴァースの続きから開く) に置く
+        // (共通のイントロ・ブレイクはアルペジオを置かないので、行の `Arp` が空振りしていた。issue #5)
+        if s.tpl
+            .and_then(|t| t.plays)
+            .is_some_and(|x| x.contains(&Arp))
+        {
+            match s.part {
+                Part::Intro => {
+                    b.put("arp", p.kit.arp, s.at, s.bars);
+                    b.sweep("arp", "filter.cutoff", s.at, s.bars, 400.0, ARP_INTRO_CUT);
+                }
+                Part::Break => {
+                    b.put("arp", p.kit.arp, s.at, s.bars);
+                    b.sweep("arp", "filter.cutoff", s.at, s.bars, 1500.0, 3500.0);
+                }
+                _ => {}
+            }
+        }
         match p.secs.get(i + 1).map(|x| x.part) {
             Some(Part::Build) if s.part == Part::Break => {
                 b.put("chords", p.kit.chords, s.at, s.bars);
@@ -620,7 +657,8 @@ fn bass_jumps(b: &mut Builder, p: &Plan) {
 }
 
 /// ドロップ: 落とさずに積み上げる。プラックのコードは頭から鳴らし、前半 (最長 16 小節) をかけてフィルタを開き切る。
-/// 続けてのドロップは開いたまま。アルペジオは後半から (山のブロックがあればそこから。最後のドロップは頭から)
+/// 続けてのドロップは開いたまま。アルペジオは後半から (山のブロックがあればそこから。最後のドロップとアルペジオのある
+/// ミニ・ブレイクの後は頭から)
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     let k = &p.kit;
     let (a, n, e) = (s.at, s.bars, s.end());
@@ -639,7 +677,7 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
         .iter()
         .rfind(|x| x.part == Part::Drop)
         .is_some_and(|x| x.at == a);
-    let la = if last {
+    let la = if last || after_arp(p, s) {
         a
     } else {
         climax.map_or(a + n / 2, |c| c.min(a + n / 2))
