@@ -341,27 +341,7 @@ fn spectrum(x: &[f64]) -> Vec<f64> {
         })
         .collect();
     let mut im = vec![0.0; n];
-    let bits = n.trailing_zeros();
-    for i in 0..n {
-        let j = i.reverse_bits() >> (usize::BITS - bits);
-        if j > i {
-            re.swap(i, j);
-        }
-    }
-    let mut len = 2;
-    while len <= n {
-        for st in (0..n).step_by(len) {
-            for k in 0..len / 2 {
-                let (s, c) = (-tau * k as f64 / len as f64).sin_cos();
-                let (a, b) = (st + k, st + k + len / 2);
-                let (tr, ti) = (re[b] * c - im[b] * s, re[b] * s + im[b] * c);
-                (re[b], im[b]) = (re[a] - tr, im[a] - ti);
-                re[a] += tr;
-                im[a] += ti;
-            }
-        }
-        len <<= 1;
-    }
+    super::super::common::fft(&mut re, &mut im);
     (0..=n / 2).map(|k| re[k] * re[k] + im[k] * im[k]).collect()
 }
 

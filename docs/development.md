@@ -131,6 +131,11 @@ cargo test --release -- --ignored                     # 計測レポート全部
 - テスト名 (関数名) は README・docs のコマンドで使うので、変えるときは文書も直す
 - 新しい領域のファイルを作るときは `crates/compose/src/compose/tests/mod.rs` (レポートは `reports/mod.rs`) に `mod` を足す
 - 時間のかかるもの (曲全体などの重い描画) はジャンルごとに `std::thread::scope` で並列にするか、レポートにする。`cargo test --release` の時間は最も遅いテスト 1 本でほぼ決まる
+- 同じ曲の作り直し・描き直しを避ける: 検査の `generate` は、既定の `Options` の曲をプロセスの中で (ジャンル, seed) ごとに 1 回だけ作曲して写しを返す
+  (`crates/compose/src/lib.rs` の `compose::generate`)。曲全体の RMS・peak・モノラル化・帯域は共有の描画 `common::song`・`songs` から取る。
+  曲の一部の区間だけを見るなら、`crate::render` で曲全体を描かずに `Renderer::new` + `render_block` で見る所まで描く (`chain_types_sane` など。
+  描画は頭から順なので、そこまでの PCM は曲全体を描いたときと同じ)
+- 時間を見直すときは `docs/test_review.md` の 11 章の測り方 (検査ごとの時間・作曲と描画の回数) を使う
 
 ### テスト用の譜面 (`tests/fixtures/`)
 

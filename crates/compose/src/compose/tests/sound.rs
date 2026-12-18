@@ -395,18 +395,26 @@ pub(super) fn shape_phrase(
 #[test]
 fn upper_shapes_sane() {
     use crate::compose::internals::sound::uppers::TABLE;
+    // 元の音 (素) は (トラック, プリセット) ごとに 1 回だけ描画する
+    let bases: Vec<Vec<f32>> = std::thread::scope(|sc| {
+        let hs: Vec<_> = TABLE
+            .iter()
+            .map(|&(t, p, _)| crate::test_jobs::spawn(sc, move || shape_phrase(t, p, None)))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
     let bad: Vec<String> = std::thread::scope(|sc| {
         let hs: Vec<_> = TABLE
             .iter()
-            .flat_map(|(t, p, xs)| xs.iter().map(move |x| (*t, *p, x)))
-            .map(|(t, p, x)| {
+            .zip(&bases)
+            .flat_map(|((t, p, xs), z)| xs.iter().map(move |x| (*t, *p, x, z)))
+            .map(|(t, p, x, z)| {
                 crate::test_jobs::spawn(sc, move || {
                     let y = shape_phrase(t, p, Some(x));
                     let r = rms_db(&y) + 20.0 * (x.gain as f64).log10();
-                    let z = shape_phrase(t, p, None);
-                    let base = rms_db(&z);
+                    let base = rms_db(z);
                     let pk = |v: &[f32]| v.iter().fold(0f32, |m, v| m.max(v.abs()));
-                    let (peak, bp) = (pk(&y) * x.gain, pk(&z));
+                    let (peak, bp) = (pk(&y) * x.gain, pk(z));
                     let ok = y.iter().all(|v| v.is_finite())
                         && r > -45.0
                         && peak <= bp.max(0.88)
@@ -1551,10 +1559,15 @@ fn drum_var_combos() {
                     let feats = |c: &[usize; 5]| {
                         let mix: Vec<f32> =
                             (0..n).map(|i| (0..5).map(|k| pcm[k][c[k]][i]).sum()).collect();
-                        let m = measure(&mix);
+                        // `measure` の >8k の割合 (bands[4]) と RMS だけを同じ式で (使わない帯域のローパスを省く。243 通り × ジャンルで重い)
+                        let mono: Vec<f32> = mix.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+                        let energy = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+                        let total = energy(&mono).max(1e-12);
+                        let below = energy(&lowpass(&mono, BAND_EDGES[3]));
+                        let hi = 10.0 * ((total - below).max(1e-12) / total).log10();
+                        let rms = 10.0 * (energy(&mix) / mix.len() as f64).log10();
                         let peak = mix.iter().fold(0f32, |a, x| a.max(x.abs()));
-                        let hi = m.bands[4];
-                        (mix.iter().all(|x| x.is_finite()), peak, hi, rms_db(&pcm[1][c[1]]) - m.rms_db)
+                        (mix.iter().all(|x| x.is_finite()), peak, hi, rms_db(&pcm[1][c[1]]) - rms)
                     };
                     let (_, peak0, hi0, clap0) = feats(&[0; 5]);
                     let mut bad = vec![];
@@ -1905,72 +1918,86 @@ pub(super) fn chime_shape(s: &Score, track: &str) -> Option<ChimeShape> {
 #[test]
 fn wind_chime_is_smooth() {
     let mut bad = vec![];
-    for g in heavy_genres().into_iter().filter(|&g| g != Genre::Chiptune) {
-        for track in ["chime_up", "chime_down"] {
-            // ユーロビートはブレイクが無いので下降は出ない。上昇は落ちサビ・ブリッジの頭だけなので、漸進型 (どちらも
-            // 使わない) には無く、グルーヴ型 (2 割前後の落ちサビだけ) は 120 曲まで探す
-            let Some((seed, s)) = (1..=120u64)
-                .map(|seed| (seed, generate(g, seed, &Options::default())))
-                .find(|(_, s)| s.tracks.iter().any(|t| t.name == track))
-            else {
-                // 構成の雛形のジャンルは、宣言に落ちサビ・ブリッジの行が無ければ上昇は出ない (melodic-dubstep。docs/form_per_genre.md 8 章)
-                let d = g.def();
-                let no_up = if d.form_templates.is_empty() {
-                    d.form.shape == form::Shape::Progressive
-                } else {
-                    !d.form_templates
-                        .iter()
-                        .flat_map(|t| t.secs)
-                        .any(|x| matches!(x.part, Part::Quiet | Part::Bridge))
-                };
-                // 下降はブレイクの頭だけなので、宣言にブレイクの行が無い雛形のジャンルにも無い (minimal-techno。
-                // docs/form_per_genre.md 13 章)
-                let no_down = !d.form_templates.is_empty()
-                    && !d
-                        .form_templates
-                        .iter()
-                        .flat_map(|t| t.secs)
-                        .any(|x| x.part == Part::Break);
-                assert!(
-                    (g == Genre::Eurobeat && track == "chime_down")
-                        || (track == "chime_down" && no_down)
-                        || (track == "chime_up" && no_up),
-                    "{g:?}: {track} が無い"
-                );
-                continue;
+    // 曲を探して測るのは (ジャンル, 上昇 / 下降) ごとに並列に、判定と表示は下でジャンルの順に
+    let jobs: Vec<(Genre, &str)> = heavy_genres()
+        .into_iter()
+        .filter(|&g| g != Genre::Chiptune)
+        .flat_map(|g| ["chime_up", "chime_down"].map(|t| (g, t)))
+        .collect();
+    let found: Vec<Option<(u64, ChimeShape)>> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, track)| {
+                crate::test_jobs::spawn(sc, move || {
+                    // ユーロビートはブレイクが無いので下降は出ない。上昇は落ちサビ・ブリッジの頭だけなので、漸進型 (どちらも
+                    // 使わない) には無く、グルーヴ型 (2 割前後の落ちサビだけ) は 120 曲まで探す
+                    let (seed, s) = (1..=120u64)
+                        .map(|seed| (seed, generate(g, seed, &Options::default())))
+                        .find(|(_, s)| s.tracks.iter().any(|t| t.name == track))?;
+                    Some((seed, chime_shape(&s, track).unwrap()))
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for (&(g, track), x) in jobs.iter().zip(found) {
+        let Some((seed, c)) = x else {
+            // 構成の雛形のジャンルは、宣言に落ちサビ・ブリッジの行が無ければ上昇は出ない (melodic-dubstep。docs/form_per_genre.md 8 章)
+            let d = g.def();
+            let no_up = if d.form_templates.is_empty() {
+                d.form.shape == form::Shape::Progressive
+            } else {
+                !d.form_templates
+                    .iter()
+                    .flat_map(|t| t.secs)
+                    .any(|x| matches!(x.part, Part::Quiet | Part::Bridge))
             };
-            let c = chime_shape(&s, track).unwrap();
-            println!(
-                "{g:?} {seed} {track} {:.0} BPM: -6 dB まで {:.2} 拍 / 最大 {:.2} 拍 / 粒の終わりから -20 dB {:.2} 小節・-40 dB {:.2} 小節",
-                c.bpm, c.on6_beats, c.peak_beats, c.tail20_bars, c.tail40_bars
+            // 下降はブレイクの頭だけなので、宣言にブレイクの行が無い雛形のジャンルにも無い (minimal-techno。
+            // docs/form_per_genre.md 13 章)
+            let no_down = !d.form_templates.is_empty()
+                && !d
+                    .form_templates
+                    .iter()
+                    .flat_map(|t| t.secs)
+                    .any(|x| x.part == Part::Break);
+            assert!(
+                (g == Genre::Eurobeat && track == "chime_down")
+                    || (track == "chime_down" && no_down)
+                    || (track == "chime_up" && no_up),
+                "{g:?}: {track} が無い"
             );
-            println!(
-                "{g:?} {seed} {track}: 粒の頭 {:.0} ms / 最初の粒 {:.1} dB / -6 dB まで {:.2} 拍 / 最後の粒 {:.1} dB / 終わりから -20 dB {:.2} 秒・-60 dB {:.2} 秒 (残響なしで {:.2} 秒、0.3〜1.5 秒後の残響の寄与 {:+.1} dB) / 次の頭 {:.1} dB / 4 kHz 以上 {:.1} dB・3〜8 kHz {:.1} dB (RMS {:.1} dBFS)",
-                c.grain_ms,
-                c.first_db,
-                c.rise_beats,
-                c.last_db,
-                c.t20,
-                c.t60,
-                c.dry_t60,
-                c.wet_db,
-                c.next_db,
-                c.hi4,
-                c.mid38,
-                c.rms
-            );
-            // 以前 (粒を 4〜8 拍に広げていたとき) は -6 dB まで 0.95〜3.34 拍、-40 dB まで 0.54〜1.33 小節
-            if c.grain_ms < 4.0
-                || c.first_db > -10.0
-                || c.on6_beats > 0.5
-                || !(0.75..=1.5).contains(&c.tail40_bars)
-                || c.wet_db < 0.5
-                || c.t60 < c.dry_t60 - 0.1
-                || (track == "chime_up" && c.next_db > -8.0)
-                || c.hi4 > -4.0
-            {
-                bad.push(format!("{g:?} {seed} {track}: {c:?}"));
-            }
+            continue;
+        };
+        println!(
+            "{g:?} {seed} {track} {:.0} BPM: -6 dB まで {:.2} 拍 / 最大 {:.2} 拍 / 粒の終わりから -20 dB {:.2} 小節・-40 dB {:.2} 小節",
+            c.bpm, c.on6_beats, c.peak_beats, c.tail20_bars, c.tail40_bars
+        );
+        println!(
+            "{g:?} {seed} {track}: 粒の頭 {:.0} ms / 最初の粒 {:.1} dB / -6 dB まで {:.2} 拍 / 最後の粒 {:.1} dB / 終わりから -20 dB {:.2} 秒・-60 dB {:.2} 秒 (残響なしで {:.2} 秒、0.3〜1.5 秒後の残響の寄与 {:+.1} dB) / 次の頭 {:.1} dB / 4 kHz 以上 {:.1} dB・3〜8 kHz {:.1} dB (RMS {:.1} dBFS)",
+            c.grain_ms,
+            c.first_db,
+            c.rise_beats,
+            c.last_db,
+            c.t20,
+            c.t60,
+            c.dry_t60,
+            c.wet_db,
+            c.next_db,
+            c.hi4,
+            c.mid38,
+            c.rms
+        );
+        // 以前 (粒を 4〜8 拍に広げていたとき) は -6 dB まで 0.95〜3.34 拍、-40 dB まで 0.54〜1.33 小節
+        if c.grain_ms < 4.0
+            || c.first_db > -10.0
+            || c.on6_beats > 0.5
+            || !(0.75..=1.5).contains(&c.tail40_bars)
+            || c.wet_db < 0.5
+            || c.t60 < c.dry_t60 - 0.1
+            || (track == "chime_up" && c.next_db > -8.0)
+            || c.hi4 > -4.0
+        {
+            bad.push(format!("{g:?} {seed} {track}: {c:?}"));
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -2006,21 +2033,17 @@ pub(super) fn lead_feats(pcm: &[f32]) -> LeadFeats {
     // 全音符 (2 小節目) の頭から 0.4 秒後
     let at = (4.0 * 60.0 / 145.0 * 48000.0 + 0.4 * 48000.0) as usize;
     let n = 8192;
-    let seg = &mono[at..at + n];
     let df = 48000.0 / n as f64;
     let tau = std::f64::consts::TAU;
+    let mut re: Vec<f64> = mono[at..at + n]
+        .iter()
+        .enumerate()
+        .map(|(i, &x)| x as f64 * (0.5 - 0.5 * (tau * i as f64 / n as f64).cos()))
+        .collect();
+    let mut im = vec![0.0; n];
+    fft(&mut re, &mut im);
     let mags: Vec<f64> = ((100.0 / df) as usize..(8000.0 / df) as usize)
-        .map(|k| {
-            let w = tau * k as f64 / n as f64;
-            let (mut re, mut im) = (0f64, 0f64);
-            for (i, &x) in seg.iter().enumerate() {
-                let h = 0.5 - 0.5 * (tau * i as f64 / n as f64).cos();
-                let (s, c) = (w * i as f64).sin_cos();
-                re += x as f64 * h * c;
-                im -= x as f64 * h * s;
-            }
-            re * re + im * im
-        })
+        .map(|k| re[k] * re[k] + im[k] * im[k])
         .collect();
     let mx = mags.iter().cloned().fold(0.0, f64::max);
     let density = mags.iter().filter(|&&p| p > mx * 1e-4).count() as f64 * df;
@@ -2450,19 +2473,15 @@ pub(super) fn sustain_power(pcm: &[f32], lo: f64, hi: f64) -> Vec<Vec<f64>> {
     let tau = std::f64::consts::TAU;
     (0..4)
         .map(|w| {
-            let seg = &mono[at + w * n..at + (w + 1) * n];
+            let mut re: Vec<f64> = mono[at + w * n..at + (w + 1) * n]
+                .iter()
+                .enumerate()
+                .map(|(i, &x)| x as f64 * (0.5 - 0.5 * (tau * i as f64 / n as f64).cos()))
+                .collect();
+            let mut im = vec![0.0; n];
+            fft(&mut re, &mut im);
             ((lo / df) as usize..(hi / df) as usize)
-                .map(|k| {
-                    let om = tau * k as f64 / n as f64;
-                    let (mut re, mut im) = (0f64, 0f64);
-                    for (i, &x) in seg.iter().enumerate() {
-                        let h = 0.5 - 0.5 * (tau * i as f64 / n as f64).cos();
-                        let (sn, c) = (om * i as f64).sin_cos();
-                        re += x as f64 * h * c;
-                        im -= x as f64 * h * sn;
-                    }
-                    (re * re + im * im).max(1e-30)
-                })
+                .map(|k| (re[k] * re[k] + im[k] * im[k]).max(1e-30))
                 .collect()
         })
         .collect()
@@ -2775,27 +2794,42 @@ pub(super) fn track_hf(s: &Score, names: &[&str]) -> (Vec<usize>, Vec<Hf>) {
     let block = BAL_FRAME * 20;
     let mut out = vec![0.0; block * 2];
     let mut st = vec![vec![0.0; block * 2]; idx.len()];
-    let mut hf = vec![Hf::new(); idx.len()];
-    let mut fr: Vec<Vec<f64>> = vec![vec![]; idx.len()];
-    let mut done = 0;
-    while done < total {
-        let k = r.render_stems(&mut out[..block.min(total - done) * 2], &group, &mut st);
-        if k == 0 {
-            break;
-        }
-        for (t, x) in st.iter().enumerate() {
-            hf[t].push_stereo(&x[..k * 2]);
-            for c in x[..k * 2].chunks(BAL_FRAME * 2) {
-                fr[t].push(c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>());
+    // 解析 (`Hf`) は描画より重いので、トラックごとのスレッドで描画と並べて回す (ブロックの順に足すので値は 1 本で回すのと同じ)。
+    // 呼ぶ側が test_jobs の枠を持っていることがあるので、枠は取らない
+    let hf = std::thread::scope(|sc| {
+        let (txs, hs): (Vec<_>, Vec<_>) = (0..idx.len())
+            .map(|_| {
+                let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(8);
+                let h = sc.spawn(move || {
+                    let (mut h, mut fr) = (Hf::new(), vec![]);
+                    for x in rx {
+                        h.push_stereo(&x);
+                        for c in x.chunks(BAL_FRAME * 2) {
+                            fr.push(c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>());
+                        }
+                    }
+                    let mx = fr.iter().cloned().fold(0.0, f64::max);
+                    let a: Vec<f64> = fr.iter().cloned().filter(|x| *x > mx * 1e-4).collect();
+                    h.active = a.iter().sum::<f64>() / a.len().max(1) as f64;
+                    h
+                });
+                (tx, h)
+            })
+            .unzip();
+        let mut done = 0;
+        while done < total {
+            let k = r.render_stems(&mut out[..block.min(total - done) * 2], &group, &mut st);
+            if k == 0 {
+                break;
             }
+            for (tx, x) in txs.iter().zip(&st) {
+                tx.send(x[..k * 2].to_vec()).unwrap();
+            }
+            done += k;
         }
-        done += k;
-    }
-    for (h, v) in hf.iter_mut().zip(&fr) {
-        let mx = v.iter().cloned().fold(0.0, f64::max);
-        let a: Vec<f64> = v.iter().cloned().filter(|x| *x > mx * 1e-4).collect();
-        h.active = a.iter().sum::<f64>() / a.len().max(1) as f64;
-    }
+        drop(txs);
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
     (idx, hf)
 }
 
@@ -2951,41 +2985,66 @@ pub(super) fn stems(s: &Score, until: Option<u64>) -> Stems {
     let block = BAL_FRAME * 20;
     let mut out = vec![0.0; block * 2];
     let mut st = vec![vec![0.0; block * 2]; n];
-    let mut ch = vec![Chan::new(); n + 2];
-    let mut res = vec![vec![]; n + 2];
-    let (mut peak, mut sq, mut done) = (0f32, 0f64, 0usize);
-    while done < total {
-        let want = block.min(total - done);
-        let k = r.render_stems(&mut out[..want * 2], &group, &mut st);
-        if k == 0 {
-            break;
-        }
-        for i in 0..k {
-            let (mut pl, mut pr) = (0f32, 0f32);
-            for (t, x) in st.iter().enumerate() {
-                let (l, rr) = (x[i * 2], x[i * 2 + 1]);
-                ch[t].push(l, rr);
-                pl += l;
-                pr += rr;
+    // トラックごとの解析は重いので、トラックごとのスレッドで描画と並べて回す (`track_hf` と同じ。サンプルの順に足し、10 ms の
+    // 区切りも同じなので値は 1 本で回すのと同じ)。呼ぶ側が test_jobs の枠を持っていることがあるので、枠は取らない
+    let (e, [pre, out_e], peak, sq, done) = std::thread::scope(|sc| {
+        let (txs, hs): (Vec<_>, Vec<_>) = (0..n)
+            .map(|_| {
+                let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(8);
+                let h = sc.spawn(move || {
+                    let (mut c, mut v, mut f) = (Chan::new(), vec![], 0usize);
+                    for x in rx {
+                        for p in x.chunks(2) {
+                            c.push(p[0], p[1]);
+                            f += 1;
+                            if f % BAL_FRAME == 0 {
+                                v.push(c.take());
+                            }
+                        }
+                    }
+                    v
+                });
+                (tx, h)
+            })
+            .unzip();
+        let mut ch = [Chan::new(), Chan::new()];
+        let mut res = [vec![], vec![]];
+        let (mut peak, mut sq, mut done) = (0f32, 0f64, 0usize);
+        while done < total {
+            let want = block.min(total - done);
+            let k = r.render_stems(&mut out[..want * 2], &group, &mut st);
+            if k == 0 {
+                break;
             }
-            let (l, rr) = (out[i * 2], out[i * 2 + 1]);
-            ch[n].push(pl, pr);
-            ch[n + 1].push(l, rr);
-            peak = peak.max(l.abs()).max(rr.abs());
-            sq += (l as f64).powi(2) + (rr as f64).powi(2);
-            if (done + i + 1) % BAL_FRAME == 0 {
-                for (c, v) in ch.iter_mut().zip(res.iter_mut()) {
-                    v.push(c.take());
+            for (tx, x) in txs.iter().zip(&st) {
+                tx.send(x[..k * 2].to_vec()).unwrap();
+            }
+            for i in 0..k {
+                let (mut pl, mut pr) = (0f32, 0f32);
+                for x in &st {
+                    pl += x[i * 2];
+                    pr += x[i * 2 + 1];
+                }
+                let (l, rr) = (out[i * 2], out[i * 2 + 1]);
+                ch[0].push(pl, pr);
+                ch[1].push(l, rr);
+                peak = peak.max(l.abs()).max(rr.abs());
+                sq += (l as f64).powi(2) + (rr as f64).powi(2);
+                if (done + i + 1) % BAL_FRAME == 0 {
+                    for (c, v) in ch.iter_mut().zip(res.iter_mut()) {
+                        v.push(c.take());
+                    }
                 }
             }
+            done += k;
         }
-        done += k;
-    }
-    let out_e = res.pop().unwrap();
-    let pre = res.pop().unwrap();
+        drop(txs);
+        let e: Vec<Vec<[f32; 7]>> = hs.into_iter().map(|h| h.join().unwrap()).collect();
+        (e, res, peak, sq, done)
+    });
     Stems {
         names: s.tracks.iter().map(|t| t.name.clone()).collect(),
-        e: res,
+        e,
         pre,
         out: out_e,
         meta,
