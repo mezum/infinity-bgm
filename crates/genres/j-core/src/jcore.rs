@@ -1110,6 +1110,8 @@ const FORMS: &[FormTemplate] = &[
                 name: "イントロ (高速リフ)",
                 bars: &[(16, 0.7), (8, 0.3)],
                 energy: (4, 4),
+                // 歌もの型は DJ 用のセットアップを付けず、高速リフのイントロから (issue #13)
+                tricks: &[Trick::Setup(0)],
                 ..S
             },
             FormSec {
