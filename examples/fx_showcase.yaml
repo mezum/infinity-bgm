@@ -66,80 +66,458 @@ nodes:
   type: track
   clips:
   - {clip: four, at: 1, loop: 16}
-- {id: kick/inst, group: kick, type: drum, kind: kick, in: {notes: kick}}
-- {id: kick/fx0, group: kick, type: eq, low: 2.0, mid: -3.0, mid_freq: 350.0, hp: 30.0, in: {audio: kick/inst}}
-- {id: kick/fader, group: kick, type: fader, volume: 0.6, in: {audio: kick/fx0}}
-- {id: clap, group: clap, type: track, clips: [{clip: backbeat, at: 5, loop: 12}]}
-- {id: clap/inst, group: clap, type: drum, kind: clap, in: {notes: clap}}
-- {id: clap/fx0, group: clap, type: reverb, size: 0.4, damp: 0.6, predelay: 15.0, lowcut: 300.0, in: {audio: clap/inst}}
-- {id: clap/fader, group: clap, type: fader, volume: 0.4, in: {audio: clap/fx0}}
+- id: kick/inst
+  group: kick
+  type: drum
+  kind: kick
+  in: {notes: kick}
+- id: kick/fx0
+  group: kick
+  type: eq
+  low: 2.0
+  mid: -3.0
+  mid_freq: 350.0
+  hp: 30.0
+  in: {audio: kick/inst}
+- id: kick/fader
+  group: kick
+  type: fader
+  volume: 0.6
+  in: {audio: kick/fx0}
+- id: clap
+  group: clap
+  type: track
+  clips:
+  - {clip: backbeat, at: 5, loop: 12}
+- id: clap/inst
+  group: clap
+  type: drum
+  kind: clap
+  in: {notes: clap}
+- id: clap/fx0
+  group: clap
+  type: reverb
+  size: 0.4
+  damp: 0.6
+  predelay: 15.0
+  lowcut: 300.0
+  in: {audio: clap/inst}
+- id: clap/fader
+  group: clap
+  type: fader
+  volume: 0.4
+  in: {audio: clap/fx0}
 # ノートごとに左右へ交互に振るハット + キックで軽くサイドチェイン
-- {id: hat, group: hat, type: track, clips: [{clip: hats16, at: 5, loop: 12}]}
-- {id: hat/inst, group: hat, type: drum, kind: hat, tone: 0.7, attack: 0.001, in: {notes: hat}}
-- {id: hat/fx0, group: hat, type: eq, high: 2.0, hp: 400.0, in: {audio: hat/inst}}
-- {id: hat/fx1, group: hat, type: notepan, mode: alternate, depth: 0.4, in: {audio: hat/fx0, triggers: hat}}
-- {id: hat/fx2, group: hat, type: comp, threshold: -4.0, ratio: 3.0, release: 80.0, in: {audio: hat/fx1, sidechain: kick/fx0}}
-- {id: hat/fader, group: hat, type: fader, volume: 0.22, in: {audio: hat/fx2}}
+- id: hat
+  group: hat
+  type: track
+  clips:
+  - {clip: hats16, at: 5, loop: 12}
+- id: hat/inst
+  group: hat
+  type: drum
+  kind: hat
+  tone: 0.7
+  attack: 0.001
+  in: {notes: hat}
+- id: hat/fx0
+  group: hat
+  type: eq
+  high: 2.0
+  hp: 400.0
+  in: {audio: hat/inst}
+- id: hat/fx1
+  group: hat
+  type: notepan
+  mode: alternate
+  depth: 0.4
+  in: {audio: hat/fx0, triggers: hat}
+- id: hat/fx2
+  group: hat
+  type: comp
+  threshold: -4.0
+  ratio: 3.0
+  release: 80.0
+  in: {audio: hat/fx1, sidechain: kick/fx0}
+- id: hat/fader
+  group: hat
+  type: fader
+  volume: 0.22
+  in: {audio: hat/fx2}
 # サブベース: キックでサイドチェインコンプ (信号で検出)
-- {id: sub, group: sub, type: track, clips: [{clip: sub, at: 9, loop: 8, octave: -2, follow: root}]}
-- {id: sub/inst, group: sub, type: synth, preset: sub_bass, osc: sine, attack: 0.005, decay: 0.2, sustain: 1.0, release: 0.08, in: {notes: sub}}
-- {id: sub/fx0, group: sub, type: comp, threshold: -11.0, ratio: 8.0, attack: 1.0, release: 150.0, in: {audio: sub/inst, sidechain: kick/fx0}}
-- {id: sub/fader, group: sub, type: fader, volume: 0.35, in: {audio: sub/fx0}}
+- id: sub
+  group: sub
+  type: track
+  clips:
+  - {clip: sub, at: 9, loop: 8, octave: -2, follow: root}
+- id: sub/inst
+  group: sub
+  type: synth
+  preset: sub_bass
+  osc: sine
+  attack: 0.005
+  decay: 0.2
+  sustain: 1.0
+  release: 0.08
+  in: {notes: sub}
+- id: sub/fx0
+  group: sub
+  type: comp
+  threshold: -11.0
+  ratio: 8.0
+  attack: 1.0
+  release: 150.0
+  in: {audio: sub/inst, sidechain: kick/fx0}
+- id: sub/fader
+  group: sub
+  type: fader
+  volume: 0.35
+  in: {audio: sub/fx0}
 # acid: プリセット + 個別上書き、ドライブ → EQ → フェイザー → ディレイ
-- {id: acid, group: acid, type: track, clips: [{clip: acid, at: 5, loop: 12, octave: -1, follow: root}]}
-- {id: acid/inst, group: acid, type: synth, preset: acid, osc: saw, attack: 0.002, decay: 0.3, sustain: 0.6, release: 0.05, filter: {cutoff: 350.0}, in: {notes: acid}}
-- {id: acid/fx0, group: acid, type: drive, amount: 3.0, mix: 0.6, in: {audio: acid/inst}}
-- {id: acid/fx1, group: acid, type: eq, mid: 2.0, mid_freq: 1200.0, hp: 80.0, in: {audio: acid/fx0}}
-- {id: acid/fx2, group: acid, type: phaser, stages: 6, freq: 900.0, feedback: 0.5, sync: 4.0, mix: 0.4, in: {audio: acid/fx1}}
-- {id: acid/fx3, group: acid, type: delay, feedback: 0.45, mix: 0.2, lowcut: 300.0, in: {audio: acid/fx2}}
-- {id: acid/fader, group: acid, type: fader, volume: 0.22, in: {audio: acid/fx3}}
+- id: acid
+  group: acid
+  type: track
+  clips:
+  - {clip: acid, at: 5, loop: 12, octave: -1, follow: root}
+- id: acid/inst
+  group: acid
+  type: synth
+  preset: acid
+  osc: saw
+  attack: 0.002
+  decay: 0.3
+  sustain: 0.6
+  release: 0.05
+  filter: {cutoff: 350.0}
+  in: {notes: acid}
+- id: acid/fx0
+  group: acid
+  type: drive
+  amount: 3.0
+  mix: 0.6
+  in: {audio: acid/inst}
+- id: acid/fx1
+  group: acid
+  type: eq
+  mid: 2.0
+  mid_freq: 1200.0
+  hp: 80.0
+  in: {audio: acid/fx0}
+- id: acid/fx2
+  group: acid
+  type: phaser
+  stages: 6
+  freq: 900.0
+  feedback: 0.5
+  sync: 4.0
+  mix: 0.4
+  in: {audio: acid/fx1}
+- id: acid/fx3
+  group: acid
+  type: delay
+  feedback: 0.45
+  mix: 0.2
+  lowcut: 300.0
+  in: {audio: acid/fx2}
+- id: acid/fader
+  group: acid
+  type: fader
+  volume: 0.22
+  in: {audio: acid/fx3}
 # パッド: 2 つめの eq (eq2) の hp をオートメーション、トレモロ (8 分同期)
-- {id: pad, group: pad, type: track, clips: [{clip: padbar, at: 1, loop: 16, octave: -1, follow: chord}, {clip: hp_sweep, at: 5, out: fx1_hp}]}
-- {id: pad/inst, group: pad, type: synth, preset: pad, osc: saw, attack: 0.6, decay: 1.0, sustain: 0.8, release: 1.2, curve: lin, in: {notes: pad}}
-- {id: pad/fx0, group: pad, type: eq, low: -4.0, low_freq: 250.0, in: {audio: pad/inst}}
-- {id: pad/fx1, group: pad, type: eq, hp: 20.0, in: {audio: pad/fx0}, auto: {hp: pad:fx1_hp}}
-- {id: pad/fx2, group: pad, type: tremolo, sync: 0.5, wave: triangle, in: {audio: pad/fx1}}
-- {id: pad/fx3, group: pad, type: chorus, depth: 4.0, mix: 0.4, sync: 8.0, phase: 0.5, in: {audio: pad/fx2}}
-- {id: pad/fx4, group: pad, type: comp, threshold: -8.0, ratio: 6.0, release: 200.0, in: {audio: pad/fx3, sidechain: kick/fx0}}
-- {id: pad/fx5, group: pad, type: reverb, size: 0.9, mix: 0.3, predelay: 30.0, lowcut: 200.0, highcut: 7000.0, in: {audio: pad/fx4}}
-- {id: pad/fader, group: pad, type: fader, volume: 0.12, in: {audio: pad/fx5}}
+- id: pad
+  group: pad
+  type: track
+  clips:
+  - {clip: padbar, at: 1, loop: 16, octave: -1, follow: chord}
+  - {clip: hp_sweep, at: 5, out: fx1_hp}
+- id: pad/inst
+  group: pad
+  type: synth
+  preset: pad
+  osc: saw
+  attack: 0.6
+  decay: 1.0
+  sustain: 0.8
+  release: 1.2
+  curve: lin
+  in: {notes: pad}
+- id: pad/fx0
+  group: pad
+  type: eq
+  low: -4.0
+  low_freq: 250.0
+  in: {audio: pad/inst}
+- id: pad/fx1
+  group: pad
+  type: eq
+  hp: 20.0
+  in: {audio: pad/fx0}
+  auto: {hp: pad:fx1_hp}
+- id: pad/fx2
+  group: pad
+  type: tremolo
+  sync: 0.5
+  wave: triangle
+  in: {audio: pad/fx1}
+- id: pad/fx3
+  group: pad
+  type: chorus
+  depth: 4.0
+  mix: 0.4
+  sync: 8.0
+  phase: 0.5
+  in: {audio: pad/fx2}
+- id: pad/fx4
+  group: pad
+  type: comp
+  threshold: -8.0
+  ratio: 6.0
+  release: 200.0
+  in: {audio: pad/fx3, sidechain: kick/fx0}
+- id: pad/fx5
+  group: pad
+  type: reverb
+  size: 0.9
+  mix: 0.3
+  predelay: 30.0
+  lowcut: 200.0
+  highcut: 7000.0
+  in: {audio: pad/fx4}
+- id: pad/fader
+  group: pad
+  type: fader
+  volume: 0.12
+  in: {audio: pad/fx5}
 # stab: 2 オシレータ (saw + square) のプリセット、フランジャー
-- {id: stab, group: stab, type: track, clips: [{clip: stabs, at: 9, loop: 8, follow: chord}]}
-- {id: stab/inst, group: stab, type: synth, preset: stab, osc: saw, attack: 0.001, decay: 0.25, sustain: 0.0, release: 0.15, in: {notes: stab}}
-- {id: stab/fx0, group: stab, type: flanger, depth: 3.0, feedback: 0.6, sync: 8.0, in: {audio: stab/inst}}
-- {id: stab/fx1, group: stab, type: comp, threshold: -7.0, in: {audio: stab/fx0, sidechain: kick/fx0}}
-- {id: stab/fader, group: stab, type: fader, volume: 0.14, pan: -0.2, in: {audio: stab/fx1}}
+- id: stab
+  group: stab
+  type: track
+  clips:
+  - {clip: stabs, at: 9, loop: 8, follow: chord}
+- id: stab/inst
+  group: stab
+  type: synth
+  preset: stab
+  osc: saw
+  attack: 0.001
+  decay: 0.25
+  sustain: 0.0
+  release: 0.15
+  in: {notes: stab}
+- id: stab/fx0
+  group: stab
+  type: flanger
+  depth: 3.0
+  feedback: 0.6
+  sync: 8.0
+  in: {audio: stab/inst}
+- id: stab/fx1
+  group: stab
+  type: comp
+  threshold: -7.0
+  in: {audio: stab/fx0, sidechain: kick/fx0}
+- id: stab/fader
+  group: stab
+  type: fader
+  volume: 0.14
+  pan: -0.2
+  in: {audio: stab/fx1}
 # FM エレピ: ベロシティと env2 で変調指数が変わる、リングモジュレーターを薄く
-- {id: keys, group: keys, type: track, clips: [{clip: keys, at: 1, loop: 8, follow: chord}]}
-- {id: keys/inst, group: keys, type: synth, preset: fm_epiano, osc: fm, attack: 0.002, decay: 1.5, sustain: 0.25, release: 0.4, in: {notes: keys}}
-- {id: keys/fx0, group: keys, type: ringmod, freq: 1200.0, mix: 0.08, in: {audio: keys/inst}}
-- {id: keys/fx1, group: keys, type: eq, mid2: -2.0, mid2_freq: 600.0, hp: 150.0, in: {audio: keys/fx0}}
-- {id: keys/fx2, group: keys, type: reverb, size: 0.6, mix: 0.2, in: {audio: keys/fx1}}
-- {id: keys/fader, group: keys, type: fader, volume: 0.16, pan: 0.25, in: {audio: keys/fx2}}
+- id: keys
+  group: keys
+  type: track
+  clips:
+  - {clip: keys, at: 1, loop: 8, follow: chord}
+- id: keys/inst
+  group: keys
+  type: synth
+  preset: fm_epiano
+  osc: fm
+  attack: 0.002
+  decay: 1.5
+  sustain: 0.25
+  release: 0.4
+  in: {notes: keys}
+- id: keys/fx0
+  group: keys
+  type: ringmod
+  freq: 1200.0
+  mix: 0.08
+  in: {audio: keys/inst}
+- id: keys/fx1
+  group: keys
+  type: eq
+  mid2: -2.0
+  mid2_freq: 600.0
+  hp: 150.0
+  in: {audio: keys/fx0}
+- id: keys/fx2
+  group: keys
+  type: reverb
+  size: 0.6
+  mix: 0.2
+  in: {audio: keys/fx1}
+- id: keys/fader
+  group: keys
+  type: fader
+  volume: 0.16
+  pan: 0.25
+  in: {audio: keys/fx2}
 # Karplus-Strong の撥弦 + Haas
-- {id: pluck, group: pluck, type: track, clips: [{clip: pluck, at: 5, loop: 8, follow: chord}]}
-- {id: pluck/inst, group: pluck, type: synth, preset: ks_pluck, osc: ks, attack: 0.001, decay: 2.0, sustain: 1.0, release: 0.3, ks_damp: 0.3, in: {notes: pluck}}
-- {id: pluck/fx0, group: pluck, type: haas, time: 14.0, in: {audio: pluck/inst}}
-- {id: pluck/fx1, group: pluck, type: delay, time: 0.5, feedback: 0.3, mix: 0.2, in: {audio: pluck/fx0}}
-- {id: pluck/fader, group: pluck, type: fader, volume: 0.2, in: {audio: pluck/fx1}}
+- id: pluck
+  group: pluck
+  type: track
+  clips:
+  - {clip: pluck, at: 5, loop: 8, follow: chord}
+- id: pluck/inst
+  group: pluck
+  type: synth
+  preset: ks_pluck
+  osc: ks
+  attack: 0.001
+  decay: 2.0
+  sustain: 1.0
+  release: 0.3
+  ks_damp: 0.3
+  in: {notes: pluck}
+- id: pluck/fx0
+  group: pluck
+  type: haas
+  time: 14.0
+  in: {audio: pluck/inst}
+- id: pluck/fx1
+  group: pluck
+  type: delay
+  time: 0.5
+  feedback: 0.3
+  mix: 0.2
+  in: {audio: pluck/fx0}
+- id: pluck/fader
+  group: pluck
+  type: fader
+  volume: 0.2
+  in: {audio: pluck/fx1}
 # チップチューン: ディレイビブラート (lfo1 → pitch) の深さをオートメーション、ピッチエンベロープ
-- {id: chip, group: chip, type: track, clips: [{clip: chip, at: 9, loop: 4, octave: 1}, {clip: vib, at: 9, out: mods_0_depth}]}
-- {id: chip/inst, group: chip, type: synth, preset: chip_lead, osc: pulse, attack: 0.001, decay: 0.15, sustain: 0.7, release: 0.05, env2: {decay: 0.04}, mods: [{src: lfo1, dst: pitch, depth: 0.3}, {src: env2, dst: pitch, depth: 5.0}], in: {notes: chip}, auto: {mods.0.depth: chip:mods_0_depth}}
-- {id: chip/fx0, group: chip, type: crush, bits: 7.0, mix: 0.5, in: {audio: chip/inst}}
-- {id: chip/fader, group: chip, type: fader, volume: 0.12, pan: 0.3, in: {audio: chip/fx0}}
+- id: chip
+  group: chip
+  type: track
+  clips:
+  - {clip: chip, at: 9, loop: 4, octave: 1}
+  - {clip: vib, at: 9, out: mods_0_depth}
+- id: chip/inst
+  group: chip
+  type: synth
+  preset: chip_lead
+  osc: pulse
+  attack: 0.001
+  decay: 0.15
+  sustain: 0.7
+  release: 0.05
+  env2: {decay: 0.04}
+  mods: [{src: lfo1, dst: pitch, depth: 0.3}, {src: env2, dst: pitch, depth: 5.0}]
+  in: {notes: chip}
+  auto: {mods.0.depth: chip:mods_0_depth}
+- id: chip/fx0
+  group: chip
+  type: crush
+  bits: 7.0
+  mix: 0.5
+  in: {audio: chip/inst}
+- id: chip/fader
+  group: chip
+  type: fader
+  volume: 0.12
+  pan: 0.3
+  in: {audio: chip/fx0}
 # supersaw リード: EQ ハイパス → コーラス → サイドチェインコンプ → ディレイ → リバーブ
-- {id: lead, group: lead, type: track, clips: [{clip: lead, at: 9, loop: 2}, {clip: open, at: 9, out: filter_cutoff}]}
-- {id: lead/inst, group: lead, type: synth, preset: supersaw, osc: saw, attack: 0.005, decay: 0.4, sustain: 0.75, release: 0.3, in: {notes: lead}, auto: {filter.cutoff: lead:filter_cutoff}}
-- {id: lead/fx0, group: lead, type: eq, mid2: 2.0, mid2_freq: 3000.0, hp: 200.0, in: {audio: lead/inst}}
-- {id: lead/fx1, group: lead, type: chorus, rate: 0.6, mix: 0.3, in: {audio: lead/fx0}}
-- {id: lead/fx2, group: lead, type: comp, threshold: -5.0, in: {audio: lead/fx1, sidechain: kick/fx0}}
-- {id: lead/fx3, group: lead, type: delay, feedback: 0.35, mix: 0.2, lowcut: 400.0, in: {audio: lead/fx2}}
-- {id: lead/fx4, group: lead, type: reverb, size: 0.8, mix: 0.2, predelay: 20.0, lowcut: 250.0, in: {audio: lead/fx3}}
-- {id: lead/fader, group: lead, type: fader, volume: 0.2, in: {audio: lead/fx4}}
-- {id: master, group: master, type: mixer, in: [kick/fader, clap/fader, hat/fader, sub/fader, acid/fader, pad/fader, stab/fader, keys/fader, pluck/fader, chip/fader, lead/fader]}
-- {id: master/fx0, group: master, type: eq, hp: 25.0, in: {audio: master}}
-- {id: master/fx1, group: master, type: comp, threshold: -12.0, ratio: 2.0, attack: 10.0, release: 200.0, in: {audio: master/fx0}}
-- {id: master/gain, group: master, type: gain, gain: 0.9, in: {audio: master/fx1}}
-- {id: master/band, group: master, type: bandlimit, in: {audio: master/gain}}
-- {id: master/limit, group: master, type: limiter, ceiling: -1.0, in: {audio: master/band}}
-- {id: out, group: master, type: renderer, in: {audio: master/limit}}
+- id: lead
+  group: lead
+  type: track
+  clips:
+  - {clip: lead, at: 9, loop: 2}
+  - {clip: open, at: 9, out: filter_cutoff}
+- id: lead/inst
+  group: lead
+  type: synth
+  preset: supersaw
+  osc: saw
+  attack: 0.005
+  decay: 0.4
+  sustain: 0.75
+  release: 0.3
+  in: {notes: lead}
+  auto: {filter.cutoff: lead:filter_cutoff}
+- id: lead/fx0
+  group: lead
+  type: eq
+  mid2: 2.0
+  mid2_freq: 3000.0
+  hp: 200.0
+  in: {audio: lead/inst}
+- id: lead/fx1
+  group: lead
+  type: chorus
+  rate: 0.6
+  mix: 0.3
+  in: {audio: lead/fx0}
+- id: lead/fx2
+  group: lead
+  type: comp
+  threshold: -5.0
+  in: {audio: lead/fx1, sidechain: kick/fx0}
+- id: lead/fx3
+  group: lead
+  type: delay
+  feedback: 0.35
+  mix: 0.2
+  lowcut: 400.0
+  in: {audio: lead/fx2}
+- id: lead/fx4
+  group: lead
+  type: reverb
+  size: 0.8
+  mix: 0.2
+  predelay: 20.0
+  lowcut: 250.0
+  in: {audio: lead/fx3}
+- id: lead/fader
+  group: lead
+  type: fader
+  volume: 0.2
+  in: {audio: lead/fx4}
+- id: master
+  group: master
+  type: mixer
+  in: [kick/fader, clap/fader, hat/fader, sub/fader, acid/fader, pad/fader, stab/fader, keys/fader, pluck/fader, chip/fader, lead/fader]
+- id: master/fx0
+  group: master
+  type: eq
+  hp: 25.0
+  in: {audio: master}
+- id: master/fx1
+  group: master
+  type: comp
+  threshold: -12.0
+  ratio: 2.0
+  attack: 10.0
+  release: 200.0
+  in: {audio: master/fx0}
+- id: master/gain
+  group: master
+  type: gain
+  gain: 0.9
+  in: {audio: master/fx1}
+- id: master/band
+  group: master
+  type: bandlimit
+  in: {audio: master/gain}
+- id: master/limit
+  group: master
+  type: limiter
+  ceiling: -1.0
+  in: {audio: master/band}
+- id: out
+  group: master
+  type: renderer
+  in: {audio: master/limit}

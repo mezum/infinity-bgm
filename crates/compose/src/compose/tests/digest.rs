@@ -62,6 +62,13 @@ pub(super) fn digest(g: Genre) -> String {
     let mut parts: BTreeMap<String, u64> = BTreeMap::new();
     for (label, seed, o) in cases() {
         let s = lowered_ends_safely(&generate(g, seed, &o), &format!("{} {label}", g.name()));
+        // 書き出した YAML (ノードはブロック、値はフロー) を読み直すと同じ譜面
+        let back = ibgm_core::Score::from_yaml(&s.to_yaml().unwrap()).unwrap();
+        assert!(
+            back == s,
+            "{} {label}: YAML の読み直しで譜面が変わった",
+            g.name()
+        );
         let mut add = |part: &str, text: &str| {
             let h = parts
                 .entry(part.to_string())

@@ -579,6 +579,18 @@ pub enum NodeKind {
     Limiter { ceiling: f32, lookahead: bool },
     /// 曲の出力
     Renderer,
+    /// 声に分ける (`notes[i]`・`pitch[i]`・`gate[i]`・`velocity[i]`)
+    Voices { voices: u32 },
+    /// イベントの合流 (`in[0]`〜)
+    Merge,
+    /// 入力を選ぶ (`in[0]`〜 から `select` の番号。`fade` は切り替えのクロスフェードのサンプル数)
+    Mux { select: f32, fade: u32 },
+    /// ステレオ → モノ
+    Downmix,
+    /// ループバックの送り
+    LoopbackSend,
+    /// ループバックの受け (`from` の send の入力を `delay` サンプル遅らせて出す)
+    LoopbackReceive { from: String, delay: u32 },
     /// 登録簿のノード (SDK の `NodeKind`。複数の入出力ポートを持つ)
     Plugin(PluginNode),
 }
@@ -627,6 +639,12 @@ impl NodeKind {
             NodeKind::Bandlimit => "bandlimit",
             NodeKind::Limiter { .. } => "limiter",
             NodeKind::Renderer => "renderer",
+            NodeKind::Voices { .. } => "voices",
+            NodeKind::Merge => "merge",
+            NodeKind::Mux { .. } => "mux",
+            NodeKind::Downmix => "downmix",
+            NodeKind::LoopbackSend => "loopback-send",
+            NodeKind::LoopbackReceive { .. } => "loopback-receive",
             NodeKind::Plugin(p) => p.kind.name(),
         }
     }
@@ -814,6 +832,24 @@ enum Own {
         lookahead: bool,
     },
     Renderer,
+    Voices {
+        voices: u32,
+    },
+    Merge,
+    Mux {
+        #[serde(skip_serializing_if = "is_default")]
+        select: f32,
+        #[serde(skip_serializing_if = "is_default")]
+        fade: u32,
+    },
+    Downmix,
+    #[serde(rename = "loopback-send")]
+    LoopbackSend,
+    #[serde(rename = "loopback-receive")]
+    LoopbackReceive {
+        from: String,
+        delay: u32,
+    },
 }
 
 #[derive(Serialize)]
@@ -882,6 +918,15 @@ impl Serialize for Node {
                 KindRef::Own(Own::Limiter { ceiling, lookahead })
             }
             NodeKind::Renderer => KindRef::Own(Own::Renderer),
+            &NodeKind::Voices { voices } => KindRef::Own(Own::Voices { voices }),
+            NodeKind::Merge => KindRef::Own(Own::Merge),
+            &NodeKind::Mux { select, fade } => KindRef::Own(Own::Mux { select, fade }),
+            NodeKind::Downmix => KindRef::Own(Own::Downmix),
+            NodeKind::LoopbackSend => KindRef::Own(Own::LoopbackSend),
+            NodeKind::LoopbackReceive { from, delay } => KindRef::Own(Own::LoopbackReceive {
+                from: from.clone(),
+                delay: *delay,
+            }),
         };
         fn ports(v: &[(String, PortRef)]) -> Option<Ports<'_>> {
             (!v.is_empty()).then_some(Ports(v))
@@ -897,18 +942,41 @@ impl Serialize for Node {
     }
 }
 
-/// ノードの並びの書き出し: 音源 (synth・プラグイン) と track は複数行、ほかは 1 行
+/// ノードの並びの書き出し: ノードごとにブロック (キーごとに 1 行) で、値の表・並びはフロー (1 行) に書く。
+/// track の `clips` だけは今までどおり 1 配置 1 行の並び。ノード 1 つの直列化 (ダイジェストが数える) は変えず、
+/// それを値の木に読み直して並べ替えるだけ
 fn write_nodes<S: Serializer>(v: &[Node], s: S) -> Result<S::Ok, S::Error> {
-    use serde::ser::SerializeSeq;
+    use serde::ser::{Error, SerializeMap, SerializeSeq};
+    struct Block(Vec<(Tree, Tree)>);
+    impl Serialize for Block {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            let mut m = s.serialize_map(Some(self.0.len()))?;
+            for (k, x) in &self.0 {
+                match x {
+                    Tree::Seq(items) if matches!(k, Tree::Str(k) if k == "clips") => {
+                        m.serialize_entry(k, &FlowItems(items))?
+                    }
+                    Tree::Seq(_) => m.serialize_entry(k, &serde_saphyr::FlowSeq(x))?,
+                    Tree::Map(_) => m.serialize_entry(k, &serde_saphyr::FlowMap(x))?,
+                    _ => m.serialize_entry(k, x)?,
+                }
+            }
+            m.end()
+        }
+    }
+    struct FlowItems<'a>(&'a [Tree]);
+    impl Serialize for FlowItems<'_> {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            s.collect_seq(self.0.iter().map(serde_saphyr::FlowMap))
+        }
+    }
     let mut q = s.serialize_seq(Some(v.len()))?;
     for n in v {
-        match n.kind {
-            NodeKind::Track { .. }
-            | NodeKind::Inst(Instrument::Synth(_) | Instrument::Plugin(_)) => {
-                q.serialize_element(n)?
-            }
-            _ => q.serialize_element(&serde_saphyr::FlowMap(n))?,
-        }
+        let text = serde_saphyr::to_string(n).map_err(S::Error::custom)?;
+        let Tree::Map(entries) = serde_saphyr::from_str(&text).map_err(S::Error::custom)? else {
+            return Err(S::Error::custom("ノードが表になっていません"));
+        };
+        q.serialize_element(&Block(entries))?;
     }
     q.end()
 }
@@ -1085,14 +1153,53 @@ fn node_of(entries: Vec<(Tree, Tree)>) -> Result<Node, String> {
                 lookahead: p.lookahead,
             }
         }
-        "bandlimit" | "renderer" => {
+        "bandlimit" | "renderer" | "merge" | "downmix" | "loopback-send" => {
             if let Some((Tree::Str(k), _)) = rest.first() {
                 return Err(at(format!("{ty} にパラメータ '{k}' はありません")));
             }
-            if ty == "bandlimit" {
-                NodeKind::Bandlimit
-            } else {
-                NodeKind::Renderer
+            match ty.as_str() {
+                "bandlimit" => NodeKind::Bandlimit,
+                "renderer" => NodeKind::Renderer,
+                "merge" => NodeKind::Merge,
+                "downmix" => NodeKind::Downmix,
+                _ => NodeKind::LoopbackSend,
+            }
+        }
+        "voices" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct P {
+                voices: u32,
+            }
+            let p: P = own(rest).map_err(at)?;
+            NodeKind::Voices { voices: p.voices }
+        }
+        "mux" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct P {
+                #[serde(default)]
+                select: f32,
+                #[serde(default)]
+                fade: u32,
+            }
+            let p: P = own(rest).map_err(at)?;
+            NodeKind::Mux {
+                select: p.select,
+                fade: p.fade,
+            }
+        }
+        "loopback-receive" => {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct P {
+                from: String,
+                delay: u32,
+            }
+            let p: P = own(rest).map_err(at)?;
+            NodeKind::LoopbackReceive {
+                from: p.from,
+                delay: p.delay,
             }
         }
         _ => {
@@ -1126,6 +1233,12 @@ fn node_of(entries: Vec<(Tree, Tree)>) -> Result<Node, String> {
                     "bandlimit",
                     "limiter",
                     "renderer",
+                    "voices",
+                    "merge",
+                    "mux",
+                    "downmix",
+                    "loopback-send",
+                    "loopback-receive",
                     "synth",
                     "drum",
                 ];

@@ -208,7 +208,8 @@ env: 0=1 4=1 4=0.2 8=0.2          # 4 拍目で段差
 
 ## ノード (`nodes`)
 
-曲の音は、ノードを入力でつないだ配線で作る。1 つのノード = 1 行の表: `id`・`group`・`type`・その種類のパラメータ・`in:` (信号の入力)・`auto:` (パラメータの入力)。
+曲の音は、ノードを入力でつないだ配線で作る。1 つのノード = 1 つの表: `id`・`group`・`type`・その種類のパラメータ・`in:` (信号の入力)・`auto:` (パラメータの入力)。
+書き出しはノードごとにキーを 1 行ずつ並べ、値の表・並び (`in:`・`filter:` など) は 1 行に書く (track の `clips:` だけは 1 配置 1 行)。読むときはどちらの書き方でもよい (`- {id: …, type: …}` の 1 行も可)。
 設計は [docs/node_graph.md](node_graph.md)。作曲と `convert` は次の形 (1 トラック = track → 音源 → エフェクトの列 → fader、最後に mixer → gain → bandlimit → limiter → renderer) で書き出す:
 
 ```yaml
@@ -219,15 +220,52 @@ nodes:
   clips:
   - {clip: offbass, at: 5, loop: 8, follow: root, octave: -2}
   - {clip: sweep, at: 9, out: cutoff}
-- {id: bass/inst, group: bass, type: synth, preset: reese, filter: {cutoff: 400, env: 2.5}, in: {notes: bass}, auto: {filter.cutoff: "bass:cutoff"}}
-- {id: bass/fx0, group: bass, type: drive, amount: 2.5, mix: 0.4, in: {audio: bass/inst}}
-- {id: bass/fx1, group: bass, type: comp, threshold: -10, ratio: 6, in: {audio: bass/fx0, sidechain: kick/fx0}}
-- {id: bass/fader, group: bass, type: fader, volume: 0.4, in: {audio: bass/fx1}}
-- {id: master, group: master, type: mixer, in: [kick/fader, bass/fader]}
-- {id: master/gain, group: master, type: gain, gain: 0.9, in: {audio: master}}
-- {id: master/band, group: master, type: bandlimit, in: {audio: master/gain}}
-- {id: master/limit, group: master, type: limiter, ceiling: -1.0, in: {audio: master/band}}
-- {id: out, group: master, type: renderer, in: {audio: master/limit}}
+- id: bass/inst
+  group: bass
+  type: synth
+  preset: reese
+  filter: {cutoff: 400, env: 2.5}
+  in: {notes: bass}
+  auto: {filter.cutoff: "bass:cutoff"}
+- id: bass/fx0
+  group: bass
+  type: drive
+  amount: 2.5
+  mix: 0.4
+  in: {audio: bass/inst}
+- id: bass/fx1
+  group: bass
+  type: comp
+  threshold: -10
+  ratio: 6
+  in: {audio: bass/fx0, sidechain: kick/fx0}
+- id: bass/fader
+  group: bass
+  type: fader
+  volume: 0.4
+  in: {audio: bass/fx1}
+- id: master
+  group: master
+  type: mixer
+  in: [kick/fader, bass/fader]
+- id: master/gain
+  group: master
+  type: gain
+  gain: 0.9
+  in: {audio: master}
+- id: master/band
+  group: master
+  type: bandlimit
+  in: {audio: master/gain}
+- id: master/limit
+  group: master
+  type: limiter
+  ceiling: -1.0
+  in: {audio: master/band}
+- id: out
+  group: master
+  type: renderer
+  in: {audio: master/limit}
 ```
 
 | フィールド | 既定 | 説明 |
@@ -235,7 +273,7 @@ nodes:
 | `id` | (必須) | ノードの名前。曲の中で重複は不可。文字は `a-z`・`0-9`・`_`・`-`・`/` (`/` に特別な意味は無い) |
 | `group` | `id` と同じ | まとまりの名前 (文字は `id` と同じ)。配線には使わない。ダイジェストと計測 (トラックごとの寄与) の単位 |
 | `type` | (必須) | ノードの種類 (下表)。知らない種類は候補を並べたエラー |
-| `in` | なし | 信号の入力。`{ ポート: 参照 }` か、mixer は `[参照, …]` (`in[0]`・`in[1]` … の順) |
+| `in` | なし | 信号の入力。`{ ポート: 参照 }` か、mixer・merge・mux は `[参照, …]` (`in[0]`・`in[1]` … の順) |
 | `auto` | なし | パラメータの入力 (オートメーション)。`{ パラメータ名: 参照 }` |
 | (ほか) | 種類の既定値 | その種類のパラメータ (`{ type: eq, hp: 200 }` と同じく平らに書く) |
 
@@ -253,6 +291,16 @@ nodes:
 | `bandlimit` | `audio` | `audio` | なし。リミッタの前の帯域制限 |
 | `limiter` | `audio` | `audio` | `ceiling` (-1.0 dBFS。出力はこの値を超えない)、`lookahead` (false、下記) |
 | `renderer` | `audio` (必須) | なし | なし。曲に 1 つだけ。届いた NaN・無限大は 0 にして数える |
+| `voices` | `notes` | `notes[i]` (声ごとの単音のイベント)、`pitch[i]` (MIDI 番号)・`gate[i]` (鳴っている間 1)・`velocity[i]` (値) | `voices` (声の数、1〜64。必須) |
+| `merge` | `in[0]`・`in[1]` … (イベント) | `notes` | なし。時刻順に 1 本に。id は振り直す |
+| `mux` | `in[0]`・`in[1]` … (音声)、`select` (値) | `audio` | `select` (0。小数を切り捨てた番号の入力を出す、範囲の外は端)、`fade` (0。切り替えを混ぜるサンプル数) |
+| `downmix` | `audio` | `audio` (モノ) | なし。(left + right) × 0.5 |
+| `loopback-send` | `audio` | なし | なし。receive に渡す |
+| `loopback-receive` | なし | `audio` | `from` (send のノード ID)、`delay` (サンプル数、256 以上)。曲頭から `delay` の間は無音 |
+
+声の割り当ては、閉じてからいちばん経った声 → 全部鳴っていればいちばん前に発音した声を奪う (前のノートの NoteOff を直前に出す)、レガートのノートは開いている声に続ける。
+帰還のループは loopback-send / loopback-receive を通す (それ以外の循環はエラー)。ループの中のノードの遅れ (oversample など) は揃えないので、帰還の音がそのぶん遅れる。
+loopback のある曲は、描画を 256 サンプルずつ区切って回す。
 
 renderer の直前が limiter でないと警告を出す (描画は続ける)。配線の誤り (参照先の無い名前・型やチャンネルの違い・1 つのポートに 2 つ・循環など) は、見つけたものを全部並べたエラーになる。
 
@@ -286,8 +334,18 @@ renderer の直前が limiter でないと警告を出す (描画は続ける)�
 env clip を track に `out:` の名前で置き、受けるノードの `auto:` でその出力をパラメータにつなぐ。値は制御レート (32 サンプル ≒ 0.67 ms) ごとに更新し、env の点の間は補間されるので滑らかに変わる (段差を書いたときだけ段差になる)。
 
 ```yaml
-- {id: pad, group: pad, type: track, clips: [{clip: chords, at: 1}, {clip: open, at: 9, out: cutoff}]}
-- {id: pad/inst, group: pad, type: synth, preset: pad, in: {notes: pad}, auto: {filter.cutoff: "pad:cutoff"}}
+- id: pad
+  group: pad
+  type: track
+  clips:
+  - {clip: chords, at: 1}
+  - {clip: open, at: 9, out: cutoff}
+- id: pad/inst
+  group: pad
+  type: synth
+  preset: pad
+  in: {notes: pad}
+  auto: {filter.cutoff: "pad:cutoff"}
 ```
 
 | パラメータ名 (`auto` のキー) | 対象 |
@@ -732,11 +790,39 @@ inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_
 ## エフェクト
 
 ```yaml
-- {id: lead/fx0, group: lead, type: eq, hp: 200, mid2: 2, mid2_freq: 3000, in: {audio: lead/inst}}
-- {id: lead/fx1, group: lead, type: chorus, rate: 0.6, mix: 0.3, in: {audio: lead/fx0}}
-- {id: lead/fx2, group: lead, type: comp, threshold: -5, ratio: 4, in: {audio: lead/fx1, sidechain: kick/fx0}}
-- {id: lead/fx3, group: lead, type: delay, time: 0.75, mix: 0.2, lowcut: 400, in: {audio: lead/fx2}}
-- {id: lead/fx4, group: lead, type: reverb, size: 0.8, mix: 0.2, predelay: 20, in: {audio: lead/fx3}}
+- id: lead/fx0
+  group: lead
+  type: eq
+  hp: 200
+  mid2: 2
+  mid2_freq: 3000
+  in: {audio: lead/inst}
+- id: lead/fx1
+  group: lead
+  type: chorus
+  rate: 0.6
+  mix: 0.3
+  in: {audio: lead/fx0}
+- id: lead/fx2
+  group: lead
+  type: comp
+  threshold: -5
+  ratio: 4
+  in: {audio: lead/fx1, sidechain: kick/fx0}
+- id: lead/fx3
+  group: lead
+  type: delay
+  time: 0.75
+  mix: 0.2
+  lowcut: 400
+  in: {audio: lead/fx2}
+- id: lead/fx4
+  group: lead
+  type: reverb
+  size: 0.8
+  mix: 0.2
+  predelay: 20
+  in: {audio: lead/fx3}
 ```
 
 - エフェクトは 1 つが 1 ノード。**つないだ順 = 信号の流れる順**。上の例は 音源 → EQ → コーラス → コンプ → ディレイ → リバーブ。順番を入れ替えると音が変わる (例: drive → eq と eq → drive)
@@ -789,7 +875,14 @@ inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_
 `comp` の `sidechain` に他のトラックの信号をつなぐと、その信号で検出して自分を圧縮する (キックでベースやパッドを下げる、いわゆるポンピング)。
 
 ```yaml
-- {id: bass/fx1, group: bass, type: comp, threshold: -11, ratio: 8, attack: 1, release: 150, in: {audio: bass/fx0, sidechain: kick/fx0}}
+- id: bass/fx1
+  group: bass
+  type: comp
+  threshold: -11
+  ratio: 8
+  attack: 1
+  release: 150
+  in: {audio: bass/fx0, sidechain: kick/fx0}
 ```
 
 - 作曲と `convert` がつなぐのは相手のトラックの **fx の列の最後・fader の前** の信号 (fx が無ければ音源)。fader の volume を 0 にしても検出は効く (聞こえないゴーストキックで揺らす技が使える)
@@ -803,15 +896,55 @@ inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_
 決まったノードは無く、全トラックの fader を `mixer` で足して、エフェクト・`gain`・`bandlimit`・`limiter` を通して `renderer` へつなぐ。作曲と `convert` の書き出し:
 
 ```yaml
-- {id: master/clips, group: master, type: track, clips: [{clip: outro_close, at: 21, out: fx2_cutoff}]}
-- {id: master, group: master, type: mixer, in: [kick/fader, bass/fader, pad/fader]}
-- {id: master/fx0, group: master, type: eq, low: 1, high: 1, hp: 25, in: {audio: master}}
-- {id: master/fx1, group: master, type: comp, threshold: -12, ratio: 2, attack: 10, release: 200, in: {audio: master/fx0}}
-- {id: master/fx2, group: master, type: filter, mode: lp, cutoff: 20000, in: {audio: master/fx1}, auto: {cutoff: "master/clips:fx2_cutoff"}}
-- {id: master/gain, group: master, type: gain, gain: 0.9, in: {audio: master/fx2}}
-- {id: master/band, group: master, type: bandlimit, in: {audio: master/gain}}
-- {id: master/limit, group: master, type: limiter, ceiling: -1.0, in: {audio: master/band}}
-- {id: out, group: master, type: renderer, in: {audio: master/limit}}
+- id: master/clips
+  group: master
+  type: track
+  clips:
+  - {clip: outro_close, at: 21, out: fx2_cutoff}
+- id: master
+  group: master
+  type: mixer
+  in: [kick/fader, bass/fader, pad/fader]
+- id: master/fx0
+  group: master
+  type: eq
+  low: 1
+  high: 1
+  hp: 25
+  in: {audio: master}
+- id: master/fx1
+  group: master
+  type: comp
+  threshold: -12
+  ratio: 2
+  attack: 10
+  release: 200
+  in: {audio: master/fx0}
+- id: master/fx2
+  group: master
+  type: filter
+  mode: lp
+  cutoff: 20000
+  in: {audio: master/fx1}
+  auto: {cutoff: "master/clips:fx2_cutoff"}
+- id: master/gain
+  group: master
+  type: gain
+  gain: 0.9
+  in: {audio: master/fx2}
+- id: master/band
+  group: master
+  type: bandlimit
+  in: {audio: master/gain}
+- id: master/limit
+  group: master
+  type: limiter
+  ceiling: -1.0
+  in: {audio: master/band}
+- id: out
+  group: master
+  type: renderer
+  in: {audio: master/limit}
 ```
 
 `lookahead: true` のリミッタ: 標本の間の山 (トゥルーピーク) を 4 倍に補間して見つけ、5 ms 先の山に向けて前もってゲインを下げ始める (移動平均で滑らかに下げ、リリースは 100 ms)。簡易ピークリミッタのように山の瞬間に潰さないので、アタックが歪みにくい。狙うトゥルーピークは `ceiling` の 0.3 dB 下 (4 倍の補間の点の間の山と 21 kHz より上の成分は検出に見えないので、その分の余裕。曲を 8 倍の補間で測っても天井を超えない)。処理の中では出力全体が 271 サンプル (48 kHz で 5.6 ms) 遅れるが、描画が曲の頭を詰めて末尾を同じ長さだけ長く描くので、拍の位置と曲の長さは使わない譜面と同じ。

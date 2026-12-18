@@ -1472,8 +1472,8 @@ mod tests {
     #[test]
     fn unknown_fx_or_param_is_a_located_error() {
         let read = |fx: &str| {
-            let fx = fx.trim_matches(['{', '}', ' ']);
-            Score::from_yaml(&EXAMPLE.replace("type: duck, depth: 0.8, release: 0.45", fx))
+            let fx = fx.trim_matches(['{', '}', ' ']).replace(", ", "\n  ");
+            Score::from_yaml(&EXAMPLE.replace("type: duck\n  depth: 0.8\n  release: 0.45", &fx))
                 .unwrap_err()
         };
         for (fx, want) in [
@@ -1487,7 +1487,7 @@ mod tests {
             ),
         ] {
             let e = read(fx);
-            assert!(e.contains("line 129"), "{e}");
+            assert!(e.contains("line 269"), "{e}");
             for w in want {
                 assert!(e.contains(w), "{fx}: {e}");
             }
@@ -2128,6 +2128,111 @@ nodes:
         }
         let txt = got.join("\n");
         assert!(!txt.contains("^^^"), "{txt}");
+    }
+
+    /// ループバックの譜面 (段 5): `{IN}` を入れ替えて使う
+    const LOOP: &str = r#"title: t
+genre: pianohouse
+bars: 2
+tempo: [{at: 1, bpm: 120.0}]
+key: [{at: 1, root: C, scale: major}]
+clips: {"n": {notes: "1 3 5"}}
+nodes:
+- {id: a, group: a, type: track, clips: [{clip: "n", at: 1}]}
+- {id: a/inst, group: a, type: synth, in: {notes: a}}
+{IN}
+"#;
+
+    fn loop_pcm(nodes: &str, chunk: usize, threads: usize) -> Result<Vec<f32>, String> {
+        let s = Score::from_yaml(&LOOP.replace("{IN}", nodes))?;
+        let mut r = Renderer::with_chunk(&s, chunk)?;
+        r.set_threads(threads, || {});
+        let mut pcm = vec![0.0; r.total_frames() as usize * 2];
+        r.render_block(&mut pcm);
+        Ok(pcm)
+    }
+
+    /// loopback: receive の出力は send の入力のちょうど delay サンプル後。帰還 (mixer → send → receive → mixer) は
+    /// y[i] = x[i] + 0.5 × y[i − delay] になり、チャンクの大きさ・スレッド数を変えても 1 ビットも変わらない
+    #[test]
+    fn loopback_delay_and_feedback() {
+        let dry = loop_pcm(
+            "- {id: out, group: a, type: renderer, in: {audio: a/inst}}",
+            SEG,
+            1,
+        )
+        .unwrap();
+        assert!(dry.iter().any(|x| *x != 0.0));
+        let late = loop_pcm(
+            "- {id: tx, group: a, type: loopback-send, in: {audio: a/inst}}
+- {id: rx, group: a, type: loopback-receive, from: tx, delay: 1000}
+- {id: out, group: a, type: renderer, in: {audio: rx}}",
+            SEG,
+            1,
+        )
+        .unwrap();
+        assert!(late[..2000].iter().all(|x| *x == 0.0));
+        assert!(late[2000..] == dry[..dry.len() - 2000]);
+        let echo = "- {id: m, group: m, type: mixer, weights: [1, 0.5], in: [a/inst, rx]}
+- {id: tx, group: m, type: loopback-send, in: {audio: m}}
+- {id: rx, group: m, type: loopback-receive, from: tx, delay: 300}
+- {id: out, group: m, type: renderer, in: {audio: m}}";
+        let y = loop_pcm(echo, SEG, 1).unwrap();
+        for i in 0..y.len() {
+            let fb = if i >= 600 { y[i - 600] * 0.5 } else { 0.0 };
+            assert_eq!(y[i], dry[i] + fb, "{i}");
+        }
+        // 遅れのあるノードがループの中と外にあっても、区切り方とスレッド数で変わらない
+        let lat = "- {id: d, group: m, type: drive, oversample: true, in: {audio: a/inst}}
+- {id: m, group: m, type: mixer, weights: [1, 0.5], in: [d, rx]}
+- {id: fb, group: m, type: drive, oversample: true, in: {audio: m}}
+- {id: tx, group: m, type: loopback-send, in: {audio: fb}}
+- {id: rx, group: m, type: loopback-receive, from: tx, delay: 256}
+- {id: out, group: m, type: renderer, in: {audio: m}}";
+        let base = loop_pcm(lat, SEG, 1).unwrap();
+        assert!(base.iter().any(|x| *x != 0.0));
+        for (chunk, threads) in [(MAX_BLOCK, 1), (3 * MAX_BLOCK, 3), (SEG, 4)] {
+            assert!(
+                loop_pcm(lat, chunk, threads).unwrap() == base,
+                "{chunk} {threads}"
+            );
+        }
+        // 下限より短い delay・無い send
+        let e = loop_pcm(&echo.replace("delay: 300", "delay: 255"), SEG, 1).unwrap_err();
+        assert!(
+            e.contains("nodes[4] (rx).delay: 255 は短すぎます (256 サンプル以上)"),
+            "{e}"
+        );
+        let e = loop_pcm(&echo.replace("from: tx", "from: m"), SEG, 1).unwrap_err();
+        assert!(
+            e.contains("nodes[4] (rx).from: loopback-send のノード 'm' がありません"),
+            "{e}"
+        );
+    }
+
+    /// voices・merge・mux・downmix を譜面から: 声ごとの単音の synth を合わせた音が、1 つの synth の和音の音と同じ長さで鳴り、
+    /// YAML の書き出しと読み直しで同じ譜面に戻る
+    #[test]
+    fn stage5_nodes_from_score() {
+        let nodes = "- {id: v, group: a, type: voices, voices: 2, in: {notes: a}}
+- {id: g, group: a, type: merge, in: [\"v:notes[0]\", \"v:notes[1]\"]}
+- {id: s0, group: a, type: synth, voices: 1, in: {notes: \"v:notes[0]\"}}
+- {id: s1, group: a, type: synth, voices: 1, in: {notes: \"v:notes[1]\"}}
+- {id: s2, group: a, type: synth, in: {notes: g}}
+- {id: x, group: a, type: mux, select: 1, fade: 64, in: [s0, s1, s2]}
+- {id: dm, group: a, type: downmix, in: {audio: x}}
+- {id: out, group: a, type: renderer, in: {audio: {node: dm, ch: value}}}";
+        let y = LOOP.replace("{IN}", nodes);
+        let s = Score::from_yaml(&y).unwrap();
+        assert_eq!(Score::from_yaml(&s.to_yaml().unwrap()).unwrap(), s);
+        let pcm = loop_pcm(nodes, SEG, 1).unwrap();
+        assert!(pcm.iter().any(|x| *x != 0.0));
+        assert!(pcm.chunks(2).all(|c| c[0] == c[1]));
+        let e = loop_pcm(&nodes.replace("voices: 2,", "voices: 65,"), SEG, 1).unwrap_err();
+        assert!(
+            e.contains("nodes[2] (v).voices: 1〜64 で書いてください"),
+            "{e}"
+        );
     }
 
     /// ステムはトラックの数だけ (mixer の weight のポートは数えない)

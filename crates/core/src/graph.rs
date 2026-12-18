@@ -62,7 +62,7 @@ pub(crate) struct Port {
 }
 
 impl Port {
-    fn new(name: impl Into<String>, kind: Kind) -> Port {
+    pub(crate) fn new(name: impl Into<String>, kind: Kind) -> Port {
         Port {
             name: name.into(),
             kind,
@@ -87,21 +87,21 @@ impl Buf {
         }
     }
 
-    fn value(&self) -> &[Vec<f32>] {
+    pub(crate) fn value(&self) -> &[Vec<f32>] {
         match self {
             Buf::Value(v) => v,
             Buf::Events(_) => unreachable!("型は配線の確定で確かめてある"),
         }
     }
 
-    fn value_mut(&mut self) -> &mut [Vec<f32>] {
+    pub(crate) fn value_mut(&mut self) -> &mut [Vec<f32>] {
         match self {
             Buf::Value(v) => v,
             Buf::Events(_) => unreachable!("型は配線の確定で確かめてある"),
         }
     }
 
-    fn events(&self) -> &[(u32, BlockEvent)] {
+    pub(crate) fn events(&self) -> &[(u32, BlockEvent)] {
         match self {
             Buf::Events(e) => e,
             Buf::Value(_) => unreachable!("型は配線の確定で確かめてある"),
@@ -131,6 +131,10 @@ pub(crate) trait Node: Send {
     /// 曲の出力のノードか (renderer。配線にちょうど 1 つ)
     fn is_renderer(&self) -> bool {
         false
+    }
+    /// loopback-receive なら、読む loopback-send のノード ID (配線の辺ではない。順序づけ・遅れ・届かないノードの除外に使う)
+    fn loop_from(&self) -> Option<&str> {
+        None
     }
     /// チャンクを描く。`ins` は入力ポートの並び (つないでいないポートは None)
     fn run(&mut self, ch: &Chunk, ins: &[Option<&Buf>], outs: &mut [Buf]);
@@ -254,6 +258,8 @@ pub(crate) struct Graph {
     lmax: usize,
     /// 同時に描けるノードの数 (入力からの段の幅の最大)
     width: usize,
+    /// 1 回に描く長さ (ループバックがあれば `MAX_BLOCK`。5.6)
+    step: usize,
     pool: Option<Pool>,
     nonfinite: u64,
 }
@@ -458,6 +464,19 @@ impl Graph {
                 ));
             }
         }
+        // ループバックの辺 (receive → 読む send)
+        let mut back: Vec<Option<usize>> = vec![None; defs.len()];
+        for (i, d) in defs.iter().enumerate() {
+            if let Some(f) = d.node.loop_from() {
+                match index.get(f) {
+                    Some(&s) if outs[s].is_empty() && ports[s].len() == 1 => back[i] = Some(s),
+                    _ => errs.push(format!(
+                        "nodes[{i}] ({}).from: loopback-send のノード '{f}' がありません",
+                        d.id
+                    )),
+                }
+            }
+        }
         let renderers: Vec<usize> = (0..defs.len())
             .filter(|&i| defs[i].node.is_renderer())
             .collect();
@@ -507,6 +526,7 @@ impl Graph {
             ports.push(a.inputs());
             nodes.push(Box::new(a));
             kinds.push(vec![kind]);
+            back.push(None);
             wires.push(srcs.into_iter().map(Some).collect());
             wires[i][pi] = Some((nodes.len() - 1, 0));
         }
@@ -517,6 +537,7 @@ impl Graph {
         while let Some(i) = stack.pop() {
             if !std::mem::replace(&mut keep[i], true) {
                 stack.extend(wires[i].iter().flatten().map(|w| w.0));
+                stack.extend(back[i]);
             }
         }
         let mut renum = vec![usize::MAX; nodes.len()];
@@ -536,11 +557,15 @@ impl Graph {
         filter(&mut ports, &keep);
         filter(&mut kinds, &keep);
         filter(&mut wires, &keep);
+        filter(&mut back, &keep);
         for w in wires.iter_mut().flatten().flatten() {
             w.0 = renum[w.0];
         }
+        for b in back.iter_mut().flatten() {
+            *b = renum[*b];
+        }
         let r = renum[r];
-        let order = topo(&wires).map_err(|cyc| {
+        topo(&wires).map_err(|cyc| {
             let path: Vec<_> = cyc.iter().map(|&i| ids[i].as_str()).collect();
             format!(
                 "配線が循環しています: {} (ループは loopback-send / loopback-receive を通してください)",
@@ -548,34 +573,55 @@ impl Graph {
             )
         })?;
         // 遅れ: 入力の遅れ L = 入力の遅れの最大 (renderer 以外は CTRL の倍数に切り上げ)、出力の遅れ = L + 宣言の遅れ。
-        // 入力の遅れの足りない分は Lag を挟む
-        let mut lat: Vec<usize> = vec![0; nodes.len()];
-        let mut lin = vec![0; nodes.len()];
-        for &i in &order {
-            let mut max = (0..ports[i].len())
-                .filter_map(|p| Some(lat[wires[i][p]?.0]))
+        // 入力の遅れの足りない分は Lag を挟む。receive の出力の遅れは読む send の入力の遅れ (曲の時刻で `delay` 遅れた写し)。
+        // ループの部分 (ループバックの辺を戻すと循環する所。5.5 の 5) はひとまとまりで、外から入る辺の遅れの最大 E に揃え、
+        // 中の辺には Lag を入れず、中のノードの宣言の遅れは数えない (出力の遅れは全部 E。D9)
+        let n0 = nodes.len();
+        let mut lat: Vec<usize> = vec![0; n0];
+        let mut lin = vec![0; n0];
+        for comp in scc(&wires, &back) {
+            let inside = |s: usize| s < n0 && comp.contains(&s);
+            let mut max = comp
+                .iter()
+                .flat_map(|&i| {
+                    let w = wires[i].iter().flatten().map(|w| w.0);
+                    w.chain(back[i]).filter(|&s| !inside(s) || comp.len() == 1)
+                })
+                .map(|s| lat[s])
                 .max()
                 .unwrap_or(0);
-            if !nodes[i].is_renderer() {
+            if !nodes[comp[0]].is_renderer() {
                 max = max.next_multiple_of(CTRL);
-                lin[i] = max;
             }
-            for p in 0..ports[i].len() {
-                let Some((s, o)) = wires[i][p] else { continue };
-                let need = max - lat[s];
-                if need == 0 {
-                    continue;
+            for &i in &comp {
+                if !nodes[i].is_renderer() {
+                    lin[i] = max;
                 }
-                let kind = ports[i][p].kind;
-                ids.push(format!("{}/lag:{}", ids[i], ports[i][p].name));
-                nodes.push(Box::new(Lag::new(kind, need)));
-                kinds.push(vec![kind]);
-                wires.push(vec![Some((s, o))]);
-                lat.push(max);
-                lin.push(0);
-                wires[i][p] = Some((nodes.len() - 1, 0));
+                for p in 0..ports[i].len() {
+                    let Some((s, o)) = wires[i][p] else { continue };
+                    if comp.len() > 1 && inside(s) {
+                        continue;
+                    }
+                    let need = max - lat[s];
+                    if need == 0 {
+                        continue;
+                    }
+                    let kind = ports[i][p].kind;
+                    ids.push(format!("{}/lag:{}", ids[i], ports[i][p].name));
+                    nodes.push(Box::new(Lag::new(kind, need)));
+                    kinds.push(vec![kind]);
+                    wires.push(vec![Some((s, o))]);
+                    lat.push(max);
+                    lin.push(0);
+                    wires[i][p] = Some((nodes.len() - 1, 0));
+                }
+                lat[i] = max
+                    + if comp.len() > 1 {
+                        0
+                    } else {
+                        nodes[i].latency()
+                    };
             }
-            lat[i] = max + nodes[i].latency();
         }
         let out = wires[r][0].expect("renderer の audio は確かめてある");
         let head = lat[out.0];
@@ -629,6 +675,12 @@ impl Graph {
             head,
             lmax,
             width,
+            // ponytail: ループバックがあれば配線の全部を MAX_BLOCK ごとに回す (ループの部分だけを細かく回すのは、重さが問題になったら)
+            step: if back.iter().any(Option::is_some) {
+                MAX_BLOCK
+            } else {
+                chunk
+            },
             pool: None,
             nonfinite: 0,
         })
@@ -699,6 +751,15 @@ impl Graph {
     /// 描画の位置 `p0` から `n` フレームのチャンクを描き、renderer の入力を `pcm` (インターリーブ) に書く。
     /// `ctx(frame)` は音楽の時刻 `frame` (`CTRL` の倍数) の Ctx。NaN・無限大は 0 にして数える (N1)
     pub fn run(&mut self, p0: u64, n: usize, ctx: impl Fn(u64) -> Ctx, pcm: &mut [f32]) {
+        let mut i = 0;
+        while i < n {
+            let k = (n - i).min(self.step);
+            self.run_step(p0 + i as u64, k, &ctx, &mut pcm[i * 2..]);
+            i += k;
+        }
+    }
+
+    fn run_step(&mut self, p0: u64, n: usize, ctx: &impl Fn(u64) -> Ctx, pcm: &mut [f32]) {
         let lmax = self.lmax;
         let task = Arc::new(Task {
             p0,
@@ -747,6 +808,69 @@ impl Graph {
             }
         }
     }
+}
+
+/// 強連結成分 (Tarjan)。辺は入力 (`wires`) とループバックの辺 (`back`: receive → send)。入力の成分が先の並びで返す
+fn scc(wires: &[Vec<Option<Wire>>], back: &[Option<usize>]) -> Vec<Vec<usize>> {
+    struct St<'a> {
+        wires: &'a [Vec<Option<Wire>>],
+        back: &'a [Option<usize>],
+        index: Vec<usize>,
+        low: Vec<usize>,
+        on: Vec<bool>,
+        stack: Vec<usize>,
+        next: usize,
+        out: Vec<Vec<usize>>,
+    }
+    fn visit(st: &mut St, i: usize) {
+        (st.index[i], st.low[i]) = (st.next, st.next);
+        st.next += 1;
+        st.stack.push(i);
+        st.on[i] = true;
+        let deps: Vec<usize> = st.wires[i]
+            .iter()
+            .flatten()
+            .map(|w| w.0)
+            .chain(st.back[i])
+            .collect();
+        for j in deps {
+            if st.index[j] == usize::MAX {
+                visit(st, j);
+                st.low[i] = st.low[i].min(st.low[j]);
+            } else if st.on[j] {
+                st.low[i] = st.low[i].min(st.index[j]);
+            }
+        }
+        if st.low[i] == st.index[i] {
+            let mut c = vec![];
+            while let Some(j) = st.stack.pop() {
+                st.on[j] = false;
+                c.push(j);
+                if j == i {
+                    break;
+                }
+            }
+            c.sort_unstable();
+            st.out.push(c);
+        }
+    }
+    let n = wires.len();
+    let mut st = St {
+        wires,
+        back,
+        index: vec![usize::MAX; n],
+        low: vec![0; n],
+        on: vec![false; n],
+        stack: vec![],
+        next: 0,
+        out: vec![],
+    };
+    for i in 0..n {
+        if st.index[i] == usize::MAX {
+            visit(&mut st, i);
+        }
+    }
+    st.out
 }
 
 /// 循環の無い並び (入力が先)。循環があればその道 (最初と最後が同じノード) を返す

@@ -462,183 +462,1526 @@ nodes:
   - {clip: gap_in_2_3.98, at: 104, out: input}
   - {clip: hold_30, at: 105, out: fx0_hp}
   - {clip: hold_0.5, at: 105, out: volume}
-- {id: kick/inst, group: kick, type: drum, kind: kick, tune: -4.0, decay: 1.01, kit: hard, in: {notes: kick}}
-- {id: kick/input, group: kick, type: gain, gain: 1.0, snap: true, in: {audio: kick/inst}, auto: {gain: kick:input}}
-- {id: kick/fx0, group: kick, type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0, in: {audio: kick/input}, auto: {hp: kick:fx0_hp}}
-- {id: kick/fx1, group: kick, type: hardclip, drive: 2.0, ceiling: 0.55, bias: 0.08, in: {audio: kick/fx0}}
-- {id: kick/fx2, group: kick, type: eq, mid: 3.0, mid_freq: 800.0, in: {audio: kick/fx1}}
-- {id: kick/fader, group: kick, type: fader, volume: 0.5, in: {audio: kick/fx2}, auto: {volume: kick:volume}}
-- {id: clap, group: clap, type: track, clips: [{clip: backbeat, at: 9, loop: 8}, {clip: clap_drag, at: 17, loop: 8}, {clip: clap_drag, at: 41, loop: 16}, {clip: clap_drag, at: 105, loop: 16}, {clip: backbeat, at: 121, loop: 15}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: gap_tail_2_0.45, at: 104, out: fx1_size}]}
-- {id: clap/inst, group: clap, type: drum, kind: clap, decay: 1.01, tone: 0.53, kit: hard, var: 2, in: {notes: clap}}
-- {id: clap/input, group: clap, type: gain, gain: 1.0, snap: true, in: {audio: clap/inst}, auto: {gain: clap:input}}
-- {id: clap/fx0, group: clap, type: eq, hp: 184.0, in: {audio: clap/input}}
-- {id: clap/fx1, group: clap, type: reverb, size: 0.45, damp: 0.7, mix: 0.2, predelay: 12.0, lowcut: 300.0, highcut: 12000.0, in: {audio: clap/fx0}, auto: {size: clap:fx1_size}}
-- {id: clap/fader, group: clap, type: fader, volume: 0.32, in: {audio: clap/fx1}}
-- {id: snare, group: snare, type: track, clips: [{clip: fill, at: 24}, {clip: roll8, at: 33}, {clip: fill, at: 56}, {clip: fill, at: 88}, {clip: roll8, at: 97}, {clip: fill, at: 112}, {clip: ramp_0.06_0.32_8, at: 33, out: volume}, {clip: sweep_300_4000_8, at: 33, out: fx0_cutoff}, {clip: ramp_0_7_8, at: 33, out: tune}, {clip: ramp_0.1_0.35_8, at: 33, out: fx1_mix}, {clip: hold_0.26_223.9375, at: 41, out: volume}, {clip: hold_200_223.9375, at: 41, out: fx0_cutoff}, {clip: hold_0_223.9375, at: 41, out: tune}, {clip: hold_0.15_223.9375, at: 41, out: fx1_mix}, {clip: ramp_0.06_0.32_8, at: 97, out: volume}, {clip: sweep_300_4000_8, at: 97, out: fx0_cutoff}, {clip: ramp_0_7_8, at: 97, out: tune}, {clip: ramp_0.1_0.35_8, at: 97, out: fx1_mix}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: gap_tail_2_0.45, at: 104, out: fx1_size}, {clip: hold_0.26, at: 105, out: volume}, {clip: hold_200, at: 105, out: fx0_cutoff}, {clip: hold_0, at: 105, out: tune}, {clip: hold_0.15, at: 105, out: fx1_mix}]}
-- {id: snare/inst, group: snare, type: drum, kind: snare, decay: 1.06, tone: 0.57, kit: hard, in: {notes: snare}, auto: {tune: snare:tune}}
-- {id: snare/input, group: snare, type: gain, gain: 1.0, snap: true, in: {audio: snare/inst}, auto: {gain: snare:input}}
-- {id: snare/fx0, group: snare, type: filter, mode: hp, cutoff: 200.0, in: {audio: snare/input}, auto: {cutoff: snare:fx0_cutoff}}
-- {id: snare/fx1, group: snare, type: reverb, size: 0.45, damp: 0.63, mix: 0.13, predelay: 12.0, lowcut: 300.0, highcut: 12000.0, in: {audio: snare/fx0}, auto: {mix: snare:fx1_mix, size: snare:fx1_size}}
-- {id: snare/fader, group: snare, type: fader, volume: 0.26, in: {audio: snare/fx1}, auto: {volume: snare:volume}}
-- {id: hat, group: hat, type: track, clips: [{clip: eighths, at: 1, loop: 8}, {clip: eighths, at: 9, loop: 8}, {clip: hat_8_push, at: 17, loop: 8}, {clip: sixteenths, at: 33, loop: 8}, {clip: sixteenths, at: 41, loop: 16}, {clip: sixteenths, at: 97, loop: 8}, {clip: hat_skip, at: 105, loop: 16}, {clip: eighths, at: 121, loop: 15}, {clip: gap_in_2_3.98, at: 104, out: input}]}
-- {id: hat/inst, group: hat, type: drum, kind: hat, decay: 1.15, tone: 0.68, attack: 0.001, kit: hard, var: 1, in: {notes: hat}}
-- {id: hat/input, group: hat, type: gain, gain: 1.0, snap: true, in: {audio: hat/inst}, auto: {gain: hat:input}}
-- {id: hat/fx0, group: hat, type: eq, high_freq: 10000.0, hp: 517.0, in: {audio: hat/input}}
-- {id: hat/fx1, group: hat, type: notepan, mode: alternate, depth: 0.25, in: {audio: hat/fx0, triggers: hat}}
-- {id: hat/fader, group: hat, type: fader, volume: 0.17, pan: 0.55, in: {audio: hat/fx1}}
-- {id: ohat, group: ohat, type: track, clips: [{clip: offbeat, at: 5, loop: 4}, {clip: offbeat, at: 9, loop: 8}, {clip: offbeat, at: 17, loop: 8}, {clip: offbeat, at: 25, loop: 8}, {clip: offbeat, at: 41, loop: 16}, {clip: offbeat, at: 89, loop: 8}, {clip: offbeat, at: 105, loop: 16}, {clip: offbeat, at: 121, loop: 15}, {clip: gap_in_2_3.98, at: 104, out: input}]}
-- {id: ohat/inst, group: ohat, type: drum, kind: open_hat, decay: 0.47, tone: 0.53, kit: hard, var: 1, in: {notes: ohat}}
-- {id: ohat/input, group: ohat, type: gain, gain: 1.0, snap: true, in: {audio: ohat/inst}, auto: {gain: ohat:input}}
-- {id: ohat/fx0, group: ohat, type: eq, hp: 410.0, in: {audio: ohat/input}}
-- {id: ohat/fader, group: ohat, type: fader, volume: 0.18, pan: -0.5, in: {audio: ohat/fx0}}
-- {id: perc, group: perc, type: track, clips: [{clip: perc_tribal, at: 17, loop: 8}, {clip: perc_tribal, at: 41, loop: 16}, {clip: perc_tribal, at: 105, loop: 16}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: gap_tail_4_0.29, at: 104, out: fx2_feedback}]}
-- {id: perc/inst, group: perc, type: drum, kind: tom, tune: -3.0, decay: 0.45, tone: 0.51, kit: hard, in: {notes: perc}}
-- {id: perc/input, group: perc, type: gain, gain: 1.0, snap: true, in: {audio: perc/inst}, auto: {gain: perc:input}}
-- {id: perc/fx0, group: perc, type: eq, hp: 161.0, in: {audio: perc/input}}
-- {id: perc/fx1, group: perc, type: notepan, depth: 0.85, in: {audio: perc/fx0, triggers: perc}}
-- {id: perc/fx2, group: perc, type: delay, time: 0.5, feedback: 0.29, mix: 0.12, lowcut: 300.0, in: {audio: perc/fx1}, auto: {feedback: perc:fx2_feedback}}
-- {id: perc/fader, group: perc, type: fader, volume: 0.16, in: {audio: perc/fx2}}
-- {id: crash, group: crash, type: track, clips: [{clip: hit, at: 41}, {clip: hit, at: 49}, {clip: hit, at: 105}, {clip: hit, at: 113}, {clip: hit, at: 136}, {clip: gap_in_2_3.98, at: 104, out: input}]}
-- {id: crash/inst, group: crash, type: drum, kind: crash, decay: 0.98, tone: 0.55, kit: hard, in: {notes: crash}}
-- {id: crash/input, group: crash, type: gain, gain: 1.0, snap: true, in: {audio: crash/inst}, auto: {gain: crash:input}}
-- {id: crash/fx0, group: crash, type: eq, hp: 272.0, in: {audio: crash/input}}
-- {id: crash/fx1, group: crash, type: width, amount: 1.3, in: {audio: crash/fx0}}
-- {id: crash/fader, group: crash, type: fader, volume: 0.18, pan: -0.15, in: {audio: crash/fx1}}
-- {id: riser, group: riser, type: track, clips: [{clip: riser8, at: 33}, {clip: riser8, at: 97}, {clip: sweep_400_6000_8, at: 33, out: fx1_freq}, {clip: sweep_400_6000_8, at: 97, out: fx1_freq}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: gap_tail_2_0.9, at: 104, out: fx3_size}, {clip: gap_tail_4_0.3, at: 104, out: fx2_feedback}]}
-- {id: riser/inst, group: riser, type: drum, kind: riser, in: {notes: riser}}
-- {id: riser/input, group: riser, type: gain, gain: 1.0, snap: true, in: {audio: riser/inst}, auto: {gain: riser:input}}
-- {id: riser/fx0, group: riser, type: eq, hp: 300.0, in: {audio: riser/input}}
-- {id: riser/fx1, group: riser, type: phaser, freq: 600.0, depth: 0.5, feedback: 0.6, sync: 2.0, in: {audio: riser/fx0}, auto: {freq: riser:fx1_freq}}
-- {id: riser/fx2, group: riser, type: delay, time: 0.5, feedback: 0.3, mix: 0.2, lowcut: 400.0, in: {audio: riser/fx1}, auto: {feedback: riser:fx2_feedback}}
-- {id: riser/fx3, group: riser, type: reverb, size: 0.9, mix: 0.3, predelay: 20.0, lowcut: 300.0, in: {audio: riser/fx2}, auto: {size: riser:fx3_size}}
-- {id: riser/fx4, group: riser, type: autopan, period: 8.0, depth: 0.6, in: {audio: riser/fx3}}
-- {id: riser/fader, group: riser, type: fader, volume: 0.16, in: {audio: riser/fx4}}
-- {id: fall, group: fall, type: track, clips: [{clip: hit, at: 41}, {clip: hit, at: 57}, {clip: hit, at: 105}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: gap_tail_4_0.45, at: 104, out: fx1_feedback}]}
-- {id: fall/inst, group: fall, type: drum, kind: fall, in: {notes: fall}}
-- {id: fall/input, group: fall, type: gain, gain: 1.0, snap: true, in: {audio: fall/inst}, auto: {gain: fall:input}}
-- {id: fall/fx0, group: fall, type: eq, hp: 200.0, in: {audio: fall/input}}
-- {id: fall/fx1, group: fall, type: delay, time: 1.0, feedback: 0.45, mix: 0.35, lowcut: 300.0, in: {audio: fall/fx0}, auto: {feedback: fall:fx1_feedback}}
-- {id: fall/fx2, group: fall, type: width, amount: 1.5, in: {audio: fall/fx1}}
-- {id: fall/fx3, group: fall, type: autopan, period: 8.0, depth: 0.6, in: {audio: fall/fx2}}
-- {id: fall/fader, group: fall, type: fader, volume: 0.14, in: {audio: fall/fx3}}
-- {id: rev_crash, group: rev_crash, type: track, clips: [{clip: fx_in_2, at: 9}, {clip: fx_in_2, at: 17}, {clip: fx_in_8, at: 41}, {clip: fx_in_2, at: 49}, {clip: fx_in_4, at: 57}, {clip: fx_in_4, at: 89}, {clip: fx_in_16, at: 105}, {clip: gap_in_2_3.98, at: 104, out: input}]}
-- {id: rev_crash/inst, group: rev_crash, type: drum, kind: crash, decay: 3.0, kit: hard, reverse: true, swell: 3.0, in: {notes: rev_crash}}
-- {id: rev_crash/input, group: rev_crash, type: gain, gain: 1.0, snap: true, in: {audio: rev_crash/inst}, auto: {gain: rev_crash:input}}
-- {id: rev_crash/fx0, group: rev_crash, type: eq, high: -2.0, high_freq: 9000.0, hp: 300.0, in: {audio: rev_crash/input}}
-- {id: rev_crash/fx1, group: rev_crash, type: width, amount: 1.5, in: {audio: rev_crash/fx0}}
-- {id: rev_crash/fx2, group: rev_crash, type: autopan, period: 8.0, depth: 0.6, in: {audio: rev_crash/fx1}}
-- {id: rev_crash/fader, group: rev_crash, type: fader, volume: 0.2, pan: 0.1, in: {audio: rev_crash/fx2}}
-- {id: rev_kick, group: rev_kick, type: track, clips: [{clip: fx_in_1, at: 41}, {clip: gap_in_2_3.98, at: 104, out: input}]}
-- {id: rev_kick/inst, group: rev_kick, type: drum, kind: kick, decay: 2.5, kit: hard, reverse: true, in: {notes: rev_kick}}
-- {id: rev_kick/input, group: rev_kick, type: gain, gain: 1.0, snap: true, in: {audio: rev_kick/inst}, auto: {gain: rev_kick:input}}
-- {id: rev_kick/fx0, group: rev_kick, type: eq, mid: -3.0, mid_freq: 350.0, hp: 40.0, in: {audio: rev_kick/input}}
-- {id: rev_kick/fader, group: rev_kick, type: fader, volume: 0.3, in: {audio: rev_kick/fx0}}
-- {id: rev_clap, group: rev_clap, type: track, clips: [{clip: fx_in_1, at: 89}, {clip: gap_in_2_3.98, at: 104, out: input}]}
-- {id: rev_clap/inst, group: rev_clap, type: drum, kind: clap, decay: 4.0, kit: hard, reverse: true, in: {notes: rev_clap}}
-- {id: rev_clap/input, group: rev_clap, type: gain, gain: 1.0, snap: true, in: {audio: rev_clap/inst}, auto: {gain: rev_clap:input}}
-- {id: rev_clap/fx0, group: rev_clap, type: eq, hp: 300.0, in: {audio: rev_clap/input}}
-- {id: rev_clap/fx1, group: rev_clap, type: width, amount: 1.3, in: {audio: rev_clap/fx0}}
-- {id: rev_clap/fader, group: rev_clap, type: fader, volume: 0.22, in: {audio: rev_clap/fx1}}
-- {id: impact, group: impact, type: track, clips: [{clip: fx_hit_4, at: 41}, {clip: fx_hit_4, at: 105}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: gap_tail_4_0.35, at: 104, out: fx1_feedback}]}
-- {id: impact/inst, group: impact, type: drum, kind: impact, in: {notes: impact}}
-- {id: impact/input, group: impact, type: gain, gain: 1.0, snap: true, in: {audio: impact/inst}, auto: {gain: impact:input}}
-- {id: impact/fx0, group: impact, type: eq, hp: 25.0, lp: 8000.0, in: {audio: impact/input}}
-- {id: impact/fx1, group: impact, type: delay, time: 1.0, feedback: 0.35, mix: 0.2, lowcut: 300.0, in: {audio: impact/fx0}, auto: {feedback: impact:fx1_feedback}}
-- {id: impact/fx2, group: impact, type: autopan, period: 8.0, depth: 0.6, in: {audio: impact/fx1}}
-- {id: impact/fader, group: impact, type: fader, volume: 0.3, in: {audio: impact/fx2}}
-- {id: subdrop, group: subdrop, type: track, clips: [{clip: fx_hit_4, at: 41}, {clip: fx_hit_4, at: 105}, {clip: ramp_0.175_0.5_16, at: 89, out: fx1_depth}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: hold_0.5, at: 105, out: fx1_depth}]}
-- {id: subdrop/inst, group: subdrop, type: drum, kind: sub_drop, in: {notes: subdrop}}
-- {id: subdrop/input, group: subdrop, type: gain, gain: 1.0, snap: true, in: {audio: subdrop/inst}, auto: {gain: subdrop:input}}
-- {id: subdrop/fx0, group: subdrop, type: eq, hp: 25.0, lp: 200.0, in: {audio: subdrop/input}}
-- {id: subdrop/fx1, group: subdrop, type: duck, depth: 0.5, in: {audio: subdrop/fx0, triggers: kick}, auto: {depth: subdrop:fx1_depth}}
-- {id: subdrop/fader, group: subdrop, type: fader, volume: 0.3, in: {audio: subdrop/fx1}}
-- {id: bass, group: bass, type: track, clips: [{clip: bass_rev_oct_setup, at: 1, loop: 8, octave: -2, follow: root}, {clip: bass_rev_oct, at: 9, loop: 8, octave: -2, follow: root}, {clip: bass_rev, at: 17, loop: 8, octave: -2, follow: root}, {clip: bass_rev, at: 25, loop: 16, octave: -2, follow: root}, {clip: bass_rev_f, at: 41, loop: 3, octave: -2, follow: root}, {clip: fill_bass_appr, at: 44, transpose: 2, octave: -2}, {clip: fill_bass_pop, at: 48, octave: -2, follow: root}, {clip: fill_bass_appr, at: 52, transpose: 2, octave: -2}, {clip: bass_rev, at: 53, loop: 4, octave: -2, follow: root}, {clip: mod_bass, at: 88, octave: -2, follow: root}, {clip: bass_rev, at: 89, loop: 8, octave: -2, follow: root}, {clip: bass_rev_f, at: 105, loop: 3, octave: -2, follow: root}, {clip: fill_bass_appr, at: 108, transpose: 2, octave: -2}, {clip: fill_bass_pop, at: 112, octave: -2, follow: root}, {clip: fill_bass_appr, at: 116, transpose: 2, octave: -2}, {clip: bass_rev, at: 117, loop: 4, octave: -2, follow: root}, {clip: bass_rev, at: 121, loop: 15, octave: -2, follow: root}, {clip: bass_hit, at: 136, octave: -2, follow: root}, {clip: ramp_0.10800001_0.36_8, at: 1, out: volume}, {clip: hold_0.2_95.9375, at: 1, out: filter_lfo_depth}, {clip: hold_0.36, at: 9, out: volume}, {clip: hold_0_63.9375, at: 25, out: filter_lfo_depth}, {clip: hold_0.2_191.9375, at: 41, out: filter_lfo_depth}, {clip: hold_0_63.9375, at: 89, out: filter_lfo_depth}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: hold_0.2_63.9375, at: 105, out: filter_lfo_depth}, {clip: hold_0, at: 121, out: filter_lfo_depth}, {clip: sweep_1500_150_8, at: 129, out: filter_cutoff}]}
-- {id: bass/inst, group: bass, type: synth, preset: reese, osc: saw, detune: 0.23, glide: 0.0, attack: 0.095, decay: 0.109, sustain: 1.0, release: 0.012, filter: {cutoff: 642.0, reso: 0.19, lfo_period: 32.0}, in: {notes: bass}, auto: {filter.lfo_depth: bass:filter_lfo_depth, filter.cutoff: bass:filter_cutoff}}
-- {id: bass/input, group: bass, type: gain, gain: 1.0, snap: true, in: {audio: bass/inst}, auto: {gain: bass:input}}
-- {id: bass/fx0, group: bass, type: eq, mid: -2.0, mid_freq: 300.0, hp: 35.0, in: {audio: bass/input}}
-- {id: bass/fx1, group: bass, type: hardclip, drive: 3.0, ceiling: 0.6, in: {audio: bass/fx0}}
-- {id: bass/fx2, group: bass, type: eq, lp: 4000.0, in: {audio: bass/fx1}}
-- {id: bass/fx3, group: bass, type: comp, threshold: -3.0, ratio: 8.0, attack: 1.0, release: 58.0, in: {audio: bass/fx2, sidechain: kick/fx2}}
-- {id: bass/fader, group: bass, type: fader, volume: 0.36, in: {audio: bass/fx3}, auto: {volume: bass:volume}}
-- {id: pad, group: pad, type: track, clips: [{clip: pad, at: 9, loop: 8, follow: chord_near}, {clip: pad, at: 17, loop: 8, follow: chord_near}, {clip: pad, at: 25, loop: 16, follow: chord_near}, {clip: pad, at: 41, loop: 16, follow: chord_near}, {clip: pad, at: 57, loop: 32, follow: chord_near}, {clip: pad, at: 89, loop: 16, follow: chord_near}, {clip: pad, at: 105, loop: 16, follow: chord_near}, {clip: pad, at: 121, loop: 15, follow: chord_near}, {clip: chord_hit, at: 136, follow: chord_near}, {clip: sweep_300_2500_8, at: 9, out: filter_cutoff}, {clip: hold_900_31.9375, at: 17, out: filter_cutoff}, {clip: sweep_1200_7000_16, at: 25, out: filter_cutoff}, {clip: ramp_0.28_0.45_16, at: 25, out: fx1_mix}, {clip: hold_0.023_63.9375, at: 25, out: volume}, {clip: hold_3.548_63.9375, at: 25, out: fx5_amount}, {clip: hold_0.28_63.9375, at: 41, out: fx1_mix}, {clip: hold_5500_31.9375, at: 41, out: filter_cutoff}, {clip: hold_0.036_191.9375, at: 41, out: volume}, {clip: hold_2.239_191.9375, at: 41, out: fx5_amount}, {clip: hold_3000_31.9375, at: 49, out: filter_cutoff}, {clip: sweep_300_3500_32, at: 57, out: filter_cutoff}, {clip: hold_0.45_127.9375, at: 57, out: fx1_mix}, {clip: hold_1.7_127.9375, at: 57, out: fx3_amount}, {clip: hold_1.3, at: 89, out: fx3_amount}, {clip: sweep_1200_7000_16, at: 89, out: filter_cutoff}, {clip: ramp_0.28_0.45_16, at: 89, out: fx1_mix}, {clip: ramp_0.21_0.6_16, at: 89, out: fx2_depth}, {clip: hold_0.023_63.9375, at: 89, out: volume}, {clip: hold_3.548_63.9375, at: 89, out: fx5_amount}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: gap_tail_2_0.83, at: 104, out: fx1_size}, {clip: hold_0.28, at: 105, out: fx1_mix}, {clip: hold_0.6, at: 105, out: fx2_depth}, {clip: hold_5500_31.9375, at: 105, out: filter_cutoff}, {clip: hold_0.036_63.9375, at: 105, out: volume}, {clip: hold_2.239_63.9375, at: 105, out: fx5_amount}, {clip: hold_3000_31.9375, at: 113, out: filter_cutoff}, {clip: sweep_3000_250_16, at: 121, out: filter_cutoff}, {clip: hold_0.081, at: 121, out: volume}, {clip: hold_1, at: 121, out: fx5_amount}]}
-- {id: pad/inst, group: pad, type: synth, preset: warm_pad, osc: saw, detune: 0.08, attack: 0.148, decay: 1.716, sustain: 0.85, release: 1.717, filter: {cutoff: 1259.0, reso: 0.05}, in: {notes: pad}, auto: {filter.cutoff: pad:filter_cutoff}}
-- {id: pad/input, group: pad, type: gain, gain: 1.0, snap: true, in: {audio: pad/inst}, auto: {gain: pad:input}}
-- {id: pad/fx0, group: pad, type: eq, low: -3.0, low_freq: 250.0, hp: 220.0, in: {audio: pad/input}}
-- {id: pad/fx1, group: pad, type: reverb, size: 0.83, damp: 0.38, mix: 0.34, predelay: 20.0, lowcut: 300.0, highcut: 8000.0, in: {audio: pad/fx0}, auto: {mix: pad:fx1_mix, size: pad:fx1_size}}
-- {id: pad/fx2, group: pad, type: duck, release: 0.6, in: {audio: pad/fx1, triggers: kick}, auto: {depth: pad:fx2_depth}}
-- {id: pad/fx3, group: pad, type: width, amount: 1.7, in: {audio: pad/fx2}, auto: {amount: pad:fx3_amount}}
-- {id: pad/fx4, group: pad, type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7, in: {audio: pad/fx3}}
-- {id: pad/fx5, group: pad, type: width, in: {audio: pad/fx4}, auto: {amount: pad:fx5_amount}}
-- {id: pad/fader, group: pad, type: fader, volume: 0.081, in: {audio: pad/fx5}, auto: {volume: pad:volume}}
-- {id: pad2, group: pad2, type: track, clips: [{clip: pad, at: 41, loop: 8, octave: 1, follow: chord_near}, {clip: pad, at: 57, loop: 32, octave: 1, follow: chord_near}, {clip: pad, at: 105, loop: 8, octave: 1, follow: chord_near}, {clip: hold_0.044_383.9375, at: 25, out: volume}, {clip: hold_1.585_383.9375, at: 25, out: fx4_amount}, {clip: ramp_0.14_0.4_16, at: 89, out: fx1_depth}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: hold_0.4, at: 105, out: fx1_depth}, {clip: hold_0.07, at: 121, out: volume}, {clip: hold_1, at: 121, out: fx4_amount}]}
-- {id: pad2/inst, group: pad2, type: synth, preset: air_pad, osc: saw, attack: 0.822, decay: 1.436, sustain: 1.0, release: 1.978, filter: {cutoff: 320.0, reso: 0.06}, in: {notes: pad2}}
-- {id: pad2/input, group: pad2, type: gain, gain: 1.0, snap: true, in: {audio: pad2/inst}, auto: {gain: pad2:input}}
-- {id: pad2/fx0, group: pad2, type: eq, high: -2.5, high_freq: 9000.0, hp: 418.0, in: {audio: pad2/input}}
-- {id: pad2/fx1, group: pad2, type: duck, depth: 0.4, release: 0.6, in: {audio: pad2/fx0, triggers: kick}, auto: {depth: pad2:fx1_depth}}
-- {id: pad2/fx2, group: pad2, type: width, amount: 1.7, in: {audio: pad2/fx1}}
-- {id: pad2/fx3, group: pad2, type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7, in: {audio: pad2/fx2}}
-- {id: pad2/fx4, group: pad2, type: width, in: {audio: pad2/fx3}, auto: {amount: pad2:fx4_amount}}
-- {id: pad2/fader, group: pad2, type: fader, volume: 0.07, pan: 0.1, in: {audio: pad2/fx4}, auto: {volume: pad2:volume}}
-- {id: chords, group: chords, type: track, clips: [{clip: hs_chord_off, at: 41, loop: 16, follow: chord_near}, {clip: hs_chord_off, at: 105, loop: 16, follow: chord_near}, {clip: hs_chord_off, at: 121, loop: 8, follow: chord_near}, {clip: hold_0.35_95.9375, at: 1, out: filter_lfo_depth}, {clip: hold_0.064_383.9375, at: 25, out: volume}, {clip: hold_1.259_383.9375, at: 25, out: fx4_amount}, {clip: hold_0_63.9375, at: 25, out: filter_lfo_depth}, {clip: hold_0.35_191.9375, at: 41, out: filter_lfo_depth}, {clip: hold_0_63.9375, at: 89, out: filter_lfo_depth}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: hold_0.35, at: 105, out: filter_lfo_depth}, {clip: hold_0.08, at: 121, out: volume}, {clip: hold_1, at: 121, out: fx4_amount}]}
-- {id: chords/inst, group: chords, type: synth, preset: supersaw, osc: saw, unison: 9, detune: 0.33, attack: 0.011, decay: 0.615, sustain: 0.7, release: 0.226, filter: {cutoff: 2787.0, reso: 0.11, env: 0.82, lfo_period: 32.0}, mods: [{src: velocity, dst: cutoff, depth: 0.6}], in: {notes: chords}, auto: {filter.lfo_depth: chords:filter_lfo_depth}}
-- {id: chords/input, group: chords, type: gain, gain: 1.0, snap: true, in: {audio: chords/inst}, auto: {gain: chords:input}}
-- {id: chords/fx0, group: chords, type: eq, mid2: -2.0, mid2_freq: 3000.0, hp: 243.0, in: {audio: chords/input}}
-- {id: chords/fx1, group: chords, type: comp, threshold: -11.0, ratio: 6.0, attack: 1.0, release: 173.0, in: {audio: chords/fx0, sidechain: kick/fx2}}
-- {id: chords/fx2, group: chords, type: width, amount: 1.6, in: {audio: chords/fx1}}
-- {id: chords/fx3, group: chords, type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7, in: {audio: chords/fx2}}
-- {id: chords/fx4, group: chords, type: width, in: {audio: chords/fx3}, auto: {amount: chords:fx4_amount}}
-- {id: chords/fader, group: chords, type: fader, volume: 0.08, pan: -0.2, in: {audio: chords/fx4}, auto: {volume: chords:volume}}
-- {id: arp, group: arp, type: track, clips: [{clip: arp_up, at: 25, loop: 16, follow: chord_scale}, {clip: arp_up, at: 41, loop: 16, follow: chord_scale}, {clip: arp_up, at: 89, loop: 16, follow: chord_scale}, {clip: arp_up, at: 105, loop: 16, follow: chord_scale}, {clip: hold_0.4_95.9375, at: 1, out: filter_lfo_depth}, {clip: sweep_1500_7000_16, at: 25, out: filter_cutoff}, {clip: ramp_0.22_0.4_16, at: 25, out: fx4_mix}, {clip: hold_0.057_383.9375, at: 25, out: volume}, {clip: hold_1.413_383.9375, at: 25, out: fx6_amount}, {clip: hold_0_63.9375, at: 25, out: filter_lfo_depth}, {clip: hold_0.22_191.9375, at: 41, out: fx4_mix}, {clip: hold_4000_191.9375, at: 41, out: filter_cutoff}, {clip: hold_0.4_191.9375, at: 41, out: filter_lfo_depth}, {clip: sweep_1500_7000_16, at: 89, out: filter_cutoff}, {clip: ramp_0.22_0.4_16, at: 89, out: fx4_mix}, {clip: hold_0_63.9375, at: 89, out: filter_lfo_depth}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: gap_tail_4_0.31, at: 104, out: fx4_feedback}, {clip: hold_0.22, at: 105, out: fx4_mix}, {clip: hold_4000, at: 105, out: filter_cutoff}, {clip: hold_0.4, at: 105, out: filter_lfo_depth}, {clip: hold_0.081, at: 121, out: volume}, {clip: hold_1, at: 121, out: fx6_amount}]}
-- {id: arp/inst, group: arp, type: synth, preset: pluck, osc: saw, detune: 0.11, voices: 4, attack: 0.001, decay: 0.2, sustain: 0.0, release: 0.098, filter: {cutoff: 1767.0, reso: 0.28, env: 4.02, lfo_period: 16.0}, in: {notes: arp}, auto: {filter.lfo_depth: arp:filter_lfo_depth, filter.cutoff: arp:filter_cutoff}}
-- {id: arp/input, group: arp, type: gain, gain: 1.0, snap: true, in: {audio: arp/inst}, auto: {gain: arp:input}}
-- {id: arp/fx0, group: arp, type: eq, hp: 285.0, in: {audio: arp/input}}
-- {id: arp/fx1, group: arp, type: notepan, mode: alternate, depth: 0.7, in: {audio: arp/fx0, triggers: arp}}
-- {id: arp/fx2, group: arp, type: drive, amount: 1.5, mix: 0.2, in: {audio: arp/fx1}}
-- {id: arp/fx3, group: arp, type: comp, threshold: -8.0, attack: 2.0, release: 134.0, in: {audio: arp/fx2, sidechain: kick/fx2}}
-- {id: arp/fx4, group: arp, type: delay, time: 0.5, feedback: 0.31, mix: 0.23, lowcut: 400.0, in: {audio: arp/fx3}, auto: {mix: arp:fx4_mix, feedback: arp:fx4_feedback}}
-- {id: arp/fx5, group: arp, type: eq, mid: -2.0, mid_freq: 2500.0, mid_q: 0.7, in: {audio: arp/fx4}}
-- {id: arp/fx6, group: arp, type: width, in: {audio: arp/fx5}, auto: {amount: arp:fx6_amount}}
-- {id: arp/fader, group: arp, type: fader, volume: 0.081, in: {audio: arp/fx6}, auto: {volume: arp:volume}}
-- {id: lead, group: lead, type: track, clips: [{clip: hook1, at: 41, octave: 1}, {clip: hook2, at: 43, octave: 1}, {clip: hook3, at: 45, octave: 1}, {clip: hook4, at: 47, octave: 1}, {clip: hook5, at: 49, octave: 1}, {clip: harm1, at: 51, octave: 1}, {clip: hook6, at: 51, octave: 1}, {clip: hook3, at: 53, octave: 1}, {clip: hook7, at: 55, octave: 1}, {clip: hook1, at: 105, octave: 1}, {clip: harm1, at: 107, octave: 1}, {clip: harmb1, at: 107, octave: 1}, {clip: hook2, at: 107, octave: 1}, {clip: harm2, at: 109, octave: 1}, {clip: harmb2, at: 109, octave: 1}, {clip: hook3, at: 109, octave: 1}, {clip: harm3, at: 111, octave: 1}, {clip: hook8, at: 111, octave: 1}, {clip: hook5, at: 113, octave: 1}, {clip: harm1, at: 115, octave: 1}, {clip: harmb1, at: 115, octave: 1}, {clip: hook9, at: 115, octave: 1}, {clip: harm2, at: 117, octave: 1}, {clip: harmb2, at: 117, octave: 1}, {clip: hook3, at: 117, octave: 1}, {clip: harm3, at: 119, octave: 1}, {clip: hook10, at: 119, octave: 1}, {clip: hold_0.2_59.9375, at: 41, out: fx3_mix}, {clip: delay_throw, at: 56, out: fx3_mix}, {clip: hold_0.2_191.9375, at: 57, out: fx3_mix}, {clip: gap_in_2_3.48, at: 104, out: input}, {clip: gap_tail_2_0.85, at: 104, out: fx4_size}, {clip: gap_tail_4_0.25, at: 104, out: fx3_feedback}, {clip: hold_0.2_59.9375, at: 105, out: fx3_mix}, {clip: delay_throw, at: 120, out: fx3_mix}, {clip: hold_0.2, at: 121, out: fx3_mix}]}
-- {id: lead/inst, group: lead, type: synth, preset: supersaw, osc: saw, unison: 9, detune: 0.34, attack: 0.004, decay: 0.389, sustain: 0.8, release: 0.273, filter: {cutoff: 4528.0, reso: 0.16, env: 1.02}, mods: [{src: velocity, dst: cutoff, depth: 0.6}], in: {notes: lead}}
-- {id: lead/input, group: lead, type: gain, gain: 1.0, snap: true, in: {audio: lead/inst}, auto: {gain: lead:input}}
-- {id: lead/fx0, group: lead, type: eq, mid2: 2.0, mid2_freq: 3000.0, hp: 265.0, in: {audio: lead/input}}
-- {id: lead/fx1, group: lead, type: drive, amount: 1.79, mix: 0.18, in: {audio: lead/fx0}}
-- {id: lead/fx2, group: lead, type: comp, threshold: -7.0, attack: 2.0, release: 144.0, in: {audio: lead/fx1, sidechain: kick/fx2}}
-- {id: lead/fx3, group: lead, type: delay, feedback: 0.25, mix: 0.16, lowcut: 400.0, in: {audio: lead/fx2}, auto: {mix: lead:fx3_mix, feedback: lead:fx3_feedback}}
-- {id: lead/fx4, group: lead, type: reverb, size: 0.85, damp: 0.48, mix: 0.19, predelay: 20.0, lowcut: 300.0, highcut: 8000.0, in: {audio: lead/fx3}, auto: {size: lead:fx4_size}}
-- {id: lead/fader, group: lead, type: fader, volume: 0.2, in: {audio: lead/fx4}}
-- {id: lead2, group: lead2, type: track, clips: [{clip: hook5, at: 49, octave: 2}, {clip: hook6, at: 51, octave: 2}, {clip: hook3, at: 53, octave: 2}, {clip: hook7, at: 55, octave: 2}, {clip: hook1, at: 105, octave: 2}, {clip: hook2, at: 107, octave: 2}, {clip: hook3, at: 109, octave: 2}, {clip: hook8, at: 111, octave: 2}, {clip: hook5, at: 113, octave: 2}, {clip: hook9, at: 115, octave: 2}, {clip: hook3, at: 117, octave: 2}, {clip: hook10, at: 119, octave: 2}, {clip: gap_in_2_3.48, at: 104, out: input}]}
-- {id: lead2/inst, group: lead2, type: synth, preset: supersaw, osc: saw, unison: 5, detune: 0.25, voices: 4, attack: 0.004, decay: 0.286, sustain: 0.5, release: 0.199, filter: {cutoff: 2982.0, reso: 0.16, env: 0.8}, mods: [{src: velocity, dst: cutoff, depth: 0.6}], in: {notes: lead2}}
-- {id: lead2/input, group: lead2, type: gain, gain: 1.0, snap: true, in: {audio: lead2/inst}, auto: {gain: lead2:input}}
-- {id: lead2/fx0, group: lead2, type: eq, high: -2.7, high_freq: 8000.0, hp: 477.0, in: {audio: lead2/input}}
-- {id: lead2/fx1, group: lead2, type: comp, threshold: -7.0, attack: 2.0, release: 144.0, in: {audio: lead2/fx0, sidechain: kick/fx2}}
-- {id: lead2/fader, group: lead2, type: fader, volume: 0.12, pan: 0.6, in: {audio: lead2/fx1}}
-- {id: keys, group: keys, type: track, clips: [{clip: theme1, at: 57, octave: 1}, {clip: theme2, at: 61, octave: 1}, {clip: theme3, at: 65, octave: 1}, {clip: theme4, at: 69, octave: 1}, {clip: theme1, at: 73, octave: 1}, {clip: theme5, at: 77, octave: 1}, {clip: theme3, at: 81, octave: 1}, {clip: theme6, at: 85, octave: 1}, {clip: melroll1, at: 89, octave: 1}, {clip: melroll2, at: 97, octave: 1}, {clip: hold_0.38_127.9375, at: 57, out: fx4_mix}, {clip: hold_0_127.9375, at: 57, out: pan}, {clip: hold_0.3, at: 89, out: fx4_mix}, {clip: hold_-0.55, at: 89, out: pan}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: gap_tail_2_0.86, at: 104, out: fx4_size}, {clip: gap_tail_4_0.29, at: 104, out: fx3_feedback}]}
-- {id: keys/inst, group: keys, type: synth, preset: grand_piano, osc: saw, detune: 0.04, voices: 8, attack: 0.001, decay: 2.719, sustain: 0.0, release: 0.675, filter: {cutoff: 967.0, reso: 0.07, env: 2.75}, osc2_level: 0.21, noise: 0.23, in: {notes: keys}}
-- {id: keys/input, group: keys, type: gain, gain: 1.0, snap: true, in: {audio: keys/inst}, auto: {gain: keys:input}}
-- {id: keys/fx0, group: keys, type: eq, mid2: -2.0, mid2_freq: 600.0, hp: 118.0, in: {audio: keys/input}}
-- {id: keys/fx1, group: keys, type: flanger, delay: 1.5, depth: 2.5, feedback: 0.45, sync: 16.0, mix: 0.16000001, in: {audio: keys/fx0}}
-- {id: keys/fx2, group: keys, type: drive, amount: 1.5, mix: 0.2, in: {audio: keys/fx1}}
-- {id: keys/fx3, group: keys, type: delay, feedback: 0.29, mix: 0.21, lowcut: 400.0, in: {audio: keys/fx2}, auto: {feedback: keys:fx3_feedback}}
-- {id: keys/fx4, group: keys, type: reverb, size: 0.86, damp: 0.39, mix: 0.4, predelay: 20.0, lowcut: 300.0, highcut: 8000.0, in: {audio: keys/fx3}, auto: {mix: keys:fx4_mix, size: keys:fx4_size}}
-- {id: keys/fader, group: keys, type: fader, volume: 0.288, pan: -0.55, in: {audio: keys/fx4}, auto: {pan: keys:pan}}
-- {id: vox, group: vox, type: track, clips: [{clip: rise1, at: 25, octave: 1}, {clip: rise1, at: 27, transpose: 2, octave: 1}, {clip: rise2, at: 29, octave: 1}, {clip: rise3, at: 31, octave: 1}, {clip: rise1, at: 33, transpose: 2, octave: 1}, {clip: rise3, at: 35, octave: 1}, {clip: rise1, at: 37, transpose: 3, octave: 1}, {clip: rise4, at: 39, octave: 1}, {clip: rise1, at: 89, transpose: -2, octave: 1}, {clip: rise1, at: 91, octave: 1}, {clip: rise1, at: 93, transpose: 2, octave: 1}, {clip: rise1, at: 95, octave: 1}, {clip: rise1, at: 97, transpose: 2, octave: 1}, {clip: rise2, at: 99, octave: 1}, {clip: rise1, at: 101, transpose: 3, octave: 1}, {clip: rise4, at: 103, octave: 1}, {clip: gap_in_2_3.98, at: 104, out: input}, {clip: gap_tail_2_0.83, at: 104, out: fx1_size}]}
-- {id: vox/inst, group: vox, type: synth, preset: choir_pad, osc: pulse, detune: 0.08, voices: 4, attack: 0.123, decay: 0.791, sustain: 0.9, release: 0.548, filter: {cutoff: 823.0}, osc2_level: 0.28, mods: [{src: lfo1, dst: pitch, depth: 0.1}, {src: velocity, dst: cutoff, depth: 0.6}], in: {notes: vox}}
-- {id: vox/input, group: vox, type: gain, gain: 1.0, snap: true, in: {audio: vox/inst}, auto: {gain: vox:input}}
-- {id: vox/fx0, group: vox, type: eq, hp: 282.0, in: {audio: vox/input}}
-- {id: vox/fx1, group: vox, type: reverb, size: 0.83, mix: 0.29, predelay: 20.0, lowcut: 300.0, highcut: 8000.0, in: {audio: vox/fx0}, auto: {size: vox:fx1_size}}
-- {id: vox/fx2, group: vox, type: width, amount: 1.7, in: {audio: vox/fx1}}
-- {id: vox/fader, group: vox, type: fader, volume: 0.16, in: {audio: vox/fx2}}
-- {id: lead_pluck, group: lead_pluck, type: track, clips: [{clip: hook1, at: 41, octave: 2}, {clip: hook2, at: 43, octave: 2}, {clip: hook3, at: 45, octave: 2}, {clip: hook4, at: 47, octave: 2}, {clip: hook5, at: 49, octave: 2}, {clip: harm1, at: 51, octave: 2}, {clip: hook6, at: 51, octave: 2}, {clip: hook3, at: 53, octave: 2}, {clip: hook7, at: 55, octave: 2}, {clip: hook1, at: 105, octave: 2}, {clip: harm1, at: 107, octave: 2}, {clip: harmb1, at: 107, octave: 2}, {clip: hook2, at: 107, octave: 2}, {clip: harm2, at: 109, octave: 2}, {clip: harmb2, at: 109, octave: 2}, {clip: hook3, at: 109, octave: 2}, {clip: harm3, at: 111, octave: 2}, {clip: hook8, at: 111, octave: 2}, {clip: hook5, at: 113, octave: 2}, {clip: harm1, at: 115, octave: 2}, {clip: harmb1, at: 115, octave: 2}, {clip: hook9, at: 115, octave: 2}, {clip: harm2, at: 117, octave: 2}, {clip: harmb2, at: 117, octave: 2}, {clip: hook3, at: 117, octave: 2}, {clip: harm3, at: 119, octave: 2}, {clip: hook10, at: 119, octave: 2}, {clip: gap_in_2_3.48, at: 104, out: input}, {clip: gap_tail_4_0.32, at: 104, out: fx3_feedback}]}
-- {id: lead_pluck/inst, group: lead_pluck, type: synth, preset: trance_pluck, osc: saw, detune: 0.07, voices: 4, attack: 0.001, decay: 0.219, sustain: 0.0, release: 0.164, filter: {cutoff: 422.0, reso: 0.39, env: 3.96}, osc2_level: 0.3, mods: [{src: velocity, dst: cutoff, depth: 0.6}], in: {notes: lead_pluck}}
-- {id: lead_pluck/input, group: lead_pluck, type: gain, gain: 1.0, snap: true, in: {audio: lead_pluck/inst}, auto: {gain: lead_pluck:input}}
-- {id: lead_pluck/fx0, group: lead_pluck, type: eq, mid2: 2.0, mid2_freq: 3000.0, hp: 239.0, in: {audio: lead_pluck/input}}
-- {id: lead_pluck/fx1, group: lead_pluck, type: drive, amount: 2.15, mix: 0.15, in: {audio: lead_pluck/fx0}}
-- {id: lead_pluck/fx2, group: lead_pluck, type: comp, threshold: -7.0, attack: 2.0, release: 144.0, in: {audio: lead_pluck/fx1, sidechain: kick/fx2}}
-- {id: lead_pluck/fx3, group: lead_pluck, type: delay, feedback: 0.32, mix: 0.16, lowcut: 400.0, in: {audio: lead_pluck/fx2}, auto: {feedback: lead_pluck:fx3_feedback}}
-- {id: lead_pluck/fader, group: lead_pluck, type: fader, volume: 0.10289589, in: {audio: lead_pluck/fx3}}
-- {id: master, group: master, type: mixer, in: [kick/fader, clap/fader, snare/fader, hat/fader, ohat/fader, perc/fader, crash/fader, riser/fader, fall/fader, rev_crash/fader, rev_kick/fader, rev_clap/fader, impact/fader, subdrop/fader, bass/fader, pad/fader, pad2/fader, chords/fader, arp/fader, lead/fader, lead2/fader, keys/fader, vox/fader, lead_pluck/fader]}
+- id: kick/inst
+  group: kick
+  type: drum
+  kind: kick
+  tune: -4.0
+  decay: 1.01
+  kit: hard
+  in: {notes: kick}
+- id: kick/input
+  group: kick
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: kick/inst}
+  auto: {gain: kick:input}
+- id: kick/fx0
+  group: kick
+  type: eq
+  low: 2.0
+  mid: -3.0
+  low_freq: 80.0
+  mid_freq: 350.0
+  hp: 30.0
+  in: {audio: kick/input}
+  auto: {hp: kick:fx0_hp}
+- id: kick/fx1
+  group: kick
+  type: hardclip
+  drive: 2.0
+  ceiling: 0.55
+  bias: 0.08
+  in: {audio: kick/fx0}
+- id: kick/fx2
+  group: kick
+  type: eq
+  mid: 3.0
+  mid_freq: 800.0
+  in: {audio: kick/fx1}
+- id: kick/fader
+  group: kick
+  type: fader
+  volume: 0.5
+  in: {audio: kick/fx2}
+  auto: {volume: kick:volume}
+- id: clap
+  group: clap
+  type: track
+  clips:
+  - {clip: backbeat, at: 9, loop: 8}
+  - {clip: clap_drag, at: 17, loop: 8}
+  - {clip: clap_drag, at: 41, loop: 16}
+  - {clip: clap_drag, at: 105, loop: 16}
+  - {clip: backbeat, at: 121, loop: 15}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: gap_tail_2_0.45, at: 104, out: fx1_size}
+- id: clap/inst
+  group: clap
+  type: drum
+  kind: clap
+  decay: 1.01
+  tone: 0.53
+  kit: hard
+  var: 2
+  in: {notes: clap}
+- id: clap/input
+  group: clap
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: clap/inst}
+  auto: {gain: clap:input}
+- id: clap/fx0
+  group: clap
+  type: eq
+  hp: 184.0
+  in: {audio: clap/input}
+- id: clap/fx1
+  group: clap
+  type: reverb
+  size: 0.45
+  damp: 0.7
+  mix: 0.2
+  predelay: 12.0
+  lowcut: 300.0
+  highcut: 12000.0
+  in: {audio: clap/fx0}
+  auto: {size: clap:fx1_size}
+- id: clap/fader
+  group: clap
+  type: fader
+  volume: 0.32
+  in: {audio: clap/fx1}
+- id: snare
+  group: snare
+  type: track
+  clips:
+  - {clip: fill, at: 24}
+  - {clip: roll8, at: 33}
+  - {clip: fill, at: 56}
+  - {clip: fill, at: 88}
+  - {clip: roll8, at: 97}
+  - {clip: fill, at: 112}
+  - {clip: ramp_0.06_0.32_8, at: 33, out: volume}
+  - {clip: sweep_300_4000_8, at: 33, out: fx0_cutoff}
+  - {clip: ramp_0_7_8, at: 33, out: tune}
+  - {clip: ramp_0.1_0.35_8, at: 33, out: fx1_mix}
+  - {clip: hold_0.26_223.9375, at: 41, out: volume}
+  - {clip: hold_200_223.9375, at: 41, out: fx0_cutoff}
+  - {clip: hold_0_223.9375, at: 41, out: tune}
+  - {clip: hold_0.15_223.9375, at: 41, out: fx1_mix}
+  - {clip: ramp_0.06_0.32_8, at: 97, out: volume}
+  - {clip: sweep_300_4000_8, at: 97, out: fx0_cutoff}
+  - {clip: ramp_0_7_8, at: 97, out: tune}
+  - {clip: ramp_0.1_0.35_8, at: 97, out: fx1_mix}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: gap_tail_2_0.45, at: 104, out: fx1_size}
+  - {clip: hold_0.26, at: 105, out: volume}
+  - {clip: hold_200, at: 105, out: fx0_cutoff}
+  - {clip: hold_0, at: 105, out: tune}
+  - {clip: hold_0.15, at: 105, out: fx1_mix}
+- id: snare/inst
+  group: snare
+  type: drum
+  kind: snare
+  decay: 1.06
+  tone: 0.57
+  kit: hard
+  in: {notes: snare}
+  auto: {tune: snare:tune}
+- id: snare/input
+  group: snare
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: snare/inst}
+  auto: {gain: snare:input}
+- id: snare/fx0
+  group: snare
+  type: filter
+  mode: hp
+  cutoff: 200.0
+  in: {audio: snare/input}
+  auto: {cutoff: snare:fx0_cutoff}
+- id: snare/fx1
+  group: snare
+  type: reverb
+  size: 0.45
+  damp: 0.63
+  mix: 0.13
+  predelay: 12.0
+  lowcut: 300.0
+  highcut: 12000.0
+  in: {audio: snare/fx0}
+  auto: {mix: snare:fx1_mix, size: snare:fx1_size}
+- id: snare/fader
+  group: snare
+  type: fader
+  volume: 0.26
+  in: {audio: snare/fx1}
+  auto: {volume: snare:volume}
+- id: hat
+  group: hat
+  type: track
+  clips:
+  - {clip: eighths, at: 1, loop: 8}
+  - {clip: eighths, at: 9, loop: 8}
+  - {clip: hat_8_push, at: 17, loop: 8}
+  - {clip: sixteenths, at: 33, loop: 8}
+  - {clip: sixteenths, at: 41, loop: 16}
+  - {clip: sixteenths, at: 97, loop: 8}
+  - {clip: hat_skip, at: 105, loop: 16}
+  - {clip: eighths, at: 121, loop: 15}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+- id: hat/inst
+  group: hat
+  type: drum
+  kind: hat
+  decay: 1.15
+  tone: 0.68
+  attack: 0.001
+  kit: hard
+  var: 1
+  in: {notes: hat}
+- id: hat/input
+  group: hat
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: hat/inst}
+  auto: {gain: hat:input}
+- id: hat/fx0
+  group: hat
+  type: eq
+  high_freq: 10000.0
+  hp: 517.0
+  in: {audio: hat/input}
+- id: hat/fx1
+  group: hat
+  type: notepan
+  mode: alternate
+  depth: 0.25
+  in: {audio: hat/fx0, triggers: hat}
+- id: hat/fader
+  group: hat
+  type: fader
+  volume: 0.17
+  pan: 0.55
+  in: {audio: hat/fx1}
+- id: ohat
+  group: ohat
+  type: track
+  clips:
+  - {clip: offbeat, at: 5, loop: 4}
+  - {clip: offbeat, at: 9, loop: 8}
+  - {clip: offbeat, at: 17, loop: 8}
+  - {clip: offbeat, at: 25, loop: 8}
+  - {clip: offbeat, at: 41, loop: 16}
+  - {clip: offbeat, at: 89, loop: 8}
+  - {clip: offbeat, at: 105, loop: 16}
+  - {clip: offbeat, at: 121, loop: 15}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+- id: ohat/inst
+  group: ohat
+  type: drum
+  kind: open_hat
+  decay: 0.47
+  tone: 0.53
+  kit: hard
+  var: 1
+  in: {notes: ohat}
+- id: ohat/input
+  group: ohat
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: ohat/inst}
+  auto: {gain: ohat:input}
+- id: ohat/fx0
+  group: ohat
+  type: eq
+  hp: 410.0
+  in: {audio: ohat/input}
+- id: ohat/fader
+  group: ohat
+  type: fader
+  volume: 0.18
+  pan: -0.5
+  in: {audio: ohat/fx0}
+- id: perc
+  group: perc
+  type: track
+  clips:
+  - {clip: perc_tribal, at: 17, loop: 8}
+  - {clip: perc_tribal, at: 41, loop: 16}
+  - {clip: perc_tribal, at: 105, loop: 16}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: gap_tail_4_0.29, at: 104, out: fx2_feedback}
+- id: perc/inst
+  group: perc
+  type: drum
+  kind: tom
+  tune: -3.0
+  decay: 0.45
+  tone: 0.51
+  kit: hard
+  in: {notes: perc}
+- id: perc/input
+  group: perc
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: perc/inst}
+  auto: {gain: perc:input}
+- id: perc/fx0
+  group: perc
+  type: eq
+  hp: 161.0
+  in: {audio: perc/input}
+- id: perc/fx1
+  group: perc
+  type: notepan
+  depth: 0.85
+  in: {audio: perc/fx0, triggers: perc}
+- id: perc/fx2
+  group: perc
+  type: delay
+  time: 0.5
+  feedback: 0.29
+  mix: 0.12
+  lowcut: 300.0
+  in: {audio: perc/fx1}
+  auto: {feedback: perc:fx2_feedback}
+- id: perc/fader
+  group: perc
+  type: fader
+  volume: 0.16
+  in: {audio: perc/fx2}
+- id: crash
+  group: crash
+  type: track
+  clips:
+  - {clip: hit, at: 41}
+  - {clip: hit, at: 49}
+  - {clip: hit, at: 105}
+  - {clip: hit, at: 113}
+  - {clip: hit, at: 136}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+- id: crash/inst
+  group: crash
+  type: drum
+  kind: crash
+  decay: 0.98
+  tone: 0.55
+  kit: hard
+  in: {notes: crash}
+- id: crash/input
+  group: crash
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: crash/inst}
+  auto: {gain: crash:input}
+- id: crash/fx0
+  group: crash
+  type: eq
+  hp: 272.0
+  in: {audio: crash/input}
+- id: crash/fx1
+  group: crash
+  type: width
+  amount: 1.3
+  in: {audio: crash/fx0}
+- id: crash/fader
+  group: crash
+  type: fader
+  volume: 0.18
+  pan: -0.15
+  in: {audio: crash/fx1}
+- id: riser
+  group: riser
+  type: track
+  clips:
+  - {clip: riser8, at: 33}
+  - {clip: riser8, at: 97}
+  - {clip: sweep_400_6000_8, at: 33, out: fx1_freq}
+  - {clip: sweep_400_6000_8, at: 97, out: fx1_freq}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: gap_tail_2_0.9, at: 104, out: fx3_size}
+  - {clip: gap_tail_4_0.3, at: 104, out: fx2_feedback}
+- id: riser/inst
+  group: riser
+  type: drum
+  kind: riser
+  in: {notes: riser}
+- id: riser/input
+  group: riser
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: riser/inst}
+  auto: {gain: riser:input}
+- id: riser/fx0
+  group: riser
+  type: eq
+  hp: 300.0
+  in: {audio: riser/input}
+- id: riser/fx1
+  group: riser
+  type: phaser
+  freq: 600.0
+  depth: 0.5
+  feedback: 0.6
+  sync: 2.0
+  in: {audio: riser/fx0}
+  auto: {freq: riser:fx1_freq}
+- id: riser/fx2
+  group: riser
+  type: delay
+  time: 0.5
+  feedback: 0.3
+  mix: 0.2
+  lowcut: 400.0
+  in: {audio: riser/fx1}
+  auto: {feedback: riser:fx2_feedback}
+- id: riser/fx3
+  group: riser
+  type: reverb
+  size: 0.9
+  mix: 0.3
+  predelay: 20.0
+  lowcut: 300.0
+  in: {audio: riser/fx2}
+  auto: {size: riser:fx3_size}
+- id: riser/fx4
+  group: riser
+  type: autopan
+  period: 8.0
+  depth: 0.6
+  in: {audio: riser/fx3}
+- id: riser/fader
+  group: riser
+  type: fader
+  volume: 0.16
+  in: {audio: riser/fx4}
+- id: fall
+  group: fall
+  type: track
+  clips:
+  - {clip: hit, at: 41}
+  - {clip: hit, at: 57}
+  - {clip: hit, at: 105}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: gap_tail_4_0.45, at: 104, out: fx1_feedback}
+- id: fall/inst
+  group: fall
+  type: drum
+  kind: fall
+  in: {notes: fall}
+- id: fall/input
+  group: fall
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: fall/inst}
+  auto: {gain: fall:input}
+- id: fall/fx0
+  group: fall
+  type: eq
+  hp: 200.0
+  in: {audio: fall/input}
+- id: fall/fx1
+  group: fall
+  type: delay
+  time: 1.0
+  feedback: 0.45
+  mix: 0.35
+  lowcut: 300.0
+  in: {audio: fall/fx0}
+  auto: {feedback: fall:fx1_feedback}
+- id: fall/fx2
+  group: fall
+  type: width
+  amount: 1.5
+  in: {audio: fall/fx1}
+- id: fall/fx3
+  group: fall
+  type: autopan
+  period: 8.0
+  depth: 0.6
+  in: {audio: fall/fx2}
+- id: fall/fader
+  group: fall
+  type: fader
+  volume: 0.14
+  in: {audio: fall/fx3}
+- id: rev_crash
+  group: rev_crash
+  type: track
+  clips:
+  - {clip: fx_in_2, at: 9}
+  - {clip: fx_in_2, at: 17}
+  - {clip: fx_in_8, at: 41}
+  - {clip: fx_in_2, at: 49}
+  - {clip: fx_in_4, at: 57}
+  - {clip: fx_in_4, at: 89}
+  - {clip: fx_in_16, at: 105}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+- id: rev_crash/inst
+  group: rev_crash
+  type: drum
+  kind: crash
+  decay: 3.0
+  kit: hard
+  reverse: true
+  swell: 3.0
+  in: {notes: rev_crash}
+- id: rev_crash/input
+  group: rev_crash
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: rev_crash/inst}
+  auto: {gain: rev_crash:input}
+- id: rev_crash/fx0
+  group: rev_crash
+  type: eq
+  high: -2.0
+  high_freq: 9000.0
+  hp: 300.0
+  in: {audio: rev_crash/input}
+- id: rev_crash/fx1
+  group: rev_crash
+  type: width
+  amount: 1.5
+  in: {audio: rev_crash/fx0}
+- id: rev_crash/fx2
+  group: rev_crash
+  type: autopan
+  period: 8.0
+  depth: 0.6
+  in: {audio: rev_crash/fx1}
+- id: rev_crash/fader
+  group: rev_crash
+  type: fader
+  volume: 0.2
+  pan: 0.1
+  in: {audio: rev_crash/fx2}
+- id: rev_kick
+  group: rev_kick
+  type: track
+  clips:
+  - {clip: fx_in_1, at: 41}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+- id: rev_kick/inst
+  group: rev_kick
+  type: drum
+  kind: kick
+  decay: 2.5
+  kit: hard
+  reverse: true
+  in: {notes: rev_kick}
+- id: rev_kick/input
+  group: rev_kick
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: rev_kick/inst}
+  auto: {gain: rev_kick:input}
+- id: rev_kick/fx0
+  group: rev_kick
+  type: eq
+  mid: -3.0
+  mid_freq: 350.0
+  hp: 40.0
+  in: {audio: rev_kick/input}
+- id: rev_kick/fader
+  group: rev_kick
+  type: fader
+  volume: 0.3
+  in: {audio: rev_kick/fx0}
+- id: rev_clap
+  group: rev_clap
+  type: track
+  clips:
+  - {clip: fx_in_1, at: 89}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+- id: rev_clap/inst
+  group: rev_clap
+  type: drum
+  kind: clap
+  decay: 4.0
+  kit: hard
+  reverse: true
+  in: {notes: rev_clap}
+- id: rev_clap/input
+  group: rev_clap
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: rev_clap/inst}
+  auto: {gain: rev_clap:input}
+- id: rev_clap/fx0
+  group: rev_clap
+  type: eq
+  hp: 300.0
+  in: {audio: rev_clap/input}
+- id: rev_clap/fx1
+  group: rev_clap
+  type: width
+  amount: 1.3
+  in: {audio: rev_clap/fx0}
+- id: rev_clap/fader
+  group: rev_clap
+  type: fader
+  volume: 0.22
+  in: {audio: rev_clap/fx1}
+- id: impact
+  group: impact
+  type: track
+  clips:
+  - {clip: fx_hit_4, at: 41}
+  - {clip: fx_hit_4, at: 105}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: gap_tail_4_0.35, at: 104, out: fx1_feedback}
+- id: impact/inst
+  group: impact
+  type: drum
+  kind: impact
+  in: {notes: impact}
+- id: impact/input
+  group: impact
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: impact/inst}
+  auto: {gain: impact:input}
+- id: impact/fx0
+  group: impact
+  type: eq
+  hp: 25.0
+  lp: 8000.0
+  in: {audio: impact/input}
+- id: impact/fx1
+  group: impact
+  type: delay
+  time: 1.0
+  feedback: 0.35
+  mix: 0.2
+  lowcut: 300.0
+  in: {audio: impact/fx0}
+  auto: {feedback: impact:fx1_feedback}
+- id: impact/fx2
+  group: impact
+  type: autopan
+  period: 8.0
+  depth: 0.6
+  in: {audio: impact/fx1}
+- id: impact/fader
+  group: impact
+  type: fader
+  volume: 0.3
+  in: {audio: impact/fx2}
+- id: subdrop
+  group: subdrop
+  type: track
+  clips:
+  - {clip: fx_hit_4, at: 41}
+  - {clip: fx_hit_4, at: 105}
+  - {clip: ramp_0.175_0.5_16, at: 89, out: fx1_depth}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: hold_0.5, at: 105, out: fx1_depth}
+- id: subdrop/inst
+  group: subdrop
+  type: drum
+  kind: sub_drop
+  in: {notes: subdrop}
+- id: subdrop/input
+  group: subdrop
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: subdrop/inst}
+  auto: {gain: subdrop:input}
+- id: subdrop/fx0
+  group: subdrop
+  type: eq
+  hp: 25.0
+  lp: 200.0
+  in: {audio: subdrop/input}
+- id: subdrop/fx1
+  group: subdrop
+  type: duck
+  depth: 0.5
+  in: {audio: subdrop/fx0, triggers: kick}
+  auto: {depth: subdrop:fx1_depth}
+- id: subdrop/fader
+  group: subdrop
+  type: fader
+  volume: 0.3
+  in: {audio: subdrop/fx1}
+- id: bass
+  group: bass
+  type: track
+  clips:
+  - {clip: bass_rev_oct_setup, at: 1, loop: 8, octave: -2, follow: root}
+  - {clip: bass_rev_oct, at: 9, loop: 8, octave: -2, follow: root}
+  - {clip: bass_rev, at: 17, loop: 8, octave: -2, follow: root}
+  - {clip: bass_rev, at: 25, loop: 16, octave: -2, follow: root}
+  - {clip: bass_rev_f, at: 41, loop: 3, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 44, transpose: 2, octave: -2}
+  - {clip: fill_bass_pop, at: 48, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 52, transpose: 2, octave: -2}
+  - {clip: bass_rev, at: 53, loop: 4, octave: -2, follow: root}
+  - {clip: mod_bass, at: 88, octave: -2, follow: root}
+  - {clip: bass_rev, at: 89, loop: 8, octave: -2, follow: root}
+  - {clip: bass_rev_f, at: 105, loop: 3, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 108, transpose: 2, octave: -2}
+  - {clip: fill_bass_pop, at: 112, octave: -2, follow: root}
+  - {clip: fill_bass_appr, at: 116, transpose: 2, octave: -2}
+  - {clip: bass_rev, at: 117, loop: 4, octave: -2, follow: root}
+  - {clip: bass_rev, at: 121, loop: 15, octave: -2, follow: root}
+  - {clip: bass_hit, at: 136, octave: -2, follow: root}
+  - {clip: ramp_0.10800001_0.36_8, at: 1, out: volume}
+  - {clip: hold_0.2_95.9375, at: 1, out: filter_lfo_depth}
+  - {clip: hold_0.36, at: 9, out: volume}
+  - {clip: hold_0_63.9375, at: 25, out: filter_lfo_depth}
+  - {clip: hold_0.2_191.9375, at: 41, out: filter_lfo_depth}
+  - {clip: hold_0_63.9375, at: 89, out: filter_lfo_depth}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: hold_0.2_63.9375, at: 105, out: filter_lfo_depth}
+  - {clip: hold_0, at: 121, out: filter_lfo_depth}
+  - {clip: sweep_1500_150_8, at: 129, out: filter_cutoff}
+- id: bass/inst
+  group: bass
+  type: synth
+  preset: reese
+  osc: saw
+  detune: 0.23
+  glide: 0.0
+  attack: 0.095
+  decay: 0.109
+  sustain: 1.0
+  release: 0.012
+  filter: {cutoff: 642.0, reso: 0.19, lfo_period: 32.0}
+  in: {notes: bass}
+  auto: {filter.lfo_depth: bass:filter_lfo_depth, filter.cutoff: bass:filter_cutoff}
+- id: bass/input
+  group: bass
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: bass/inst}
+  auto: {gain: bass:input}
+- id: bass/fx0
+  group: bass
+  type: eq
+  mid: -2.0
+  mid_freq: 300.0
+  hp: 35.0
+  in: {audio: bass/input}
+- id: bass/fx1
+  group: bass
+  type: hardclip
+  drive: 3.0
+  ceiling: 0.6
+  in: {audio: bass/fx0}
+- id: bass/fx2
+  group: bass
+  type: eq
+  lp: 4000.0
+  in: {audio: bass/fx1}
+- id: bass/fx3
+  group: bass
+  type: comp
+  threshold: -3.0
+  ratio: 8.0
+  attack: 1.0
+  release: 58.0
+  in: {audio: bass/fx2, sidechain: kick/fx2}
+- id: bass/fader
+  group: bass
+  type: fader
+  volume: 0.36
+  in: {audio: bass/fx3}
+  auto: {volume: bass:volume}
+- id: pad
+  group: pad
+  type: track
+  clips:
+  - {clip: pad, at: 9, loop: 8, follow: chord_near}
+  - {clip: pad, at: 17, loop: 8, follow: chord_near}
+  - {clip: pad, at: 25, loop: 16, follow: chord_near}
+  - {clip: pad, at: 41, loop: 16, follow: chord_near}
+  - {clip: pad, at: 57, loop: 32, follow: chord_near}
+  - {clip: pad, at: 89, loop: 16, follow: chord_near}
+  - {clip: pad, at: 105, loop: 16, follow: chord_near}
+  - {clip: pad, at: 121, loop: 15, follow: chord_near}
+  - {clip: chord_hit, at: 136, follow: chord_near}
+  - {clip: sweep_300_2500_8, at: 9, out: filter_cutoff}
+  - {clip: hold_900_31.9375, at: 17, out: filter_cutoff}
+  - {clip: sweep_1200_7000_16, at: 25, out: filter_cutoff}
+  - {clip: ramp_0.28_0.45_16, at: 25, out: fx1_mix}
+  - {clip: hold_0.023_63.9375, at: 25, out: volume}
+  - {clip: hold_3.548_63.9375, at: 25, out: fx5_amount}
+  - {clip: hold_0.28_63.9375, at: 41, out: fx1_mix}
+  - {clip: hold_5500_31.9375, at: 41, out: filter_cutoff}
+  - {clip: hold_0.036_191.9375, at: 41, out: volume}
+  - {clip: hold_2.239_191.9375, at: 41, out: fx5_amount}
+  - {clip: hold_3000_31.9375, at: 49, out: filter_cutoff}
+  - {clip: sweep_300_3500_32, at: 57, out: filter_cutoff}
+  - {clip: hold_0.45_127.9375, at: 57, out: fx1_mix}
+  - {clip: hold_1.7_127.9375, at: 57, out: fx3_amount}
+  - {clip: hold_1.3, at: 89, out: fx3_amount}
+  - {clip: sweep_1200_7000_16, at: 89, out: filter_cutoff}
+  - {clip: ramp_0.28_0.45_16, at: 89, out: fx1_mix}
+  - {clip: ramp_0.21_0.6_16, at: 89, out: fx2_depth}
+  - {clip: hold_0.023_63.9375, at: 89, out: volume}
+  - {clip: hold_3.548_63.9375, at: 89, out: fx5_amount}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: gap_tail_2_0.83, at: 104, out: fx1_size}
+  - {clip: hold_0.28, at: 105, out: fx1_mix}
+  - {clip: hold_0.6, at: 105, out: fx2_depth}
+  - {clip: hold_5500_31.9375, at: 105, out: filter_cutoff}
+  - {clip: hold_0.036_63.9375, at: 105, out: volume}
+  - {clip: hold_2.239_63.9375, at: 105, out: fx5_amount}
+  - {clip: hold_3000_31.9375, at: 113, out: filter_cutoff}
+  - {clip: sweep_3000_250_16, at: 121, out: filter_cutoff}
+  - {clip: hold_0.081, at: 121, out: volume}
+  - {clip: hold_1, at: 121, out: fx5_amount}
+- id: pad/inst
+  group: pad
+  type: synth
+  preset: warm_pad
+  osc: saw
+  detune: 0.08
+  attack: 0.148
+  decay: 1.716
+  sustain: 0.85
+  release: 1.717
+  filter: {cutoff: 1259.0, reso: 0.05}
+  in: {notes: pad}
+  auto: {filter.cutoff: pad:filter_cutoff}
+- id: pad/input
+  group: pad
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: pad/inst}
+  auto: {gain: pad:input}
+- id: pad/fx0
+  group: pad
+  type: eq
+  low: -3.0
+  low_freq: 250.0
+  hp: 220.0
+  in: {audio: pad/input}
+- id: pad/fx1
+  group: pad
+  type: reverb
+  size: 0.83
+  damp: 0.38
+  mix: 0.34
+  predelay: 20.0
+  lowcut: 300.0
+  highcut: 8000.0
+  in: {audio: pad/fx0}
+  auto: {mix: pad:fx1_mix, size: pad:fx1_size}
+- id: pad/fx2
+  group: pad
+  type: duck
+  release: 0.6
+  in: {audio: pad/fx1, triggers: kick}
+  auto: {depth: pad:fx2_depth}
+- id: pad/fx3
+  group: pad
+  type: width
+  amount: 1.7
+  in: {audio: pad/fx2}
+  auto: {amount: pad:fx3_amount}
+- id: pad/fx4
+  group: pad
+  type: eq
+  mid: -2.0
+  mid_freq: 2500.0
+  mid_q: 0.7
+  in: {audio: pad/fx3}
+- id: pad/fx5
+  group: pad
+  type: width
+  in: {audio: pad/fx4}
+  auto: {amount: pad:fx5_amount}
+- id: pad/fader
+  group: pad
+  type: fader
+  volume: 0.081
+  in: {audio: pad/fx5}
+  auto: {volume: pad:volume}
+- id: pad2
+  group: pad2
+  type: track
+  clips:
+  - {clip: pad, at: 41, loop: 8, octave: 1, follow: chord_near}
+  - {clip: pad, at: 57, loop: 32, octave: 1, follow: chord_near}
+  - {clip: pad, at: 105, loop: 8, octave: 1, follow: chord_near}
+  - {clip: hold_0.044_383.9375, at: 25, out: volume}
+  - {clip: hold_1.585_383.9375, at: 25, out: fx4_amount}
+  - {clip: ramp_0.14_0.4_16, at: 89, out: fx1_depth}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: hold_0.4, at: 105, out: fx1_depth}
+  - {clip: hold_0.07, at: 121, out: volume}
+  - {clip: hold_1, at: 121, out: fx4_amount}
+- id: pad2/inst
+  group: pad2
+  type: synth
+  preset: air_pad
+  osc: saw
+  attack: 0.822
+  decay: 1.436
+  sustain: 1.0
+  release: 1.978
+  filter: {cutoff: 320.0, reso: 0.06}
+  in: {notes: pad2}
+- id: pad2/input
+  group: pad2
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: pad2/inst}
+  auto: {gain: pad2:input}
+- id: pad2/fx0
+  group: pad2
+  type: eq
+  high: -2.5
+  high_freq: 9000.0
+  hp: 418.0
+  in: {audio: pad2/input}
+- id: pad2/fx1
+  group: pad2
+  type: duck
+  depth: 0.4
+  release: 0.6
+  in: {audio: pad2/fx0, triggers: kick}
+  auto: {depth: pad2:fx1_depth}
+- id: pad2/fx2
+  group: pad2
+  type: width
+  amount: 1.7
+  in: {audio: pad2/fx1}
+- id: pad2/fx3
+  group: pad2
+  type: eq
+  mid: -2.0
+  mid_freq: 2500.0
+  mid_q: 0.7
+  in: {audio: pad2/fx2}
+- id: pad2/fx4
+  group: pad2
+  type: width
+  in: {audio: pad2/fx3}
+  auto: {amount: pad2:fx4_amount}
+- id: pad2/fader
+  group: pad2
+  type: fader
+  volume: 0.07
+  pan: 0.1
+  in: {audio: pad2/fx4}
+  auto: {volume: pad2:volume}
+- id: chords
+  group: chords
+  type: track
+  clips:
+  - {clip: hs_chord_off, at: 41, loop: 16, follow: chord_near}
+  - {clip: hs_chord_off, at: 105, loop: 16, follow: chord_near}
+  - {clip: hs_chord_off, at: 121, loop: 8, follow: chord_near}
+  - {clip: hold_0.35_95.9375, at: 1, out: filter_lfo_depth}
+  - {clip: hold_0.064_383.9375, at: 25, out: volume}
+  - {clip: hold_1.259_383.9375, at: 25, out: fx4_amount}
+  - {clip: hold_0_63.9375, at: 25, out: filter_lfo_depth}
+  - {clip: hold_0.35_191.9375, at: 41, out: filter_lfo_depth}
+  - {clip: hold_0_63.9375, at: 89, out: filter_lfo_depth}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: hold_0.35, at: 105, out: filter_lfo_depth}
+  - {clip: hold_0.08, at: 121, out: volume}
+  - {clip: hold_1, at: 121, out: fx4_amount}
+- id: chords/inst
+  group: chords
+  type: synth
+  preset: supersaw
+  osc: saw
+  unison: 9
+  detune: 0.33
+  attack: 0.011
+  decay: 0.615
+  sustain: 0.7
+  release: 0.226
+  filter: {cutoff: 2787.0, reso: 0.11, env: 0.82, lfo_period: 32.0}
+  mods: [{src: velocity, dst: cutoff, depth: 0.6}]
+  in: {notes: chords}
+  auto: {filter.lfo_depth: chords:filter_lfo_depth}
+- id: chords/input
+  group: chords
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: chords/inst}
+  auto: {gain: chords:input}
+- id: chords/fx0
+  group: chords
+  type: eq
+  mid2: -2.0
+  mid2_freq: 3000.0
+  hp: 243.0
+  in: {audio: chords/input}
+- id: chords/fx1
+  group: chords
+  type: comp
+  threshold: -11.0
+  ratio: 6.0
+  attack: 1.0
+  release: 173.0
+  in: {audio: chords/fx0, sidechain: kick/fx2}
+- id: chords/fx2
+  group: chords
+  type: width
+  amount: 1.6
+  in: {audio: chords/fx1}
+- id: chords/fx3
+  group: chords
+  type: eq
+  mid: -2.0
+  mid_freq: 2500.0
+  mid_q: 0.7
+  in: {audio: chords/fx2}
+- id: chords/fx4
+  group: chords
+  type: width
+  in: {audio: chords/fx3}
+  auto: {amount: chords:fx4_amount}
+- id: chords/fader
+  group: chords
+  type: fader
+  volume: 0.08
+  pan: -0.2
+  in: {audio: chords/fx4}
+  auto: {volume: chords:volume}
+- id: arp
+  group: arp
+  type: track
+  clips:
+  - {clip: arp_up, at: 25, loop: 16, follow: chord_scale}
+  - {clip: arp_up, at: 41, loop: 16, follow: chord_scale}
+  - {clip: arp_up, at: 89, loop: 16, follow: chord_scale}
+  - {clip: arp_up, at: 105, loop: 16, follow: chord_scale}
+  - {clip: hold_0.4_95.9375, at: 1, out: filter_lfo_depth}
+  - {clip: sweep_1500_7000_16, at: 25, out: filter_cutoff}
+  - {clip: ramp_0.22_0.4_16, at: 25, out: fx4_mix}
+  - {clip: hold_0.057_383.9375, at: 25, out: volume}
+  - {clip: hold_1.413_383.9375, at: 25, out: fx6_amount}
+  - {clip: hold_0_63.9375, at: 25, out: filter_lfo_depth}
+  - {clip: hold_0.22_191.9375, at: 41, out: fx4_mix}
+  - {clip: hold_4000_191.9375, at: 41, out: filter_cutoff}
+  - {clip: hold_0.4_191.9375, at: 41, out: filter_lfo_depth}
+  - {clip: sweep_1500_7000_16, at: 89, out: filter_cutoff}
+  - {clip: ramp_0.22_0.4_16, at: 89, out: fx4_mix}
+  - {clip: hold_0_63.9375, at: 89, out: filter_lfo_depth}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: gap_tail_4_0.31, at: 104, out: fx4_feedback}
+  - {clip: hold_0.22, at: 105, out: fx4_mix}
+  - {clip: hold_4000, at: 105, out: filter_cutoff}
+  - {clip: hold_0.4, at: 105, out: filter_lfo_depth}
+  - {clip: hold_0.081, at: 121, out: volume}
+  - {clip: hold_1, at: 121, out: fx6_amount}
+- id: arp/inst
+  group: arp
+  type: synth
+  preset: pluck
+  osc: saw
+  detune: 0.11
+  voices: 4
+  attack: 0.001
+  decay: 0.2
+  sustain: 0.0
+  release: 0.098
+  filter: {cutoff: 1767.0, reso: 0.28, env: 4.02, lfo_period: 16.0}
+  in: {notes: arp}
+  auto: {filter.lfo_depth: arp:filter_lfo_depth, filter.cutoff: arp:filter_cutoff}
+- id: arp/input
+  group: arp
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: arp/inst}
+  auto: {gain: arp:input}
+- id: arp/fx0
+  group: arp
+  type: eq
+  hp: 285.0
+  in: {audio: arp/input}
+- id: arp/fx1
+  group: arp
+  type: notepan
+  mode: alternate
+  depth: 0.7
+  in: {audio: arp/fx0, triggers: arp}
+- id: arp/fx2
+  group: arp
+  type: drive
+  amount: 1.5
+  mix: 0.2
+  in: {audio: arp/fx1}
+- id: arp/fx3
+  group: arp
+  type: comp
+  threshold: -8.0
+  attack: 2.0
+  release: 134.0
+  in: {audio: arp/fx2, sidechain: kick/fx2}
+- id: arp/fx4
+  group: arp
+  type: delay
+  time: 0.5
+  feedback: 0.31
+  mix: 0.23
+  lowcut: 400.0
+  in: {audio: arp/fx3}
+  auto: {mix: arp:fx4_mix, feedback: arp:fx4_feedback}
+- id: arp/fx5
+  group: arp
+  type: eq
+  mid: -2.0
+  mid_freq: 2500.0
+  mid_q: 0.7
+  in: {audio: arp/fx4}
+- id: arp/fx6
+  group: arp
+  type: width
+  in: {audio: arp/fx5}
+  auto: {amount: arp:fx6_amount}
+- id: arp/fader
+  group: arp
+  type: fader
+  volume: 0.081
+  in: {audio: arp/fx6}
+  auto: {volume: arp:volume}
+- id: lead
+  group: lead
+  type: track
+  clips:
+  - {clip: hook1, at: 41, octave: 1}
+  - {clip: hook2, at: 43, octave: 1}
+  - {clip: hook3, at: 45, octave: 1}
+  - {clip: hook4, at: 47, octave: 1}
+  - {clip: hook5, at: 49, octave: 1}
+  - {clip: harm1, at: 51, octave: 1}
+  - {clip: hook6, at: 51, octave: 1}
+  - {clip: hook3, at: 53, octave: 1}
+  - {clip: hook7, at: 55, octave: 1}
+  - {clip: hook1, at: 105, octave: 1}
+  - {clip: harm1, at: 107, octave: 1}
+  - {clip: harmb1, at: 107, octave: 1}
+  - {clip: hook2, at: 107, octave: 1}
+  - {clip: harm2, at: 109, octave: 1}
+  - {clip: harmb2, at: 109, octave: 1}
+  - {clip: hook3, at: 109, octave: 1}
+  - {clip: harm3, at: 111, octave: 1}
+  - {clip: hook8, at: 111, octave: 1}
+  - {clip: hook5, at: 113, octave: 1}
+  - {clip: harm1, at: 115, octave: 1}
+  - {clip: harmb1, at: 115, octave: 1}
+  - {clip: hook9, at: 115, octave: 1}
+  - {clip: harm2, at: 117, octave: 1}
+  - {clip: harmb2, at: 117, octave: 1}
+  - {clip: hook3, at: 117, octave: 1}
+  - {clip: harm3, at: 119, octave: 1}
+  - {clip: hook10, at: 119, octave: 1}
+  - {clip: hold_0.2_59.9375, at: 41, out: fx3_mix}
+  - {clip: delay_throw, at: 56, out: fx3_mix}
+  - {clip: hold_0.2_191.9375, at: 57, out: fx3_mix}
+  - {clip: gap_in_2_3.48, at: 104, out: input}
+  - {clip: gap_tail_2_0.85, at: 104, out: fx4_size}
+  - {clip: gap_tail_4_0.25, at: 104, out: fx3_feedback}
+  - {clip: hold_0.2_59.9375, at: 105, out: fx3_mix}
+  - {clip: delay_throw, at: 120, out: fx3_mix}
+  - {clip: hold_0.2, at: 121, out: fx3_mix}
+- id: lead/inst
+  group: lead
+  type: synth
+  preset: supersaw
+  osc: saw
+  unison: 9
+  detune: 0.34
+  attack: 0.004
+  decay: 0.389
+  sustain: 0.8
+  release: 0.273
+  filter: {cutoff: 4528.0, reso: 0.16, env: 1.02}
+  mods: [{src: velocity, dst: cutoff, depth: 0.6}]
+  in: {notes: lead}
+- id: lead/input
+  group: lead
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: lead/inst}
+  auto: {gain: lead:input}
+- id: lead/fx0
+  group: lead
+  type: eq
+  mid2: 2.0
+  mid2_freq: 3000.0
+  hp: 265.0
+  in: {audio: lead/input}
+- id: lead/fx1
+  group: lead
+  type: drive
+  amount: 1.79
+  mix: 0.18
+  in: {audio: lead/fx0}
+- id: lead/fx2
+  group: lead
+  type: comp
+  threshold: -7.0
+  attack: 2.0
+  release: 144.0
+  in: {audio: lead/fx1, sidechain: kick/fx2}
+- id: lead/fx3
+  group: lead
+  type: delay
+  feedback: 0.25
+  mix: 0.16
+  lowcut: 400.0
+  in: {audio: lead/fx2}
+  auto: {mix: lead:fx3_mix, feedback: lead:fx3_feedback}
+- id: lead/fx4
+  group: lead
+  type: reverb
+  size: 0.85
+  damp: 0.48
+  mix: 0.19
+  predelay: 20.0
+  lowcut: 300.0
+  highcut: 8000.0
+  in: {audio: lead/fx3}
+  auto: {size: lead:fx4_size}
+- id: lead/fader
+  group: lead
+  type: fader
+  volume: 0.2
+  in: {audio: lead/fx4}
+- id: lead2
+  group: lead2
+  type: track
+  clips:
+  - {clip: hook5, at: 49, octave: 2}
+  - {clip: hook6, at: 51, octave: 2}
+  - {clip: hook3, at: 53, octave: 2}
+  - {clip: hook7, at: 55, octave: 2}
+  - {clip: hook1, at: 105, octave: 2}
+  - {clip: hook2, at: 107, octave: 2}
+  - {clip: hook3, at: 109, octave: 2}
+  - {clip: hook8, at: 111, octave: 2}
+  - {clip: hook5, at: 113, octave: 2}
+  - {clip: hook9, at: 115, octave: 2}
+  - {clip: hook3, at: 117, octave: 2}
+  - {clip: hook10, at: 119, octave: 2}
+  - {clip: gap_in_2_3.48, at: 104, out: input}
+- id: lead2/inst
+  group: lead2
+  type: synth
+  preset: supersaw
+  osc: saw
+  unison: 5
+  detune: 0.25
+  voices: 4
+  attack: 0.004
+  decay: 0.286
+  sustain: 0.5
+  release: 0.199
+  filter: {cutoff: 2982.0, reso: 0.16, env: 0.8}
+  mods: [{src: velocity, dst: cutoff, depth: 0.6}]
+  in: {notes: lead2}
+- id: lead2/input
+  group: lead2
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: lead2/inst}
+  auto: {gain: lead2:input}
+- id: lead2/fx0
+  group: lead2
+  type: eq
+  high: -2.7
+  high_freq: 8000.0
+  hp: 477.0
+  in: {audio: lead2/input}
+- id: lead2/fx1
+  group: lead2
+  type: comp
+  threshold: -7.0
+  attack: 2.0
+  release: 144.0
+  in: {audio: lead2/fx0, sidechain: kick/fx2}
+- id: lead2/fader
+  group: lead2
+  type: fader
+  volume: 0.12
+  pan: 0.6
+  in: {audio: lead2/fx1}
+- id: keys
+  group: keys
+  type: track
+  clips:
+  - {clip: theme1, at: 57, octave: 1}
+  - {clip: theme2, at: 61, octave: 1}
+  - {clip: theme3, at: 65, octave: 1}
+  - {clip: theme4, at: 69, octave: 1}
+  - {clip: theme1, at: 73, octave: 1}
+  - {clip: theme5, at: 77, octave: 1}
+  - {clip: theme3, at: 81, octave: 1}
+  - {clip: theme6, at: 85, octave: 1}
+  - {clip: melroll1, at: 89, octave: 1}
+  - {clip: melroll2, at: 97, octave: 1}
+  - {clip: hold_0.38_127.9375, at: 57, out: fx4_mix}
+  - {clip: hold_0_127.9375, at: 57, out: pan}
+  - {clip: hold_0.3, at: 89, out: fx4_mix}
+  - {clip: hold_-0.55, at: 89, out: pan}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: gap_tail_2_0.86, at: 104, out: fx4_size}
+  - {clip: gap_tail_4_0.29, at: 104, out: fx3_feedback}
+- id: keys/inst
+  group: keys
+  type: synth
+  preset: grand_piano
+  osc: saw
+  detune: 0.04
+  voices: 8
+  attack: 0.001
+  decay: 2.719
+  sustain: 0.0
+  release: 0.675
+  filter: {cutoff: 967.0, reso: 0.07, env: 2.75}
+  osc2_level: 0.21
+  noise: 0.23
+  in: {notes: keys}
+- id: keys/input
+  group: keys
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: keys/inst}
+  auto: {gain: keys:input}
+- id: keys/fx0
+  group: keys
+  type: eq
+  mid2: -2.0
+  mid2_freq: 600.0
+  hp: 118.0
+  in: {audio: keys/input}
+- id: keys/fx1
+  group: keys
+  type: flanger
+  delay: 1.5
+  depth: 2.5
+  feedback: 0.45
+  sync: 16.0
+  mix: 0.16000001
+  in: {audio: keys/fx0}
+- id: keys/fx2
+  group: keys
+  type: drive
+  amount: 1.5
+  mix: 0.2
+  in: {audio: keys/fx1}
+- id: keys/fx3
+  group: keys
+  type: delay
+  feedback: 0.29
+  mix: 0.21
+  lowcut: 400.0
+  in: {audio: keys/fx2}
+  auto: {feedback: keys:fx3_feedback}
+- id: keys/fx4
+  group: keys
+  type: reverb
+  size: 0.86
+  damp: 0.39
+  mix: 0.4
+  predelay: 20.0
+  lowcut: 300.0
+  highcut: 8000.0
+  in: {audio: keys/fx3}
+  auto: {mix: keys:fx4_mix, size: keys:fx4_size}
+- id: keys/fader
+  group: keys
+  type: fader
+  volume: 0.288
+  pan: -0.55
+  in: {audio: keys/fx4}
+  auto: {pan: keys:pan}
+- id: vox
+  group: vox
+  type: track
+  clips:
+  - {clip: rise1, at: 25, octave: 1}
+  - {clip: rise1, at: 27, transpose: 2, octave: 1}
+  - {clip: rise2, at: 29, octave: 1}
+  - {clip: rise3, at: 31, octave: 1}
+  - {clip: rise1, at: 33, transpose: 2, octave: 1}
+  - {clip: rise3, at: 35, octave: 1}
+  - {clip: rise1, at: 37, transpose: 3, octave: 1}
+  - {clip: rise4, at: 39, octave: 1}
+  - {clip: rise1, at: 89, transpose: -2, octave: 1}
+  - {clip: rise1, at: 91, octave: 1}
+  - {clip: rise1, at: 93, transpose: 2, octave: 1}
+  - {clip: rise1, at: 95, octave: 1}
+  - {clip: rise1, at: 97, transpose: 2, octave: 1}
+  - {clip: rise2, at: 99, octave: 1}
+  - {clip: rise1, at: 101, transpose: 3, octave: 1}
+  - {clip: rise4, at: 103, octave: 1}
+  - {clip: gap_in_2_3.98, at: 104, out: input}
+  - {clip: gap_tail_2_0.83, at: 104, out: fx1_size}
+- id: vox/inst
+  group: vox
+  type: synth
+  preset: choir_pad
+  osc: pulse
+  detune: 0.08
+  voices: 4
+  attack: 0.123
+  decay: 0.791
+  sustain: 0.9
+  release: 0.548
+  filter: {cutoff: 823.0}
+  osc2_level: 0.28
+  mods: [{src: lfo1, dst: pitch, depth: 0.1}, {src: velocity, dst: cutoff, depth: 0.6}]
+  in: {notes: vox}
+- id: vox/input
+  group: vox
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: vox/inst}
+  auto: {gain: vox:input}
+- id: vox/fx0
+  group: vox
+  type: eq
+  hp: 282.0
+  in: {audio: vox/input}
+- id: vox/fx1
+  group: vox
+  type: reverb
+  size: 0.83
+  mix: 0.29
+  predelay: 20.0
+  lowcut: 300.0
+  highcut: 8000.0
+  in: {audio: vox/fx0}
+  auto: {size: vox:fx1_size}
+- id: vox/fx2
+  group: vox
+  type: width
+  amount: 1.7
+  in: {audio: vox/fx1}
+- id: vox/fader
+  group: vox
+  type: fader
+  volume: 0.16
+  in: {audio: vox/fx2}
+- id: lead_pluck
+  group: lead_pluck
+  type: track
+  clips:
+  - {clip: hook1, at: 41, octave: 2}
+  - {clip: hook2, at: 43, octave: 2}
+  - {clip: hook3, at: 45, octave: 2}
+  - {clip: hook4, at: 47, octave: 2}
+  - {clip: hook5, at: 49, octave: 2}
+  - {clip: harm1, at: 51, octave: 2}
+  - {clip: hook6, at: 51, octave: 2}
+  - {clip: hook3, at: 53, octave: 2}
+  - {clip: hook7, at: 55, octave: 2}
+  - {clip: hook1, at: 105, octave: 2}
+  - {clip: harm1, at: 107, octave: 2}
+  - {clip: harmb1, at: 107, octave: 2}
+  - {clip: hook2, at: 107, octave: 2}
+  - {clip: harm2, at: 109, octave: 2}
+  - {clip: harmb2, at: 109, octave: 2}
+  - {clip: hook3, at: 109, octave: 2}
+  - {clip: harm3, at: 111, octave: 2}
+  - {clip: hook8, at: 111, octave: 2}
+  - {clip: hook5, at: 113, octave: 2}
+  - {clip: harm1, at: 115, octave: 2}
+  - {clip: harmb1, at: 115, octave: 2}
+  - {clip: hook9, at: 115, octave: 2}
+  - {clip: harm2, at: 117, octave: 2}
+  - {clip: harmb2, at: 117, octave: 2}
+  - {clip: hook3, at: 117, octave: 2}
+  - {clip: harm3, at: 119, octave: 2}
+  - {clip: hook10, at: 119, octave: 2}
+  - {clip: gap_in_2_3.48, at: 104, out: input}
+  - {clip: gap_tail_4_0.32, at: 104, out: fx3_feedback}
+- id: lead_pluck/inst
+  group: lead_pluck
+  type: synth
+  preset: trance_pluck
+  osc: saw
+  detune: 0.07
+  voices: 4
+  attack: 0.001
+  decay: 0.219
+  sustain: 0.0
+  release: 0.164
+  filter: {cutoff: 422.0, reso: 0.39, env: 3.96}
+  osc2_level: 0.3
+  mods: [{src: velocity, dst: cutoff, depth: 0.6}]
+  in: {notes: lead_pluck}
+- id: lead_pluck/input
+  group: lead_pluck
+  type: gain
+  gain: 1.0
+  snap: true
+  in: {audio: lead_pluck/inst}
+  auto: {gain: lead_pluck:input}
+- id: lead_pluck/fx0
+  group: lead_pluck
+  type: eq
+  mid2: 2.0
+  mid2_freq: 3000.0
+  hp: 239.0
+  in: {audio: lead_pluck/input}
+- id: lead_pluck/fx1
+  group: lead_pluck
+  type: drive
+  amount: 2.15
+  mix: 0.15
+  in: {audio: lead_pluck/fx0}
+- id: lead_pluck/fx2
+  group: lead_pluck
+  type: comp
+  threshold: -7.0
+  attack: 2.0
+  release: 144.0
+  in: {audio: lead_pluck/fx1, sidechain: kick/fx2}
+- id: lead_pluck/fx3
+  group: lead_pluck
+  type: delay
+  feedback: 0.32
+  mix: 0.16
+  lowcut: 400.0
+  in: {audio: lead_pluck/fx2}
+  auto: {feedback: lead_pluck:fx3_feedback}
+- id: lead_pluck/fader
+  group: lead_pluck
+  type: fader
+  volume: 0.10289589
+  in: {audio: lead_pluck/fx3}
+- id: master
+  group: master
+  type: mixer
+  in: [kick/fader, clap/fader, snare/fader, hat/fader, ohat/fader, perc/fader, crash/fader, riser/fader, fall/fader, rev_crash/fader, rev_kick/fader, rev_clap/fader, impact/fader, subdrop/fader, bass/fader, pad/fader, pad2/fader, chords/fader, arp/fader, lead/fader, lead2/fader, keys/fader, vox/fader, lead_pluck/fader]
 - id: master/clips
   group: master
   type: track
@@ -652,10 +1995,41 @@ nodes:
   - {clip: hold_0.85_63.9375, at: 89, out: fx1_amount}
   - {clip: hold_1.35_63.9375, at: 105, out: fx1_amount}
   - {clip: hold_1, at: 121, out: fx1_amount}
-- {id: master/fx0, group: master, type: eq, mid: -1.0, mid_freq: 300.0, hp: 25.0, in: {audio: master}}
-- {id: master/fx1, group: master, type: width, in: {audio: master/fx0}, auto: {amount: master/clips:fx1_amount}}
-- {id: master/fx2, group: master, type: comp, threshold: -10.0, ratio: 2.0, attack: 10.0, release: 200.0, in: {audio: master/fx1}}
-- {id: master/gain, group: master, type: gain, gain: 0.92, in: {audio: master/fx2}}
-- {id: master/band, group: master, type: bandlimit, in: {audio: master/gain}}
-- {id: master/limit, group: master, type: limiter, ceiling: -1.0, in: {audio: master/band}}
-- {id: out, group: master, type: renderer, in: {audio: master/limit}}
+- id: master/fx0
+  group: master
+  type: eq
+  mid: -1.0
+  mid_freq: 300.0
+  hp: 25.0
+  in: {audio: master}
+- id: master/fx1
+  group: master
+  type: width
+  in: {audio: master/fx0}
+  auto: {amount: master/clips:fx1_amount}
+- id: master/fx2
+  group: master
+  type: comp
+  threshold: -10.0
+  ratio: 2.0
+  attack: 10.0
+  release: 200.0
+  in: {audio: master/fx1}
+- id: master/gain
+  group: master
+  type: gain
+  gain: 0.92
+  in: {audio: master/fx2}
+- id: master/band
+  group: master
+  type: bandlimit
+  in: {audio: master/gain}
+- id: master/limit
+  group: master
+  type: limiter
+  ceiling: -1.0
+  in: {audio: master/band}
+- id: out
+  group: master
+  type: renderer
+  in: {audio: master/limit}

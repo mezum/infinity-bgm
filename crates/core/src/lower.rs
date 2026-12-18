@@ -8,6 +8,10 @@ use crate::fx::{BandLimit, Fx, Limiter, LookaheadLimiter};
 use crate::graph::{
     Band, Effect, Fader, Gain, Inst, Kind, Limit, Mixer, NodeDef, PluginNode, Ref, Renderer, Track,
 };
+use crate::nodes::{
+    Downmix, LoopReceive, LoopRing, LoopSend, MAX_COUNT, MIN_LOOP_DELAY, Merge, Mux, Voices,
+    loop_ring,
+};
 use crate::render::{Event, Resolved};
 use crate::score::{NodeKind, Score};
 use crate::synth::{new_instrument, param_index};
@@ -37,6 +41,24 @@ pub(crate) fn lower(
             _ => vec![],
         });
     }
+    // ループバックの履歴 (send ごと。長さは読む receive の delay の最大から)
+    let mut rings: HashMap<&str, u32> = HashMap::new();
+    for n in &score.nodes {
+        if let NodeKind::LoopbackSend = n.kind {
+            rings.insert(&n.id, 0);
+        }
+    }
+    for n in &score.nodes {
+        if let NodeKind::LoopbackReceive { from, delay } = &n.kind
+            && let Some(d) = rings.get_mut(from.as_str())
+        {
+            *d = (*d).max(*delay);
+        }
+    }
+    let rings: HashMap<String, LoopRing> = rings
+        .into_iter()
+        .map(|(k, d)| (k.to_string(), loop_ring(d)))
+        .collect();
     let mut defs = vec![];
     let mut errs = vec![];
     let mut insts = 0u32;
@@ -156,6 +178,39 @@ pub(crate) fn lower(
                 lookahead: lookahead.then(|| LookaheadLimiter::new(sr)),
             }),
             NodeKind::Renderer => Box::new(Renderer),
+            &NodeKind::Voices { voices } => {
+                if !(1..=MAX_COUNT as u32).contains(&voices) {
+                    errs.push(format!("{at}.voices: 1〜{MAX_COUNT} で書いてください"));
+                }
+                Box::new(Voices::new(voices.clamp(1, MAX_COUNT as u32) as usize))
+            }
+            NodeKind::Merge => Box::new(Merge::new(count_in(&ins, &at, &mut errs))),
+            &NodeKind::Mux { select, fade } => {
+                Box::new(Mux::new(count_in(&ins, &at, &mut errs), select, fade))
+            }
+            NodeKind::Downmix => Box::new(Downmix),
+            NodeKind::LoopbackSend => Box::new(LoopSend(rings[&n.id].clone())),
+            NodeKind::LoopbackReceive { from, delay } => {
+                if *delay < MIN_LOOP_DELAY {
+                    errs.push(format!(
+                        "{at}.delay: {delay} は短すぎます ({MIN_LOOP_DELAY} サンプル以上)"
+                    ));
+                }
+                let ring = match rings.get(from) {
+                    Some(r) => r.clone(),
+                    None => {
+                        errs.push(format!(
+                            "{at}.from: loopback-send のノード '{from}' がありません"
+                        ));
+                        loop_ring(0)
+                    }
+                };
+                Box::new(LoopReceive {
+                    from: from.clone(),
+                    delay: *delay,
+                    ring,
+                })
+            }
         };
         ins.extend(autos);
         defs.push(NodeDef {
@@ -184,7 +239,25 @@ pub(crate) fn lower(
     Ok((defs, warnings))
 }
 
-/// パラメータのポート: (名前, `set` の番号)。数値でないパラメータはエラー
+/// `in[k]` の入力の数 (書いた番号の最大 + 1。番号の長さの上限は D12)
+fn count_in(ins: &[(String, Ref)], at: &str, errs: &mut Vec<String>) -> usize {
+    let n = ins
+        .iter()
+        .filter_map(|(p, _)| {
+            p.strip_prefix("in[")?
+                .strip_suffix(']')?
+                .parse::<usize>()
+                .ok()
+        })
+        .map(|k| k + 1)
+        .max()
+        .unwrap_or(0);
+    if n > MAX_COUNT {
+        errs.push(format!("{at}.in: 入力は {MAX_COUNT} 本までです ({n} 本)"));
+    }
+    n.min(MAX_COUNT)
+}
+
 /// ポートの型 → エンジンの信号の型
 fn kind_of(t: PortType) -> Kind {
     match t {
@@ -198,6 +271,7 @@ fn kind_of(t: PortType) -> Kind {
     }
 }
 
+/// パラメータのポート: (名前, `set` の番号)。数値でないパラメータはエラー
 fn params(
     n: &crate::score::Node,
     at: &str,
