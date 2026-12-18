@@ -124,17 +124,67 @@ impl ParamMap {
     }
 }
 
-/// 他のトラックを参照するか。参照先のトラック名は `Text` のパラメータ `source` に書く
+/// 値ストリームのチャンネルの組 (docs/node_graph.md 2.1)
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Source {
-    /// 参照しない
-    None,
-    /// `source` のトラックの信号 (fx 通過後・volume 前) を [`Effect::process`] の `sc` で受け取る (comp のサイドチェイン)。
-    /// `source` が空なら `sc` は None (自分の入力で検出する)
-    Signal,
-    /// `source` のトラックのノートの開始位置を [`EffectKind::create`] の `triggers` で受け取る (duck・notepan)。
-    /// `source` が空のとき、`self_if_empty` ならそのチェーンを持つトラック自身 (マスターではエラー)、でなければ `triggers` は空
-    Notes { self_if_empty: bool },
+pub enum Channels {
+    /// `left`・`right`
+    Stereo,
+    /// `value`
+    Mono,
+}
+
+/// ポートの型
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PortType {
+    Value {
+        channels: Channels,
+    },
+    /// `(at, 出来事)` の並び (ノートの `NoteOn`・`NoteOff`)
+    Events,
+}
+
+/// 番号の長さ (セマンティック内番号 0〜長さ-1)。固定か、整数のパラメータで決まる (声の数など)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Count {
+    Fixed(u32),
+    Param(&'static str),
+}
+
+/// 入力ポート・出力の宣言 (docs/node_graph.md 7.2)。名前はセマンティック名
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PortDesc {
+    pub name: &'static str,
+    pub ty: PortType,
+    pub count: Count,
+    /// つないでいないとエラーにする入力 (出力では使わない)
+    pub required: bool,
+}
+
+impl PortDesc {
+    /// 番号 1 つの、つながなくてもよい入力 (`required` は偽)
+    pub const fn one(name: &'static str, ty: PortType) -> PortDesc {
+        PortDesc {
+            name,
+            ty,
+            count: Count::Fixed(1),
+            required: false,
+        }
+    }
+
+    /// ステレオの値 1 本 (comp の `sidechain` など)
+    pub const fn stereo(name: &'static str) -> PortDesc {
+        PortDesc::one(
+            name,
+            PortType::Value {
+                channels: Channels::Stereo,
+            },
+        )
+    }
+
+    /// イベント 1 本 (duck・notepan の `triggers` など)
+    pub const fn events(name: &'static str) -> PortDesc {
+        PortDesc::one(name, PortType::Events)
+    }
 }
 
 /// エフェクトの種類 (譜面の `type:` に書く名前ごとに 1 つ)
@@ -143,12 +193,14 @@ pub trait EffectKind: Send + Sync {
     fn name(&self) -> &str;
     /// パラメータの一覧 (この並びで書き出す)
     fn params(&self) -> &[ParamDesc];
-    fn source(&self) -> Source {
-        Source::None
+    /// `audio` と数値のパラメータのほかの入力ポート。単純な形 (この trait) では、ステレオの値 1 本 ([`PortDesc::stereo`]。
+    /// [`Effect::process`] の `sc` で受ける。comp の `sidechain`) か、イベント 1 本 ([`PortDesc::events`]。
+    /// [`Effect::event`] で受ける。duck・notepan の `triggers`) のどちらか 1 つまで。それより多く要るものは [`NodeKind`] で書く
+    fn inputs(&self) -> &[PortDesc] {
+        &[]
     }
-    /// 実行時のエフェクトを作る。`triggers` は [`Source::Notes`] のときの参照先のノートの開始位置
-    /// (サンプル、昇順、重複なし)。それ以外は空
-    fn create(&self, p: &ParamMap, sr: f32, triggers: Vec<u64>) -> Result<Box<dyn Effect>, String>;
+    /// 実行時のエフェクトを作る
+    fn create(&self, p: &ParamMap, sr: f32) -> Result<Box<dyn Effect>, String>;
 }
 
 /// [`Effect::run`]・[`Instrument::run`] のブロックの途中の出来事。`(at, 出来事)` の `at` はブロックの頭からのサンプル数
@@ -158,16 +210,15 @@ pub enum BlockEvent {
     Set(u32, f32),
     /// [`Effect::control`]・[`Instrument::control`]。本体は制御ブロックの頭ごとに (その前に `Set` を) 送る
     Control(Ctx),
-    /// [`Instrument::note_on`] (音源だけ)
+    /// [`Instrument::note_on`] (エフェクトは [`Effect::event`])
     NoteOn {
         id: u32,
         midi: Option<f32>,
         vel: f32,
         legato: bool,
         len: u32,
-        pre: u32,
     },
-    /// [`Instrument::note_off`] (音源だけ)
+    /// [`Instrument::note_off`] (エフェクトは [`Effect::event`])
     NoteOff(u32),
 }
 
@@ -191,7 +242,7 @@ pub fn run_effect<E: Effect + ?Sized>(
                     e.control(&c);
                     (c_at, ctx) = (at as usize, c);
                 }
-                _ => {}
+                _ => e.event(&x),
             }
         }
         let c = Ctx {
@@ -224,8 +275,7 @@ pub fn run_instrument<I: Instrument + ?Sized>(
                     vel,
                     legato,
                     len,
-                    pre,
-                } => x.note_on(id, midi, vel, legato, len, pre),
+                } => x.note_on(id, midi, vel, legato, len),
                 BlockEvent::NoteOff(id) => x.note_off(id),
             }
         }
@@ -249,7 +299,14 @@ pub trait Effect: Send {
     fn set(&mut self, index: usize, v: f32);
     /// 制御ブロックの先頭で呼ぶ (係数・LFO の更新)
     fn control(&mut self, _ctx: &Ctx) {}
-    /// l・r をその場で処理する (長さは同じで `MAX_BLOCK` 以下)。`sc` は [`Source::Signal`] の参照先の同じ区間の信号
+    /// イベントの入力ポート ([`EffectKind::inputs`] の [`PortDesc::events`]) の出来事。次の `process` はその位置から始まる
+    fn event(&mut self, _e: &BlockEvent) {}
+    /// 入力に対して出力を遅らせるサンプル数。作った時に決まり、曲の途中で変わらない (エンジンが揃える。docs/node_graph.md 5.5)
+    fn latency(&self) -> u32 {
+        0
+    }
+    /// l・r をその場で処理する (長さは同じで `MAX_BLOCK` 以下)。`sc` はステレオの入力ポート ([`EffectKind::inputs`]) の
+    /// 同じ区間の信号 (つないでいなければ None)
     fn process(&mut self, l: &mut [f32], r: &mut [f32], sc: Option<[&[f32]; 2]>, ctx: &Ctx);
     /// ブロック (長さ `MAX_BLOCK` 以下) を、途中の出来事 (`at` の順) を挟みながら処理する。本体の描画はこれを呼ぶ。
     /// 普通は書かない (既定の [`run_effect`] が `set`・`control`・`process` に分ける)
@@ -316,9 +373,14 @@ pub trait Osc: Send {
 /// ノートのイベントの位置で `note_on`・`note_off` を呼び、その間を `render` で描く。
 /// 入力が同じなら、ブロックの区切り方に関係なく同じ出力にする
 pub trait Instrument: Send {
-    /// midi が None なら音高なしの打撃。len はノートの長さ (サンプル)、pre はノートオンを拍より早めたサンプル数
-    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32, pre: u32);
+    /// midi が None なら音高なしの打撃。len はノートの長さ (サンプル)
+    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32);
     fn note_off(&mut self, _id: u32) {}
+    /// ノートに対して音を遅らせるサンプル数 (クラップの前打ち・オーバーサンプリングの往復など)。作った時に決まり、
+    /// 曲の途中で変わらない (エンジンがほかの音と揃える。docs/node_graph.md 4.2)
+    fn latency(&self) -> u32 {
+        0
+    }
     /// オートメーション: パラメータ index (番号の付け方は音源の種類が決める) を v にする。反映は次の `control` から
     fn set(&mut self, index: usize, v: f32);
     /// 制御ブロックの先頭で呼ぶ

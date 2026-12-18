@@ -27,7 +27,7 @@ impl EffectKind for Filter {
         ];
         P
     }
-    fn create(&self, p: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
         let m = p.text("mode")?;
         Ok(Box::new(FilterFx {
             mode: FilterMode::from_name(m).ok_or_else(|| format!("mode '{m}' はありません"))?,

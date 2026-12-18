@@ -559,12 +559,6 @@ impl Graph {
                     continue;
                 }
                 let kind = ports[i][p].kind;
-                if kind == Kind::Events {
-                    return Err(format!(
-                        "{}.in.{}: イベントの遅れの揃えはまだありません",
-                        ids[i], ports[i][p].name
-                    ));
-                }
                 ids.push(format!("{}/lag:{}", ids[i], ports[i][p].name));
                 nodes.push(Box::new(Lag::new(kind, need)));
                 kinds.push(vec![kind]);
@@ -920,6 +914,16 @@ fn push_sets(ev: &mut Events, params: &Params, ins: &[Option<&Buf>], pos: usize,
     }
 }
 
+/// イベントの入力 (チャンクの頭からの位置) のうち end より前のものを、ブロックの頭 b0 からの位置にして積む (`ni` は次に読む番号)
+fn push_notes(ev: &mut Events, notes: &[(u32, BlockEvent)], ni: &mut usize, b0: usize, end: usize) {
+    while let Some(&(t, e)) = notes.get(*ni)
+        && (t as usize) < end
+    {
+        ev.push((t - b0 as u32, e));
+        *ni += 1;
+    }
+}
+
 /// track: 音符のイベント (`notes`) と、env clip のレーンごとの値ストリーム (名前は配置の `out:`。制御ブロックごとの階段。
 /// 最初の点より前は NaN = 値なしで、受け手は譜面の値のまま)
 pub(crate) struct Track {
@@ -961,13 +965,10 @@ impl Node for Track {
     }
 }
 
-/// 音源 (今の `Instrument` を包む): `notes` を受けて `audio` を出す
+/// 音源 (SDK の `Instrument` を包む): `notes` を受けて `audio` を出す。遅れは音源が返す (クラップの前打ち・oversample。D7)
 pub(crate) struct Inst {
     pub inst: Box<dyn InstrumentRt>,
     pub params: Params,
-    pub latency: usize,
-    /// クラップの前打ちの長さ (ノートオンの `pre` に渡す。D7)
-    pub pre: u32,
     pub ev: Events,
 }
 
@@ -981,7 +982,7 @@ impl Node for Inst {
         vec![("audio".into(), Kind::Stereo)]
     }
     fn latency(&self) -> usize {
-        self.latency
+        self.inst.latency() as usize
     }
     fn run(&mut self, ch: &Chunk, ins: &[Option<&Buf>], outs: &mut [Buf]) {
         let notes = ins[0].map_or(&[][..], Buf::events);
@@ -999,15 +1000,7 @@ impl Node for Inst {
                 push_sets(&mut self.ev, &self.params, &ins[1..], b0 + at, at as u32);
                 self.ev.push((at as u32, BlockEvent::Control(*cx)));
                 let end = (b0 + at + CTRL).min(b0 + n);
-                while let Some(&(t, mut e)) = notes.get(ni)
-                    && (t as usize) < end
-                {
-                    if let BlockEvent::NoteOn { pre, .. } = &mut e {
-                        *pre = self.pre;
-                    }
-                    self.ev.push((t - b0 as u32, e));
-                    ni += 1;
-                }
+                push_notes(&mut self.ev, notes, &mut ni, b0, end);
             }
             let (bl, br) = (&mut ol[b0..b0 + n], &mut or[b0..b0 + n]);
             bl.fill(0.0);
@@ -1017,22 +1010,21 @@ impl Node for Inst {
     }
 }
 
-/// エフェクト (今の `Fx` を包む): `audio` を受けて `audio` を出す。検出信号の種類は `sidechain` も受ける
-/// (duck・notepan のトリガーは作る時に渡してある。音楽の時刻で比べるので、Ctx を揃えれば揃う)
+/// エフェクト (SDK の `Effect` を包む): `audio` を受けて `audio` を出す。種類が宣言したほかの入力ポートを 1 つまで受ける
+/// (ステレオの値は `process` の `sc` に (comp の `sidechain`)、イベントは出来事の欄に (duck・notepan の `triggers`))
 pub(crate) struct Effect {
     pub fx: Fx,
-    /// `sidechain` のポートを持つか (`Source::Signal` の種類)
-    pub sidechain: bool,
+    /// ほかの入力ポート (名前, 型)
+    pub extra: Option<(String, Kind)>,
     pub params: Params,
-    pub latency: usize,
     pub ev: Events,
 }
 
 impl Node for Effect {
     fn inputs(&self) -> Vec<Port> {
         let mut p = vec![Port::new("audio", Kind::Stereo)];
-        if self.sidechain {
-            p.push(Port::new("sidechain", Kind::Stereo));
+        if let Some((name, kind)) = &self.extra {
+            p.push(Port::new(name.clone(), *kind));
         }
         p.extend(param_ports(&self.params));
         p
@@ -1041,11 +1033,16 @@ impl Node for Effect {
         vec![("audio".into(), Kind::Stereo)]
     }
     fn latency(&self) -> usize {
-        self.latency
+        self.fx.latency()
     }
     fn run(&mut self, ch: &Chunk, ins: &[Option<&Buf>], outs: &mut [Buf]) {
-        let sc = if self.sidechain { ins[1] } else { None };
-        let params = &ins[1 + self.sidechain as usize..];
+        let x = self.extra.as_ref().and_then(|_| ins[1]);
+        let (sc, notes) = match x {
+            Some(Buf::Events(e)) => (None, &e[..]),
+            x => (x, &[][..]),
+        };
+        let mut ni = 0;
+        let params = &ins[1 + self.extra.is_some() as usize..];
         let [xl, xr] = stereo(ins[0], ch.n);
         let [ol, or] = outs[0].value_mut() else {
             unreachable!()
@@ -1058,6 +1055,8 @@ impl Node for Effect {
                 let at = j * CTRL;
                 push_sets(&mut self.ev, &self.params, params, b0 + at, at as u32);
                 self.ev.push((at as u32, BlockEvent::Control(*cx)));
+                let end = (b0 + at + CTRL).min(b0 + n);
+                push_notes(&mut self.ev, notes, &mut ni, b0, end);
             }
             let (bl, br) = (&mut ol[b0..b0 + n], &mut or[b0..b0 + n]);
             bl.copy_from_slice(&xl[b0..b0 + n]);
@@ -1325,12 +1324,15 @@ impl Node for Renderer {
     fn run(&mut self, _: &Chunk, _: &[Option<&Buf>], _: &mut [Buf]) {}
 }
 
-/// 純粋な遅れ (エンジンが揃えのために辺に挟む)。曲頭からの `samples` の間は無音 (パラメータは値なし)
+/// 純粋な遅れ (エンジンが揃えのために辺に挟む)。曲頭からの `samples` の間は無音 (パラメータは値なし)。イベントはその位置を `samples` だけ遅らせる
 struct Lag {
     kind: Kind,
     /// チャンネルごとの輪
     ring: Vec<Vec<f32>>,
     at: usize,
+    /// イベントの遅れ (サンプル) と、まだ出していないもの (出す描画の位置, 出来事)
+    samples: u64,
+    queue: VecDeque<(u64, BlockEvent)>,
 }
 
 impl Lag {
@@ -1340,8 +1342,13 @@ impl Lag {
         let init = if kind == Kind::Mono { f32::NAN } else { 0.0 };
         Lag {
             kind,
-            ring: vec![vec![init; samples]; ch],
+            ring: match kind {
+                Kind::Events => vec![],
+                _ => vec![vec![init; samples]; ch],
+            },
             at: 0,
+            samples: samples as u64,
+            queue: VecDeque::new(),
         }
     }
 }
@@ -1354,6 +1361,21 @@ impl Node for Lag {
         vec![("audio".into(), self.kind)]
     }
     fn run(&mut self, ch: &Chunk, ins: &[Option<&Buf>], outs: &mut [Buf]) {
+        if let Buf::Events(y) = &mut outs[0] {
+            let x = ins[0].unwrap().events();
+            let end = ch.p0 + ch.n as u64;
+            let lag = self.samples;
+            self.queue
+                .extend(x.iter().map(|&(t, e)| (ch.p0 + t as u64 + lag, e)));
+            y.clear();
+            while let Some(&(t, e)) = self.queue.front()
+                && t < end
+            {
+                y.push(((t - ch.p0) as u32, e));
+                self.queue.pop_front();
+            }
+            return;
+        }
         let x = ins[0].unwrap().value();
         let y = outs[0].value_mut();
         let len = self.ring[0].len();

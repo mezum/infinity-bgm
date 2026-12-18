@@ -16,7 +16,6 @@ use crate::score::{
     Placement, PortRef, Score, Section, TempoChange, default_meter, flow_drum, flow_items,
     is_default, one,
 };
-use ibgm_sdk::Source;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 
@@ -410,13 +409,10 @@ impl Draft {
         i: usize,
         last: &dyn Fn(usize) -> String,
     ) -> Result<(FxSpec, Vec<(String, PortRef)>), String> {
-        let kind = spec.kind();
         let src = match spec.source() {
             None => return Ok((spec.clone(), vec![])),
-            Some("") => match kind.source() {
-                Source::Notes {
-                    self_if_empty: true,
-                } => Some(me.ok_or_else(|| {
+            Some("") => match spec {
+                FxSpec::Notepan(_) => Some(me.ok_or_else(|| {
                     format!(
                         "{path}.fx[{i}]: マスターの {} には source が必要です",
                         spec.name()
@@ -435,7 +431,7 @@ impl Draft {
         };
         let mut ins = vec![];
         if let Some(s) = src {
-            if kind.source() == Source::Signal {
+            if matches!(spec, FxSpec::Comp(_)) {
                 if Some(s) == me {
                     return Err(format!(
                         "{path}.fx[{i}]: {} の source に自分自身は指定できません (省略すると自分の入力で検出します)",
@@ -504,10 +500,8 @@ impl Draft {
                         .map(|(_, r)| {
                             let g = by_id.get(r.node.as_str()).map_or("", |x| x.group.as_str());
                             // notepan の省略 (自分のトラック) は空に戻す
-                            match spec.kind().source() {
-                                Source::Notes {
-                                    self_if_empty: true,
-                                } if g == n.group => "",
+                            match spec {
+                                FxSpec::Notepan(_) if g == n.group => "",
                                 _ => g,
                             }
                         });

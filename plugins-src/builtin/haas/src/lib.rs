@@ -23,7 +23,7 @@ impl EffectKind for Haas {
         const P: &[ParamDesc] = &[num("time", 12.0), num("mix", 1.0)];
         P
     }
-    fn create(&self, p: &ParamMap, sr: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, sr: f32) -> Result<Box<dyn Effect>, String> {
         Ok(Box::new(HaasFx {
             time: p.num("time")?,
             mix: p.num("mix")?,

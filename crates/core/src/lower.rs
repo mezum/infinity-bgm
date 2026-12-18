@@ -1,15 +1,17 @@
 //! 配線の譜面 (`nodes`) → エンジンのノード (docs/node_graph.md 4 章)。
 //!
 //! 譜面のノード 1 つがエンジンのノード 1 つ (並びも同じなので、配線のエラーの `nodes[番号]` は譜面の番号)。
-//! duck・notepan の `triggers` は、今は作る時に渡す (相手は track の `notes` だけ。ポートにするのは段 4)。
-//! 音源の乱数の種は「音源の中で何番目か」から今と同じ式で作る (N3)。クラップの前打ちは音源の遅れにする (D7)。
+//! エフェクトの `sidechain`・`triggers` は種類が宣言した入力ポート (SDK の `EffectKind::inputs`)。
+//! 音源の乱数の種は「音源の中で何番目か」から今と同じ式で作る (N3)。遅れ (クラップの前打ち・oversample) は音源・エフェクトが返す (D7)。
 
 use crate::fx::{BandLimit, Fx, Limiter, LookaheadLimiter};
-use crate::graph::{Band, Effect, Fader, Gain, Inst, Limit, Mixer, NodeDef, Ref, Renderer, Track};
-use crate::render::{Ev, Event, Resolved};
-use crate::score::{Instrument, NodeKind, Score};
+use crate::graph::{
+    Band, Effect, Fader, Gain, Inst, Kind, Limit, Mixer, NodeDef, Ref, Renderer, Track,
+};
+use crate::render::{Event, Resolved};
+use crate::score::{NodeKind, Score};
 use crate::synth::{new_instrument, param_index};
-use ibgm_sdk::Source;
+use ibgm_sdk::{Channels, PortType};
 use std::collections::HashMap;
 
 /// 下ろしたノードと、警告 (renderer の直前が limiter でない。4.12)
@@ -64,61 +66,31 @@ pub(crate) fn lower(
                     ^ insts.wrapping_mul(0x9E37_79B9);
                 let rt = new_instrument(inst, seed, sr).map_err(|e| format!("{at}: {e}"))?;
                 let params = params(n, &at, |p| param_index(inst, p), &mut errs);
-                // 音源の遅れ: シンセの oversample と、クラップの前打ち (D7)
-                let pre = match inst {
-                    Instrument::Drum(d) => (d.preroll() * sr) as u32,
-                    _ => 0,
-                };
-                let latency = pre as usize
-                    + match inst {
-                        Instrument::Synth(p) if p.oversample => ibgm_dsp::os::DOWN4_DELAY,
-                        _ => 0,
-                    };
                 Box::new(Inst {
                     inst: rt,
                     params,
-                    latency,
-                    pre,
                     ev: vec![],
                 })
             }
             NodeKind::Fx(spec) => {
-                // triggers: 相手の track のノートの開始位置
-                let mut trig = vec![];
-                if let Some(k) = ins.iter().position(|(p, _)| p == "triggers") {
-                    let (_, r) = ins.remove(k);
-                    let notes = spec.kind().source() != Source::None
-                        && spec.kind().source() != Source::Signal;
-                    match by_id.get(r.node.as_str()) {
-                        _ if !notes => errs.push(format!(
-                            "{at}.in: ポート 'triggers' はありません ({} はノートで動く種類ではありません)",
-                            spec.name()
-                        )),
-                        Some(&s)
-                            if matches!(score.nodes[s].kind, NodeKind::Track { .. })
-                                && r.out.as_deref().is_none_or(|o| o == "notes")
-                                && r.index == 0
-                                && r.ch.is_none() =>
-                        {
-                            trig = events[s]
-                                .iter()
-                                .filter(|e| matches!(e.ev, Ev::On { .. }))
-                                .map(|e| e.frame)
-                                .collect();
-                            trig.dedup();
-                        }
-                        _ => errs.push(format!(
-                            "{at}.in.triggers: '{r}' は track のノードの notes にしてください (今は track の音符だけをつなげます)"
-                        )),
-                    }
-                }
-                let fx = Fx::new(spec, sr, trig).map_err(|e| format!("{at}: {e}"))?;
+                let fx = Fx::new(spec, sr).map_err(|e| format!("{at}: {e}"))?;
                 let params = params(n, &at, |p| fx.index(p), &mut errs);
+                let extra = spec.kind().inputs().first().map(|p| {
+                    let kind = match p.ty {
+                        PortType::Events => Kind::Events,
+                        PortType::Value {
+                            channels: Channels::Mono,
+                        } => Kind::Mono,
+                        PortType::Value {
+                            channels: Channels::Stereo,
+                        } => Kind::Stereo,
+                    };
+                    (p.name.to_string(), kind)
+                });
                 Box::new(Effect {
-                    sidechain: spec.kind().source() == Source::Signal,
                     fx,
+                    extra,
                     params,
-                    latency: spec.latency(),
                     ev: vec![],
                 })
             }

@@ -27,7 +27,7 @@ impl EffectKind for Ringmod {
         ];
         P
     }
-    fn create(&self, p: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
         Ok(Box::new(RingmodFx {
             freq: p.num("freq")?,
             wave: wave(p)?,

@@ -4,16 +4,18 @@
 //! 境界 (ABI。インポートは無し、関数は全部ゲストが公開する):
 //! - `ibgm_init() -> u64`: 登録簿を作り、マニフェスト (下) の (ptr << 32 | len) を返す
 //! - `ibgm_alloc(n) -> ptr`: 本体が書くバッファ (パラメータ・トリガー) を確保する
-//! - `ibgm_create(kind, sr, seed, pp, pn, tp, tn) -> u64`: 種類の番号 (マニフェストの並び) の実行時のものを作る。
-//!   パラメータは `params()` の並びで (`pp`, `pn` バイト。符号化は [`decode_params`])、トリガーは u64 の並び (`tp`, `tn` 個)。
-//!   成功は 0、失敗はエラー文の (ptr << 32 | len)
+//! - `ibgm_create(kind, sr, seed, pp, pn) -> u64`: 種類の番号 (マニフェストの並び) の実行時のものを作る。
+//!   パラメータは `params()` の並びで (`pp`, `pn` バイト。符号化は [`decode_params`])。
+//!   成功は `CREATED | 遅れ` (遅れはサンプル数。[`CREATED`])、失敗はエラー文の (ptr << 32 | len)
 //! - `ibgm_io() -> ptr`: 入出力のバッファ `[f32; 4 * MAX_BLOCK]` (l, r, sc の l, sc の r) と、その後ろに出来事の欄
 //!   `[[u32; 8]; MAX_EVENTS]` (符号化は [`encode_event`])
 //! - `ibgm_run(n, flags, nev)`: 本体の描画はこれだけを呼ぶ。出来事の欄の nev 個を挟みながら n サンプルを
-//!   `Effect::run` (io の l・r をその場で) か `Instrument::run` (io の l・r に書く) に渡す。flags の 1 = sc あり
+//!   `Effect::run` (io の l・r をその場で) か `Instrument::run` (io の l・r に書く) に渡す。flags の 1 = sc あり。
+//!   エフェクトのイベントの入力ポート (`triggers`) の出来事も、同じ欄に `NoteOn`・`NoteOff` で入る
 //! - `ibgm_set(i, v)`・`ibgm_control(sr, spb, beat, frame)`
 //! - エフェクト: `ibgm_process(n, flags, sr, spb, beat, frame, cframe)` (io の l・r をその場で)
-//! - 音源: `ibgm_note_on(id, midi (NaN なら None), vel, legato, len, pre)`・`ibgm_note_off(id)`・
+//! - `ibgm_note_on(id, midi (NaN なら None), vel, legato, len)`・`ibgm_note_off(id)` (エフェクトは `Effect::event` に渡す)
+//! - 音源:
 //!   `ibgm_render(n, flags, sr, spb, beat, cframe)` (io の l・r に書く)
 //! - flags: 1 = sc あり、2 = 先に `control` を呼ぶ (その Ctx の frame は cframe)。呼び出しの回数を半分にするため、
 //!   本体は `control` を次の `process`・`render` に載せて送る
@@ -21,12 +23,13 @@
 //! 1 つの WASM のインスタンスが持つ実行時のものは 1 つだけ (本体はエフェクト・音源ごとにインスタンスを作る)。
 //!
 //! マニフェスト (UTF-8、1 行 1 項目、タブ区切り):
-//! `sdk <版>` / `effect <名前> <none|signal|notes|notes_self>` / `instrument <名前>` /
-//! `param <名前> <num|int|bool|text|choice> <既定値> [<選択肢>…]` (param は直前の種類のもの)
+//! `sdk <版>` / `effect <名前>` / `instrument <名前>` /
+//! `param <名前> <num|int|bool|text|choice> <既定値> [<選択肢>…]` / `in <名前> <value2|value1|events> <番号の長さ|param:名前> [required]`
+//! (param・in は直前の種類のもの。in は `audio`・数値のパラメータのほかの入力ポート)
 
 use crate::{
-    BlockEvent, Ctx, Effect, Instrument, MAX_BLOCK, Param, ParamDesc, ParamMap, Registry, Source,
-    Value,
+    BlockEvent, Channels, Count, Ctx, Effect, Instrument, MAX_BLOCK, Param, ParamDesc, ParamMap,
+    PortDesc, PortType, Registry, Value,
 };
 use std::cell::UnsafeCell;
 
@@ -55,6 +58,8 @@ unsafe impl<T> Sync for Global<T> {}
 static G: Global<Option<Guest>> = Global(UnsafeCell::new(None));
 /// `ibgm_run` で 1 回に渡せる出来事の数の上限 (超えるときは本体が `set`・`control`・`process` などに分けて呼ぶ)
 pub const MAX_EVENTS: usize = 512;
+/// `ibgm_create` の成功の印 (下位 32 ビットが遅れ。エラー文の位置 (ptr << 32) は 2^63 に届かない)
+pub const CREATED: u64 = 1 << 63;
 
 #[repr(C)]
 struct Io {
@@ -94,10 +99,9 @@ pub fn encode_event(at: u32, e: &BlockEvent) -> [u32; 8] {
             vel,
             legato,
             len,
-            pre,
         } => {
             let m = midi.unwrap_or(f32::NAN).to_bits();
-            [at, 2, id, m, vel.to_bits(), legato as u32, len, pre]
+            [at, 2, id, m, vel.to_bits(), legato as u32, len, 0]
         }
         BlockEvent::NoteOff(id) => [at, 3, id, 0, 0, 0, 0, 0],
     }
@@ -121,7 +125,6 @@ pub fn decode_event(w: &[u32; 8]) -> Option<(u32, BlockEvent)> {
             vel: f(w[4]),
             legato: w[5] != 0,
             len: w[6],
-            pre: w[7],
         },
         3 => BlockEvent::NoteOff(w[2]),
         _ => return None,
@@ -153,18 +156,9 @@ pub fn init(register: fn(&mut Registry) -> Result<(), String>) -> u64 {
         }
     };
     for k in reg.effects() {
-        let src = match k.source() {
-            Source::None => "none",
-            Source::Signal => "signal",
-            Source::Notes {
-                self_if_empty: false,
-            } => "notes",
-            Source::Notes {
-                self_if_empty: true,
-            } => "notes_self",
-        };
-        m.push_str(&format!("effect\t{}\t{src}\n", k.name()));
+        m.push_str(&format!("effect\t{}\n", k.name()));
         param_lines(&mut m, k.params());
+        m.push_str(&port_lines("in", k.inputs()));
         kinds += 1;
     }
     for k in reg.instruments() {
@@ -190,6 +184,29 @@ pub fn init(register: fn(&mut Registry) -> Result<(), String>) -> u64 {
         })
     };
     pack(&g().msg)
+}
+
+/// ポートの宣言のマニフェストの行 (`in`・`out`)
+pub fn port_lines(head: &str, ports: &[PortDesc]) -> String {
+    let mut m = String::new();
+    for p in ports {
+        let ty = match p.ty {
+            PortType::Value {
+                channels: Channels::Stereo,
+            } => "value2",
+            PortType::Value {
+                channels: Channels::Mono,
+            } => "value1",
+            PortType::Events => "events",
+        };
+        let count = match p.count {
+            Count::Fixed(n) => n.to_string(),
+            Count::Param(s) => format!("param:{s}"),
+        };
+        let req = if p.required { "\trequired" } else { "" };
+        m.push_str(&format!("{head}\t{}\t{ty}\t{count}{req}\n", p.name));
+    }
+    m
 }
 
 pub fn alloc(n: u32) -> *mut u8 {
@@ -250,30 +267,17 @@ pub fn encode_params(p: &ParamMap) -> Vec<u8> {
 }
 
 /// # Safety
-/// pp・tp は本体が `alloc` で確保して書いた範囲
-pub unsafe fn create(
-    kind: u32,
-    sr: f32,
-    seed: u32,
-    pp: *const u8,
-    pn: u32,
-    tp: *const u64,
-    tn: u32,
-) -> u64 {
+/// pp は本体が `alloc` で確保して書いた範囲
+pub unsafe fn create(kind: u32, sr: f32, seed: u32, pp: *const u8, pn: u32) -> u64 {
     let g = g();
     // SAFETY: 呼び出し側の約束
-    let (pb, trig) = unsafe {
-        (
-            std::slice::from_raw_parts(pp, pn as usize),
-            std::slice::from_raw_parts(tp, tn as usize).to_vec(),
-        )
-    };
+    let pb = unsafe { std::slice::from_raw_parts(pp, pn as usize) };
     let kind = kind as usize;
     let n_fx = g.reg.effects().count();
     let r = if kind < n_fx {
         let k = g.reg.effects().nth(kind).unwrap();
         decode_params(k.params(), pb)
-            .and_then(|p| k.create(&p, sr, trig))
+            .and_then(|p| k.create(&p, sr))
             .map(Rt::Fx)
     } else if kind < g.kinds {
         let k = g.reg.instruments().nth(kind - n_fx).unwrap();
@@ -285,8 +289,12 @@ pub unsafe fn create(
     };
     match r {
         Ok(rt) => {
+            let lat = match &rt {
+                Rt::Fx(f) => f.latency(),
+                Rt::Inst(x) => x.latency(),
+            };
             g.rt = Some(rt);
-            0
+            CREATED | lat as u64
         }
         Err(e) => {
             g.msg = e;
@@ -359,16 +367,26 @@ pub fn process(n: u32, flags: u32, sr: f32, spb: f32, beat: f64, frame: u64, cfr
     }
 }
 
-pub fn note_on(id: u32, midi: f32, vel: f32, legato: u32, len: u32, pre: u32) {
-    if let Some(Rt::Inst(x)) = &mut g().rt {
-        let midi = (!midi.is_nan()).then_some(midi);
-        x.note_on(id, midi, vel, legato != 0, len, pre);
+pub fn note_on(id: u32, midi: f32, vel: f32, legato: u32, len: u32) {
+    let midi = (!midi.is_nan()).then_some(midi);
+    match &mut g().rt {
+        Some(Rt::Inst(x)) => x.note_on(id, midi, vel, legato != 0, len),
+        Some(Rt::Fx(f)) => f.event(&BlockEvent::NoteOn {
+            id,
+            midi,
+            vel,
+            legato: legato != 0,
+            len,
+        }),
+        None => {}
     }
 }
 
 pub fn note_off(id: u32) {
-    if let Some(Rt::Inst(x)) = &mut g().rt {
-        x.note_off(id);
+    match &mut g().rt {
+        Some(Rt::Inst(x)) => x.note_off(id),
+        Some(Rt::Fx(f)) => f.event(&BlockEvent::NoteOff(id)),
+        None => {}
     }
 }
 
@@ -407,10 +425,8 @@ macro_rules! export_plugin {
                 seed: u32,
                 pp: *const u8,
                 pn: u32,
-                tp: *const u64,
-                tn: u32,
             ) -> u64 {
-                unsafe { g::create(kind, sr, seed, pp, pn, tp, tn) }
+                unsafe { g::create(kind, sr, seed, pp, pn) }
             }
             #[unsafe(no_mangle)]
             extern "C" fn ibgm_io() -> *mut f32 {
@@ -441,15 +457,8 @@ macro_rules! export_plugin {
                 g::process(n, flags, sr, spb, beat, frame, cframe)
             }
             #[unsafe(no_mangle)]
-            extern "C" fn ibgm_note_on(
-                id: u32,
-                midi: f32,
-                vel: f32,
-                legato: u32,
-                len: u32,
-                pre: u32,
-            ) {
-                g::note_on(id, midi, vel, legato, len, pre)
+            extern "C" fn ibgm_note_on(id: u32, midi: f32, vel: f32, legato: u32, len: u32) {
+                g::note_on(id, midi, vel, legato, len)
             }
             #[unsafe(no_mangle)]
             extern "C" fn ibgm_note_off(id: u32) {
@@ -523,7 +532,6 @@ mod tests {
                     vel: 0.8,
                     legato: true,
                     len: 4800,
-                    pre: 12,
                 },
             ),
             (
@@ -534,7 +542,6 @@ mod tests {
                     vel: 1.0,
                     legato: false,
                     len: 1,
-                    pre: 0,
                 },
             ),
             (255, BlockEvent::NoteOff(9)),

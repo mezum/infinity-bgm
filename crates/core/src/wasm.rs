@@ -9,10 +9,10 @@
 //! - 第三者のものだけ、1 回の呼び出しに時間の上限 (epoch。約 1 秒) を掛ける。組み込みは掛けない (掛けると遅くなるため)。
 //! - メモリの上限はインスタンスごとに 64 MiB。
 
-use ibgm_sdk::guest::{MAX_EVENTS, encode_event, encode_params};
+use ibgm_sdk::guest::{CREATED, MAX_EVENTS, encode_event, encode_params};
 use ibgm_sdk::{
-    BlockEvent, Ctx, Effect, EffectKind, Instrument, InstrumentKind, MAX_BLOCK, Param, ParamDesc,
-    ParamMap, SDK_VERSION, Source,
+    BlockEvent, Channels, Count, Ctx, Effect, EffectKind, Instrument, InstrumentKind, MAX_BLOCK,
+    Param, ParamDesc, ParamMap, PortDesc, PortType, SDK_VERSION,
 };
 use std::sync::{Arc, LazyLock};
 use wasmtime::{
@@ -125,26 +125,37 @@ pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, Stri
         Some(["error", e]) => return Err(format!("登録に失敗しました: {e}")),
         _ => return Err("マニフェストの頭が `sdk` ではありません".into()),
     }
-    // (種類, 名前, Source, パラメータ)
-    let mut kinds: Vec<(bool, String, Source, Vec<ParamDesc>)> = vec![];
+    // (音源か, 名前, パラメータ, 入力ポート)
+    let mut kinds: Vec<(bool, String, Vec<ParamDesc>, Vec<PortDesc>)> = vec![];
     for l in lines {
         let leak = |s: &str| -> &'static str { Box::leak(s.into()) };
         match l.as_slice() {
-            ["effect", name, src] => {
-                let src = match *src {
-                    "none" => Source::None,
-                    "signal" => Source::Signal,
-                    "notes" => Source::Notes {
-                        self_if_empty: false,
-                    },
-                    "notes_self" => Source::Notes {
-                        self_if_empty: true,
-                    },
-                    s => return Err(format!("source '{s}' は知りません")),
+            ["effect", name] => kinds.push((false, name.to_string(), vec![], vec![])),
+            ["instrument", name] => kinds.push((true, name.to_string(), vec![], vec![])),
+            ["in", name, rest @ ..] => {
+                let port = port_line(name, rest)?;
+                let Some(k) = kinds.last_mut() else {
+                    return Err("種類の前に in があります".into());
                 };
-                kinds.push((false, name.to_string(), src, vec![]));
+                // 単純な形 (Effect) は、ステレオの値 1 本かイベント 1 本の、番号 1 つの入力を 1 つまで (SDK の `EffectKind::inputs`)
+                let simple = matches!(
+                    port.ty,
+                    PortType::Value {
+                        channels: Channels::Stereo
+                    } | PortType::Events
+                ) && port.count == Count::Fixed(1)
+                    && !port.required;
+                if k.0 || !k.3.is_empty() || !simple {
+                    return Err(format!(
+                        "'{}' の入力 '{name}' は単純な形のエフェクトでは使えません (ステレオの値 1 本かイベント 1 本を 1 つまで)",
+                        k.1
+                    ));
+                }
+                k.3.push(PortDesc {
+                    name: leak(name),
+                    ..port
+                });
             }
-            ["instrument", name] => kinds.push((true, name.to_string(), Source::None, vec![])),
             ["param", name, ty, rest @ ..] => {
                 let bad = || format!("パラメータ '{name}' の既定値が読めません");
                 let v = rest.first().copied().unwrap_or("");
@@ -165,7 +176,7 @@ pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, Stri
                 let Some(k) = kinds.last_mut() else {
                     return Err("種類の前に param があります".into());
                 };
-                k.3.push(ParamDesc {
+                k.2.push(ParamDesc {
                     name: leak(name),
                     default,
                 });
@@ -174,7 +185,7 @@ pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, Stri
         }
     }
     let mut out = vec![];
-    for (index, (inst, name, source, params)) in kinds.into_iter().enumerate() {
+    for (index, (inst, name, params, inputs)) in kinds.into_iter().enumerate() {
         if let Some(p) = prefix
             && !name.strip_prefix(p).is_some_and(crate::plugins::valid_part)
         {
@@ -185,7 +196,7 @@ pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, Stri
         let k = WasmKind {
             name: Box::leak(name.into()),
             params: Box::leak(params.into_boxed_slice()),
-            source,
+            inputs: Box::leak(inputs.into_boxed_slice()),
             plugin: plugin.clone(),
             index: index as u32,
         };
@@ -193,6 +204,37 @@ pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, Stri
         out.push(if inst { Kind::Inst(k) } else { Kind::Fx(k) });
     }
     Ok(out)
+}
+
+/// マニフェストの `in`・`out` の行の残り (`<value2|value1|events> <番号の長さ|param:名前> [required]`)。名前は呼び出し側が付ける
+fn port_line(name: &str, rest: &[&str]) -> Result<PortDesc, String> {
+    let bad = || format!("ポート '{name}' の行が読めません: {}", rest.join(" "));
+    let ty = match rest.first() {
+        Some(&"value2") => PortType::Value {
+            channels: Channels::Stereo,
+        },
+        Some(&"value1") => PortType::Value {
+            channels: Channels::Mono,
+        },
+        Some(&"events") => PortType::Events,
+        _ => return Err(bad()),
+    };
+    let count = match rest.get(1).map(|c| c.strip_prefix("param:")) {
+        Some(Some(p)) => Count::Param(Box::leak(p.into())),
+        Some(None) => Count::Fixed(rest[1].parse().map_err(|_| bad())?),
+        None => return Err(bad()),
+    };
+    let required = match rest.get(2..) {
+        Some([]) => false,
+        Some(["required"]) => true,
+        _ => return Err(bad()),
+    };
+    Ok(PortDesc {
+        name: "",
+        ty,
+        count,
+        required,
+    })
 }
 
 /// "0.1.0" と "0.1.3" は同じ (0.x の間は minor の違いを破壊的変更とみなす。1.x からは major)
@@ -211,17 +253,17 @@ fn same_minor(a: &str, b: &str) -> bool {
 struct WasmKind {
     name: &'static str,
     params: &'static [ParamDesc],
-    source: Source,
+    inputs: &'static [PortDesc],
     plugin: Arc<Plugin>,
     /// マニフェストの並びの番号 (`ibgm_create` に渡す)
     index: u32,
 }
 
 impl WasmKind {
-    fn create(&self, p: &ParamMap, sr: f32, seed: u32, trig: &[u64]) -> Result<Rt, String> {
+    fn create(&self, p: &ParamMap, sr: f32, seed: u32) -> Result<Rt, String> {
         let mut rt = Rt::new(&self.plugin, self.name)?;
         rt.manifest()?;
-        rt.create(self.index, p, sr, seed, trig)?;
+        rt.create(self.index, p, sr, seed)?;
         Ok(rt)
     }
 }
@@ -233,11 +275,11 @@ impl EffectKind for WasmKind {
     fn params(&self) -> &[ParamDesc] {
         self.params
     }
-    fn source(&self) -> Source {
-        self.source
+    fn inputs(&self) -> &[PortDesc] {
+        self.inputs
     }
-    fn create(&self, p: &ParamMap, sr: f32, triggers: Vec<u64>) -> Result<Box<dyn Effect>, String> {
-        Ok(Box::new(WasmKind::create(self, p, sr, 1, &triggers)?))
+    fn create(&self, p: &ParamMap, sr: f32) -> Result<Box<dyn Effect>, String> {
+        Ok(Box::new(WasmKind::create(self, p, sr, 1)?))
     }
 }
 
@@ -249,7 +291,7 @@ impl InstrumentKind for WasmKind {
         self.params
     }
     fn create(&self, p: &ParamMap, sr: f32, seed: u32) -> Result<Box<dyn Instrument>, String> {
-        Ok(Box::new(WasmKind::create(self, p, sr, seed, &[])?))
+        Ok(Box::new(WasmKind::create(self, p, sr, seed)?))
     }
 }
 
@@ -265,11 +307,13 @@ struct Rt {
     dead: bool,
     /// 次の process・render に載せて送る control (呼び出しを減らす)
     pending: Option<Ctx>,
+    /// `ibgm_create` が返した遅れ
+    latency: u32,
     f: Funcs,
 }
 
-/// `ibgm_create` の引数 (kind, sr, seed, pp, pn, tp, tn)
-type CreateArgs = (u32, f32, u32, u32, u32, u32, u32);
+/// `ibgm_create` の引数 (kind, sr, seed, pp, pn)
+type CreateArgs = (u32, f32, u32, u32, u32);
 /// `ibgm_process` の引数 (n, flags, sr, spb, beat, frame, cframe)
 type ProcessArgs = (u32, u32, f32, f32, f64, u64, u64);
 /// `ibgm_run` の引数 (n, flags, nev)
@@ -283,7 +327,7 @@ struct Funcs {
     set: TypedFunc<(u32, f32), ()>,
     control: TypedFunc<(f32, f32, f64, u64), ()>,
     process: TypedFunc<ProcessArgs, ()>,
-    note_on: TypedFunc<(u32, f32, f32, u32, u32, u32), ()>,
+    note_on: TypedFunc<(u32, f32, f32, u32, u32), ()>,
     note_off: TypedFunc<u32, ()>,
     render: TypedFunc<(u32, u32, f32, f32, f64, u64), ()>,
     run: TypedFunc<RunArgs, ()>,
@@ -329,6 +373,7 @@ impl Rt {
             third_party: p.third_party,
             dead: false,
             pending: None,
+            latency: 0,
         };
         rt.io = rt.call(|_, s| io.call(s, ()))? as usize;
         if rt.io + IO_BYTES > rt.mem.data_size(&rt.store) {
@@ -399,22 +444,36 @@ impl Rt {
         Ok(p)
     }
 
-    fn create(
-        &mut self,
-        index: u32,
-        p: &ParamMap,
-        sr: f32,
-        seed: u32,
-        trig: &[u64],
-    ) -> Result<(), String> {
+    fn create(&mut self, index: u32, p: &ParamMap, sr: f32, seed: u32) -> Result<(), String> {
         let pb = encode_params(p);
         let pp = self.put(&pb)?;
-        let tb: Vec<u8> = trig.iter().flat_map(|t| t.to_le_bytes()).collect();
-        let tp = self.put(&tb)?;
-        let (pn, tn) = (pb.len() as u32, trig.len() as u32);
-        match self.call(|f, s| f.create.call(s, (index, sr, seed, pp, pn, tp, tn)))? {
-            0 => Ok(()),
+        let pn = pb.len() as u32;
+        match self.call(|f, s| f.create.call(s, (index, sr, seed, pp, pn)))? {
+            r if r & CREATED != 0 => {
+                self.latency = r as u32;
+                Ok(())
+            }
             e => Err(self.string(e)?),
+        }
+    }
+
+    fn note(&mut self, e: &BlockEvent) {
+        self.flush();
+        match *e {
+            BlockEvent::NoteOn {
+                id,
+                midi,
+                vel,
+                legato,
+                len,
+            } => {
+                let m = midi.unwrap_or(f32::NAN);
+                self.exec(|f, s| f.note_on.call(s, (id, m, vel, legato as u32, len)));
+            }
+            BlockEvent::NoteOff(id) => {
+                self.exec(|f, s| f.note_off.call(s, id));
+            }
+            _ => {}
         }
     }
 
@@ -504,6 +563,12 @@ impl Effect for Rt {
     fn set(&mut self, index: usize, v: f32) {
         self.set_param(index, v);
     }
+    fn event(&mut self, e: &BlockEvent) {
+        self.note(e);
+    }
+    fn latency(&self) -> u32 {
+        self.latency
+    }
     fn control(&mut self, c: &Ctx) {
         self.flush();
         self.pending = Some(*c);
@@ -547,14 +612,20 @@ impl Effect for Rt {
 }
 
 impl Instrument for Rt {
-    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32, pre: u32) {
-        self.flush();
-        let m = midi.unwrap_or(f32::NAN);
-        self.exec(|f, s| f.note_on.call(s, (id, m, vel, legato as u32, len, pre)));
+    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, legato: bool, len: u32) {
+        self.note(&BlockEvent::NoteOn {
+            id,
+            midi,
+            vel,
+            legato,
+            len,
+        });
     }
     fn note_off(&mut self, id: u32) {
-        self.flush();
-        self.exec(|f, s| f.note_off.call(s, id));
+        self.note(&BlockEvent::NoteOff(id));
+    }
+    fn latency(&self) -> u32 {
+        self.latency
     }
     fn set(&mut self, index: usize, v: f32) {
         self.set_param(index, v);
@@ -622,14 +693,14 @@ mod tests {
         (0..4800).map(|i| (i as f32 * 0.05).sin() * 0.5).collect()
     }
 
-    /// 組み込みの WASM のマニフェストが、ネイティブの種類と同じ名前・パラメータ・source を持つ (譜面の綴りと書き出しが変わらない)
+    /// 組み込みの WASM のマニフェストが、ネイティブの種類と同じ名前・パラメータ・入力ポートを持つ (譜面の綴りと書き出しが変わらない)
     #[test]
     fn wasm_builtin_manifest_matches_native() {
         let w = crate::plugins::wasm_kinds();
         for k in crate::fx::NATIVE {
             let x = fx(w.iter().find(|x| x.name() == k.name()).unwrap());
             assert_eq!(x.params(), k.params(), "{}", k.name());
-            assert_eq!(x.source(), k.source(), "{}", k.name());
+            assert_eq!(x.inputs(), k.inputs(), "{}", k.name());
         }
         for n in ["hardclip", "fm4"] {
             assert!(w.iter().any(|k| k.name() == n), "{n}");
@@ -655,7 +726,6 @@ mod tests {
             vel: 0.8,
             legato: false,
             len,
-            pre: 0,
         };
         let t0 = std::time::Instant::now();
         for b in 0..total / MAX_BLOCK {
@@ -857,16 +927,12 @@ mod tests {
                 .fold(0f32, f32::max);
             assert!(d < 1e-4, "{d}");
         };
-        let a = run(&mut *k.create(&p, 48_000.0, vec![]).unwrap(), &tone());
-        let b = run(&mut *native.create(&p, 48_000.0, vec![]).unwrap(), &tone());
+        let a = run(&mut *k.create(&p, 48_000.0).unwrap(), &tone());
+        let b = run(&mut *native.create(&p, 48_000.0).unwrap(), &tone());
         close(&a, &b);
         for many in [false, true] {
-            let a = run256(&mut *k.create(&p, 48_000.0, vec![]).unwrap(), &tone(), many);
-            let b = run256(
-                &mut *native.create(&p, 48_000.0, vec![]).unwrap(),
-                &tone(),
-                many,
-            );
+            let a = run256(&mut *k.create(&p, 48_000.0).unwrap(), &tone(), many);
+            let b = run256(&mut *native.create(&p, 48_000.0).unwrap(), &tone(), many);
             close(&a, &b);
         }
     }
@@ -878,12 +944,12 @@ mod tests {
         assert_eq!(k.name(), "example/basic/gain");
         let mut p = ParamMap::defaults(k.params());
         p.0[0].1 = Value::Num(0.5);
-        let y = run(&mut *k.create(&p, 48_000.0, vec![]).unwrap(), &tone());
+        let y = run(&mut *k.create(&p, 48_000.0).unwrap(), &tone());
         for (a, b) in tone().iter().zip(&y) {
             assert_eq!(a * 0.5, *b);
         }
         // オートメーション (set) が届く
-        let mut e = k.create(&p, 48_000.0, vec![]).unwrap();
+        let mut e = k.create(&p, 48_000.0).unwrap();
         e.set(0, 2.0);
         assert_eq!(run(&mut *e, &[0.25; 40]), vec![0.5; 40]);
     }
@@ -915,7 +981,7 @@ mod tests {
             p.0[1].1 = Value::Text(fail.into());
             let t = std::time::Instant::now();
             // 作ったのと別のスレッドで動かしても (描画のワーカー) トラップを受け止める
-            let mut e = k.create(&p, 48_000.0, vec![]).unwrap();
+            let mut e = k.create(&p, 48_000.0).unwrap();
             let y = std::thread::scope(|s| s.spawn(|| run(&mut *e, &tone())).join().unwrap());
             assert!(y.iter().all(|v| *v == 0.0), "{fail}");
             // 時間切れは 1 回だけ待つ (以後は呼ばない)

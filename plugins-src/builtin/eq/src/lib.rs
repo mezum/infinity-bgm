@@ -53,7 +53,7 @@ impl EffectKind for Eq {
         ];
         P
     }
-    fn create(&self, p: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
         let mut v = [0.0; 12];
         for (x, d) in v.iter_mut().zip(self.params()) {
             *x = p.num(d.name)?;

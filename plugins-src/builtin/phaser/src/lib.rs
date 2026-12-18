@@ -49,7 +49,7 @@ impl EffectKind for Phaser {
         ];
         P
     }
-    fn create(&self, p: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
         Ok(Box::new(PhaserFx {
             stages: p.int("stages")?,
             freq: p.num("freq")?,

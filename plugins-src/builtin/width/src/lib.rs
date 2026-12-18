@@ -19,7 +19,7 @@ impl EffectKind for Width {
         const P: &[ParamDesc] = &[num("amount", 1.0)];
         P
     }
-    fn create(&self, p: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
         Ok(Box::new(WidthFx {
             amount: p.num("amount")?,
         }))

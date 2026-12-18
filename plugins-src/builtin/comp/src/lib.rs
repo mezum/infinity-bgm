@@ -1,8 +1,8 @@
 //! 組み込みのエフェクト `comp` (`cargo xtask wasm` が plugins/builtin/comp/comp.wasm に置く)。
 //! パラメータの並び (`ParamDesc`) は譜面の書き出しの順、処理の計算の順番は PCM を決める (変えると既存の曲の音が変わる)
 
-use ibgm_dsp::params::{num, text};
-use ibgm_sdk::{Ctx, Effect, EffectKind, ParamDesc, ParamMap, Registry, Source};
+use ibgm_dsp::params::num;
+use ibgm_sdk::{Ctx, Effect, EffectKind, ParamDesc, ParamMap, PortDesc, Registry};
 
 #[inline]
 fn db_to_lin(db: f32) -> f32 {
@@ -10,7 +10,7 @@ fn db_to_lin(db: f32) -> f32 {
 }
 
 /// コンプレッサー (ピーク検出、ステレオリンク)。threshold / knee / makeup は dB、attack / release は ms。
-/// source にトラック名を書くと、そのトラックの信号 (fx 通過後・volume 前) で検出する (サイドチェイン)
+/// `sidechain` のポートにつないだ信号で検出する (サイドチェイン。つないでいなければ自分の入力で検出)
 pub struct Comp;
 
 struct CompFx {
@@ -42,14 +42,14 @@ impl EffectKind for Comp {
             num("knee", 6.0),
             num("makeup", 0.0),
             num("mix", 1.0),
-            text("source", ""),
         ];
         P
     }
-    fn source(&self) -> Source {
-        Source::Signal
+    fn inputs(&self) -> &[PortDesc] {
+        const I: &[PortDesc] = &[PortDesc::stereo("sidechain")];
+        I
     }
-    fn create(&self, p: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
         Ok(Box::new(CompFx {
             threshold: p.num("threshold")?,
             ratio: p.num("ratio")?,

@@ -331,8 +331,16 @@ impl InstrumentKind for DrumInst {
         drum_params()
     }
     fn create(&self, m: &ParamMap, sr: f32, seed: u32) -> Result<Box<dyn Instrument>, String> {
+        let p = Params::from_map(m)?;
+        // クラップの前打ち: 主バーストの前の窓の長さだけ、ノートより遅れて鳴らす (エンジンがほかの音と揃える。D7)
+        let pre = if p.kind == DrumKind::Clap && !p.reverse {
+            (p.kit.clap.win * sr) as u32
+        } else {
+            0
+        };
         Ok(Box::new(Drum {
-            p: Params::from_map(m)?,
+            p,
+            pre,
             voices: vec![DrumVoice::default(); 4],
             rev: vec![vec![]; 4],
             sr,
@@ -360,6 +368,8 @@ fn lfsr_short_step(s: &mut u32) -> f32 {
 
 struct Drum {
     p: Params,
+    /// クラップの前打ちの長さ (サンプル。遅れとして返す)
+    pre: u32,
     voices: Vec<DrumVoice>,
     /// 逆再生用のバッファ (ボイスごと。発音時に音長ぶんを合成して後ろから読む。容量は使い回す)
     rev: Vec<Vec<f32>>,
@@ -462,8 +472,12 @@ impl Instrument for Drum {
         }
     }
 
-    /// pre: ノートオンを拍より早めたサンプル数 (`preroll` から曲頭で切り詰めたもの)
-    fn note_on(&mut self, _: u32, midi: Option<f32>, vel: f32, _: bool, len: u32, pre: u32) {
+    fn latency(&self) -> u32 {
+        self.pre
+    }
+
+    fn note_on(&mut self, _: u32, midi: Option<f32>, vel: f32, _: bool, len: u32) {
+        let pre = self.pre;
         self.clock += 1;
         let vi = self
             .voices

@@ -257,7 +257,7 @@ impl Fm {
 }
 
 impl Instrument for Fm {
-    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, _: bool, _: u32, _: u32) {
+    fn note_on(&mut self, id: u32, midi: Option<f32>, vel: f32, _: bool, _: u32) {
         // 空いている声、無ければいちばん古い声
         let i = self
             .voices
@@ -405,7 +405,7 @@ mod tests {
                 inst.control(&ctx(f));
             }
             if f == 0 {
-                inst.note_on(1, Some(midi), 0.9, false, off as u32, 0);
+                inst.note_on(1, Some(midi), 0.9, false, off as u32);
             }
             if f == off {
                 inst.note_off(1);

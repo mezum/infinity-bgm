@@ -248,8 +248,6 @@ pub(crate) enum Ev {
         vel: f32,
         legato: bool,
         len: u32,
-        /// クラップの前打ちの長さ (音源はその分だけ前から鳴らす。frame は拍の位置のまま。D7)
-        pre: u32,
     },
     Off {
         id: u32,
@@ -272,14 +270,12 @@ impl Ev {
                 vel,
                 legato,
                 len,
-                pre,
             } => BlockEvent::NoteOn {
                 id,
                 midi,
                 vel,
                 legato,
                 len,
-                pre,
             },
             Ev::Off { id } => BlockEvent::NoteOff(id),
         }
@@ -492,7 +488,6 @@ impl Resolved<'_> {
                                 vel: n.vel,
                                 legato: n.legato,
                                 len,
-                                pre: 0,
                             },
                         });
                         evs.push(Event {
@@ -872,7 +867,6 @@ pub(crate) fn balance(vol: f32, pan: f32) -> (f32, f32) {
 mod tests {
     use super::*;
     use crate::draft::Draft;
-    use ibgm_sdk::Source;
 
     /// テストの譜面 (配線の形か、作曲のまとまり) を配線の譜面にする
     trait ToScore {
@@ -1448,7 +1442,7 @@ mod tests {
         }
         /// 1 回目は NaN、2 回目は過大、3 回目からは 0.5
         impl Rt for BadRt {
-            fn note_on(&mut self, _: u32, _: Option<f32>, _: f32, _: bool, _: u32, _: u32) {}
+            fn note_on(&mut self, _: u32, _: Option<f32>, _: f32, _: bool, _: u32) {}
             fn set(&mut self, _: usize, _: f32) {}
             fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
                 self.0 += 1;
@@ -1500,62 +1494,84 @@ mod tests {
         }
     }
 
-    /// プラグインの他トラックの参照 (`Source`): ノートの開始位置と、サイドチェインの検出元が本体から配線される
+    /// プラグインが宣言した入力ポート (`EffectKind::inputs`): イベントは `event` でその位置に、ステレオの値は `process` の `sc` に届く
     #[test]
-    fn plugin_source_is_wired() {
-        use ibgm_sdk::{Effect, EffectKind, Param, ParamDesc, ParamMap};
-        struct Probe(Source);
-        struct Nop;
+    fn plugin_ports_are_wired() {
+        use crate::score::{Node, NodeKind, PortRef};
+        use ibgm_sdk::{BlockEvent, Effect, EffectKind, ParamDesc, ParamMap, PortDesc};
+        struct Probe(&'static [PortDesc]);
+        /// `sc` があればそれを、無ければ無音を出し、イベントの後の区間の頭の左に 1 を書く
+        struct Mark(bool);
         impl EffectKind for Probe {
             fn name(&self) -> &str {
                 "test/probe"
             }
             fn params(&self) -> &[ParamDesc] {
-                &[ParamDesc {
-                    name: "source",
-                    default: Param::Text(""),
-                }]
+                &[]
             }
-            fn source(&self) -> Source {
+            fn inputs(&self) -> &[PortDesc] {
                 self.0
             }
-            /// 受け取ったノートの位置をエラーとして返す (テストで見るため)
-            fn create(&self, _: &ParamMap, _: f32, t: Vec<u64>) -> Result<Box<dyn Effect>, String> {
-                match self.0 {
-                    Source::Notes { .. } => Err(format!("triggers {t:?}")),
-                    _ => Ok(Box::new(Nop)),
+            fn create(&self, _: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
+                Ok(Box::new(Mark(false)))
+            }
+        }
+        impl Effect for Mark {
+            fn set(&mut self, _: usize, _: f32) {}
+            fn event(&mut self, e: &BlockEvent) {
+                self.0 |= matches!(e, BlockEvent::NoteOn { .. });
+            }
+            fn process(&mut self, l: &mut [f32], r: &mut [f32], sc: Option<[&[f32]; 2]>, _: &Ctx) {
+                match sc {
+                    Some([a, b]) => (l.copy_from_slice(a), r.copy_from_slice(b)),
+                    None => (l.fill(0.0), r.fill(0.0)),
+                };
+                if std::mem::take(&mut self.0) {
+                    l[0] = 1.0;
                 }
             }
         }
-        impl Effect for Nop {
-            fn set(&mut self, _: usize, _: f32) {}
-            fn process(&mut self, _: &mut [f32], _: &mut [f32], _: Option<[&[f32]; 2]>, _: &Ctx) {}
-        }
-        static NOTES: Probe = Probe(Source::Notes {
-            self_if_empty: true,
-        });
-        static SIGNAL: Probe = Probe(Source::Signal);
-        let with = |kind: &'static Probe, src: &str| {
-            let mut s = one_track("{ type: synth }", "");
-            let mut params = ParamMap::defaults(kind.params());
-            params.0[0].1 = ibgm_sdk::Value::Text(src.into());
-            s.tracks[1]
-                .fx
-                .push(FxSpec::Plugin(crate::fx::PluginFx { kind, params }));
+        static TRIG: Probe = Probe(&[PortDesc::events("triggers")]);
+        static SIDE: Probe = Probe(&[PortDesc::stereo("sidechain")]);
+        // renderer の前を probe (port は kind のポートにつなぐ) か、to にする
+        let with = |kind: Option<&'static Probe>, port: &str, to: &str| {
+            let mut s = low(&one_track("{ type: synth }", ""));
+            let out = s.nodes.iter_mut().find(|n| n.id == "out").unwrap();
+            out.ins[0].1 = PortRef::to(if kind.is_some() { "probe" } else { to });
+            if let Some(kind) = kind {
+                s.nodes.push(Node {
+                    id: "probe".into(),
+                    group: "probe".into(),
+                    kind: NodeKind::Fx(FxSpec::Plugin(crate::fx::PluginFx {
+                        kind,
+                        params: ParamMap(vec![]),
+                    })),
+                    ins: vec![
+                        ("audio".into(), PortRef::to("a/inst")),
+                        (port.into(), PortRef::to(to)),
+                    ],
+                    auto: vec![],
+                });
+            }
             s
         };
-        // kick は 1 拍ごと (120 bpm で 24000 サンプル) を 2 小節、a は 1 拍目の 1 音だけ
-        let e = renderer(&with(&NOTES, "kick")).err().unwrap();
-        assert!(
-            e.contains("nodes[5] (a/fx0): triggers [0, 24000, 48000"),
-            "{e}"
-        );
-        let e = renderer(&with(&NOTES, "")).err().unwrap();
-        assert!(e.ends_with("triggers [0]"), "{e}");
-        // 検出元は kick の fx 通過後・volume 前 (kick の fader の入力と同じ出力)
-        let r = renderer(&with(&SIGNAL, "kick")).unwrap();
-        assert_eq!(r.graph.wires("a/fx0")[1], r.graph.wires("kick/fader")[0]);
-        assert!(renderer(&with(&SIGNAL, "a")).is_err());
+        // kick は 1 拍ごと (120 bpm で 24000 サンプル) を 2 小節
+        let pcm = super::render(&with(Some(&TRIG), "triggers", "kick"))
+            .unwrap()
+            .pcm;
+        let at: Vec<usize> = (0..pcm.len() / 2).filter(|&i| pcm[2 * i] != 0.0).collect();
+        assert_eq!(at, (0..8).map(|k| k * 24_000).collect::<Vec<_>>());
+        // 検出元の信号がそのまま届く
+        let a = super::render(&with(Some(&SIDE), "sidechain", "kick/inst"))
+            .unwrap()
+            .pcm;
+        let b = super::render(&with(None, "", "kick/inst")).unwrap().pcm;
+        assert!(a.iter().any(|x| *x != 0.0) && a == b);
+        // 宣言していないポート
+        let e = Renderer::new(&with(Some(&SIDE), "triggers", "kick"))
+            .err()
+            .unwrap();
+        assert!(e.contains("ポート 'triggers' はありません"), "{e}");
         // 段 2 の書き出しの `source: ""` は読める (書いていないのと同じ)
         let y = EXAMPLE.replace(
             "type: duck, depth: 0.8, release: 0.45",
@@ -1823,7 +1839,7 @@ mod tests {
                     frame: (b * CTRL) as u64,
                 });
                 if b == 0 {
-                    i.note_on(1, Some(60.0), 0.8, false, 2400, 0);
+                    i.note_on(1, Some(60.0), 0.8, false, 2400);
                 }
                 i.render(&mut l, &mut r);
                 out.extend(l.iter().chain(&r));

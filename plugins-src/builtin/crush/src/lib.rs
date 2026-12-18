@@ -23,7 +23,7 @@ impl EffectKind for Crush {
         const P: &[ParamDesc] = &[num("bits", 8.0), num("downsample", 1.0), num("mix", 1.0)];
         P
     }
-    fn create(&self, p: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
         Ok(Box::new(CrushFx {
             bits: p.num("bits")?,
             downsample: p.num("downsample")?,

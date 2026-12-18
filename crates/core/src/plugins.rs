@@ -540,7 +540,7 @@ fn check_preset(p: &SynthParams) -> Result<(), String> {
         inst.control(&ctx(f));
         if f.is_multiple_of(24000) && f < 72000 {
             let m = 36.0 + 24.0 * (f / 24000) as f32;
-            inst.note_on(1 + f as u32, Some(m), 1.0, false, 19200, 0);
+            inst.note_on(1 + f as u32, Some(m), 1.0, false, 19200);
         }
         inst.render(&mut l, &mut r);
         if !sane(&l, &r) {
@@ -632,7 +632,7 @@ fn check_kit(d: &KitDef) -> Result<(), String> {
             let f = b * CTRL;
             inst.control(&ctx(f));
             if f == 0 {
-                inst.note_on(1, None, 1.0, false, 24000, 0);
+                inst.note_on(1, None, 1.0, false, 24000);
             }
             inst.render(&mut l, &mut r);
             if !sane(&l, &r) {
