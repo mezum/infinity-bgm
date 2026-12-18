@@ -184,6 +184,11 @@ pub struct GenreDef {
     pub setup: super::ending::SetupDef,
     /// ドロップの直前の全体の無音の上限 (拍。ユーザーの決定 2)。既定 2、ジャンルの表に 1 小節の無音があるジャンルは 4
     pub silence_max: u8,
+    /// 漸進型・グルーヴ型で、ビルドを通らない山の前 (ヴァース / ブレイク → ドロップ、8 小節以上) の最後の 4 小節に短いスネアロール
+    /// (4 分 → 32 分) を置く (compose.rs の `dance_section` の末尾)。false はロールの代わりに最後の 1 小節のフィルだけ
+    /// (ヴァースは今の `fills`、ブレイクにも 1 小節のフィル)。既定 true (今まで通り)。表にスネアロールの溜めの無いジャンル
+    /// (acid-house・deep-house・french-house・nu-disco、GitHub の issue #1〜#4)
+    pub groove_roll: bool,
 }
 
 impl GenreDef {
@@ -223,6 +228,7 @@ impl GenreDef {
         form_templates: &[],
         setup: super::ending::SetupDef::DRUMS,
         silence_max: 2,
+        groove_roll: true,
     };
 }
 
