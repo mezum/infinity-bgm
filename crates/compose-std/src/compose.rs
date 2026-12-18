@@ -563,6 +563,8 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
         f(&mut score, &plan);
     }
     transition::throws(&mut score, &plan);
+    // 残響の共有 (トラックのリバーブ・ディレイを 3 系統のバスへの送りに。ジャンルの `SoundDef::share`)
+    sound::space::apply(&mut score, &plan);
     scale_safe_arps(&mut score);
     quiet_pulse2_rubs(&mut score);
     score.mood = Some(crate::score::MoodInfo {
@@ -5099,6 +5101,7 @@ impl Builder {
                 fx,
                 from: vec![],
                 sends: vec![],
+                clips: vec![],
             }),
         }
     }
@@ -5313,6 +5316,11 @@ impl Builder {
             .iter()
             .flat_map(|t| t.clips.iter().map(|c| c.clip.as_str()))
             .chain(self.master.iter().map(|c| c.clip.as_str()))
+            .chain(
+                self.buses
+                    .iter()
+                    .flat_map(|b| b.clips.iter().map(|c| c.clip.as_str())),
+            )
             .collect();
         self.clips.retain(|k, _| used.contains(k.as_str()));
 

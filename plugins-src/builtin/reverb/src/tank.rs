@@ -364,10 +364,11 @@ impl Space {
         }
     }
 
-    /// 大きさ (size 0〜1) → RT60 (秒): plate 0.3〜2.0、hall 1.0〜5.0
+    /// 大きさ (size 0〜1) → RT60 (秒): plate 0.1 + 2.8·size^1.2 (0.1〜2.9)、hall 0.1 + 5.6·size^1.2 (0.1〜5.7)。
+    /// size 0 で尾がすぐ消える (ギャップの間に size を 0 へ下げるオートメーションで尾を切る)
     pub fn rt(hall: bool, size: f32) -> f32 {
-        let s = size.clamp(0.0, 1.0);
-        if hall { 1.0 + 4.0 * s } else { 0.3 + 1.7 * s }
+        let s = size.clamp(0.0, 1.0).powf(1.2);
+        if hall { 0.1 + 5.6 * s } else { 0.1 + 2.8 * s }
     }
 
     /// `early` は初期反射の量 (0〜1)

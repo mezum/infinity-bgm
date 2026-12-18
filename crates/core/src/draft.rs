@@ -87,6 +87,14 @@ pub struct Bus {
         serialize_with = "flow_items"
     )]
     pub sends: Vec<Send>,
+    /// バスのエフェクトのオートメーション (env clip の配置のみ。param は `fx.*`)。送る量のオートメーションは
+    /// 送る側のトラックの clips に `param: send.<バス>` で書く
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "flow_items"
+    )]
+    pub clips: Vec<Placement>,
 }
 
 /// バスへの送り
@@ -280,6 +288,17 @@ impl Draft {
         let mut routed = HashMap::new();
         for (bi, b) in self.buses.iter().enumerate() {
             let at = format!("buses[{bi}] ({})", b.name);
+            h.check_placements(&b.clips, &at, true, "param")?;
+            if let Some(p) = b
+                .clips
+                .iter()
+                .filter_map(|p| p.param.as_deref())
+                .find(|p| !p.starts_with("fx."))
+            {
+                return Err(format!(
+                    "{at}.clips: param '{p}' は使えません (バスのオートメーションはエフェクトの数値 fx.… だけです)"
+                ));
+            }
             if !names.insert(b.name.as_str()) {
                 return Err(format!(
                     "{at}: バスの名前 '{}' がトラックか別のバスと重なっています",
@@ -382,7 +401,14 @@ impl Draft {
                 ));
             }
             let id = |s: &str| format!("{name}/{s}");
-            let (clips, routes) = route_lanes(&t.clips, &t.fx, Some(&t.inst), name, &path)?;
+            let my_sends: Vec<(&str, String)> = sends
+                .iter()
+                .enumerate()
+                .filter(|x| x.1.0 == name)
+                .map(|(i, x)| (x.1, send_id(name, i)))
+                .collect();
+            let (clips, routes) =
+                route_lanes(&t.clips, &t.fx, Some(&t.inst), name, &path, &my_sends)?;
             let mut push = |nid: String, kind: NodeKind, ins: Vec<(String, PortRef)>| {
                 let auto = auto_of(&routes, &nid, name);
                 nodes.push(Node {
@@ -447,15 +473,21 @@ impl Draft {
                     "{path}: バスの名前 '{g}' は使えません (使えるのは a-z・0-9・_・-・/ で、master・master/…・out は不可)"
                 ));
             }
+            let lanes = format!("{g}/clips");
+            let (clips, routes) = route_lanes(&b.clips, &b.fx, None, g, &path, &[])?;
             let mut push = |nid: String, kind: NodeKind, ins: Vec<(String, PortRef)>| {
+                let auto = auto_of(&routes, &nid, &lanes);
                 nodes.push(Node {
                     group: g.into(),
                     id: nid,
                     kind,
                     ins,
-                    auto: vec![],
+                    auto,
                 });
             };
+            if !clips.is_empty() {
+                push(lanes.clone(), NodeKind::Track { clips }, vec![]);
+            }
             let mut ins: Vec<PortRef> = b
                 .from
                 .iter()
@@ -497,7 +529,7 @@ impl Draft {
         // マスター
         let m = &self.master;
         let g = MASTER;
-        let (clips, routes) = route_lanes(&m.clips, &m.fx, None, MASTER, "master")?;
+        let (clips, routes) = route_lanes(&m.clips, &m.fx, None, MASTER, "master", &[])?;
         let mut push = |nid: &str, kind: NodeKind, ins: Vec<(String, PortRef)>| {
             let auto = auto_of(&routes, nid, MASTER_CLIPS);
             nodes.push(Node {
@@ -649,26 +681,35 @@ impl Draft {
         let miss =
             |id: &str| format!("ノード '{id}' がありません (下ろしの慣習の形でない譜面です)");
         // env の出力の名前 → param (その出力を受けるパラメータのポートから)
-        let param_of = |track: &str, out: &str| -> String {
-            for n in &s.nodes {
-                for (port, r) in &n.auto {
-                    if r.node == track && r.out.as_deref() == Some(out) {
-                        let role = n.id.rsplit('/').next().unwrap_or("");
-                        return match role {
-                            "inst" | "fader" => port.clone(),
-                            "input" => "input".into(),
-                            "gain" => "volume".into(),
-                            _ => format!("fx.{}.{port}", role.trim_start_matches("fx")),
-                        };
+        let param_of =
+            |track: &str, out: &str| -> String {
+                for n in &s.nodes {
+                    for (port, r) in &n.auto {
+                        if r.node == track && r.out.as_deref() == Some(out) {
+                            let role = n.id.rsplit('/').next().unwrap_or("");
+                            if role.strip_prefix("send").is_some_and(|k| {
+                                !k.is_empty() && k.bytes().all(|b| b.is_ascii_digit())
+                            }) && let Some(bus) = s.nodes.iter().find(|m| {
+                                matches!(m.kind, NodeKind::Mixer { .. })
+                                    && m.ins.iter().any(|(_, r)| r.node == n.id)
+                            }) {
+                                return format!("send.{}", bus.group);
+                            }
+                            return match role {
+                                "inst" | "fader" => port.clone(),
+                                "input" => "input".into(),
+                                "gain" => "volume".into(),
+                                _ => format!("fx.{}.{port}", role.trim_start_matches("fx")),
+                            };
+                        }
                     }
                 }
-            }
-            // つながっていない出力 (エフェクトの数値でないパラメータ) は名前から
-            match out.strip_prefix("fx").and_then(|x| x.split_once('_')) {
-                Some((i, n)) if i.bytes().all(|b| b.is_ascii_digit()) => format!("fx.{i}.{n}"),
-                _ => out.into(),
-            }
-        };
+                // つながっていない出力 (エフェクトの数値でないパラメータ) は名前から
+                match out.strip_prefix("fx").and_then(|x| x.split_once('_')) {
+                    Some((i, n)) if i.bytes().all(|b| b.is_ascii_digit()) => format!("fx.{i}.{n}"),
+                    _ => out.into(),
+                }
+            };
         let clips_of = |id: &str| -> Vec<Placement> {
             match get(id) {
                 Some(NodeKind::Track { clips }) => clips
@@ -740,6 +781,7 @@ impl Draft {
                 fx: fx_of(g),
                 from,
                 sends,
+                clips: clips_of(&format!("{g}/clips")),
             });
         }
         let mut tracks = vec![];
@@ -809,6 +851,7 @@ fn route_lanes(
     inst: Option<&Instrument>,
     g: &str,
     path: &str,
+    sends: &[(&str, String)],
 ) -> Result<(Vec<Placement>, Vec<Route>), String> {
     let mut routes: Vec<Route> = vec![];
     // 出力の名前ごとに、最初に書いた param と配置の番号
@@ -820,18 +863,30 @@ fn route_lanes(
             continue;
         };
         let at = format!("{path}.clips[{pi}]");
-        let target = parse_target(param, fx, inst).map_err(|e| format!("{at}: {e}"))?;
         let to = |node: &str, port: &str| Some((node.to_string(), port.to_string()));
-        let (name, to): (String, _) = match &target {
-            Target::Volume if inst.is_some() => ("volume".into(), to("fader", "volume")),
-            Target::Volume => ("volume".into(), to("gain", "gain")),
-            Target::Pan => ("pan".into(), to("fader", "pan")),
-            Target::Input => ("input".into(), to("input", "gain")),
-            Target::Inst(_) => (param.replace('.', "_"), to("inst", param)),
-            Target::Fx(i, n) => (
-                format!("fx{i}_{n}"),
-                num_index(fx[*i].kind().params(), n).and_then(|_| to(&format!("fx{i}"), n)),
-            ),
+        let (name, to): (String, _) = if let Some(bus) = param.strip_prefix("send.") {
+            let Some((_, id)) = sends.iter().find(|x| x.0 == bus) else {
+                return Err(format!(
+                    "{at}: param '{param}': このトラックはバス '{bus}' へ送っていません (buses の sends に書いてください)"
+                ));
+            };
+            (
+                format!("send_{bus}"),
+                to(id.rsplit('/').next().unwrap(), "gain"),
+            )
+        } else {
+            let target = parse_target(param, fx, inst).map_err(|e| format!("{at}: {e}"))?;
+            match &target {
+                Target::Volume if inst.is_some() => ("volume".into(), to("fader", "volume")),
+                Target::Volume => ("volume".into(), to("gain", "gain")),
+                Target::Pan => ("pan".into(), to("fader", "pan")),
+                Target::Input => ("input".into(), to("input", "gain")),
+                Target::Inst(_) => (param.replace('.', "_"), to("inst", param)),
+                Target::Fx(i, n) => (
+                    format!("fx{i}_{n}"),
+                    num_index(fx[*i].kind().params(), n).and_then(|_| to(&format!("fx{i}"), n)),
+                ),
+            }
         };
         match first.get(&name) {
             Some((q, k)) if q != param => {
@@ -923,10 +978,10 @@ mod tests {
             "- { name: kick, inst: { type: drum, kind: kick }, clips: [{ clip: n, at: 1 }] }\n\
              - { name: hit1, inst: { type: synth }, clips: [{ clip: n, at: 1 }] }\n\
              - { name: hit2, inst: { type: synth }, clips: [{ clip: n, at: 1 }] }\n\
-             - { name: pad, inst: { type: synth }, fx: [{ type: comp, source: orch }], clips: [{ clip: n, at: 1 }] }\n\
+             - { name: pad, inst: { type: synth }, fx: [{ type: comp, source: orch }], clips: [{ clip: n, at: 1 }, { clip: e, at: 1, param: send.verb }] }\n\
              buses:\n\
              - { name: orch, fx: [{ type: comp, source: kick }, { type: drive }, { type: reverb, size: 0.3 }], from: [hit1, hit2] }\n\
-             - { name: verb, volume: 0.8, fx: [{ type: reverb, mix: 1 }], sends: [{ track: pad, amount: 0.3 }, { track: hit2, amount: 0.1 }] }\n",
+             - { name: verb, volume: 0.8, fx: [{ type: reverb, mix: 1 }], sends: [{ track: pad, amount: 0.3 }, { track: hit2, amount: 0.1 }], clips: [{ clip: e, at: 1, param: fx.0.size }] }\n",
         );
         let s = d.lower().unwrap();
         let node = |id: &str| {
@@ -943,6 +998,11 @@ mod tests {
         );
         assert_eq!(ins("orch"), ["hit1/fader", "hit2/fader"]);
         assert_eq!(ins("verb"), ["pad/send0", "hit2/send0"]);
+        // 送る量とバスのエフェクトのオートメーション
+        assert_eq!(node("pad/send0").auto[0].0, "gain");
+        assert_eq!(node("pad/send0").auto[0].1.node, "pad");
+        assert_eq!(node("verb/fx0").auto[0].0, "size");
+        assert_eq!(node("verb/fx0").auto[0].1.node, "verb/clips");
         assert_eq!(ins("orch/fx0"), ["orch", "kick/inst"]);
         assert_eq!(ins("pad/fx0"), ["pad/inst", "orch/fx2"]);
         assert_eq!(
@@ -964,7 +1024,18 @@ mod tests {
         assert_eq!(back.lower().unwrap(), s);
         // 誤り: 知らないトラック・2 つのバスへ・送り先が自分の from・duck の source にバス・トラックと同じ名前
         type Edit = fn(&mut Draft);
-        let cases: [(Edit, &str); 5] = [
+        let cases: [(Edit, &str); 7] = [
+            (
+                |d| {
+                    let c = d.tracks[3].clips[1].clone();
+                    d.tracks[1].clips.push(c)
+                },
+                "このトラックはバス 'verb' へ送っていません",
+            ),
+            (
+                |d| d.buses[1].clips[0].param = Some("volume".into()),
+                "バスのオートメーションはエフェクトの数値",
+            ),
             (
                 |d| d.buses[0].from[1] = "hit3".into(),
                 "buses[0] (orch).from: トラック 'hit3' がありません",

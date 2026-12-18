@@ -13,7 +13,7 @@ use std::f32::consts::TAU;
 /// modulation (0〜1) はコムの読み出し位置の揺れ、duck (0〜1) は入力の大きさで wet を下げる量、
 /// freeze (0.5 以上で効く) は入力を止めて尾を保つ。この 3 つは 0 なら計算の経路を通らない (既定で出力不変)。
 /// algo は残響の作り: freeverb (既定、入力をモノにまとめる従来の音)、plate (Dattorro のプレート)、hall (8 本の FDN)。
-/// plate・hall は入力の左右を別々に響かせて定位を保ち、size は RT60 (plate 0.3〜2.0 秒、hall 1.0〜5.0 秒) と部屋の大きさ
+/// plate・hall は入力の左右を別々に響かせて定位を保ち、size は RT60 (plate 0.1〜2.9 秒、hall 0.1〜5.7 秒) と部屋の大きさ
 /// (線の長さ。作った時に決まり、オートメーションでは RT60 だけが動く) に効く。early (0〜1) は初期反射の量 (plate・hall だけ)
 pub struct Reverb;
 
@@ -610,7 +610,7 @@ mod tests {
     }
 
     /// 同じ mix で残響の大きさが Freeverb と揃う (続くノイズの 2〜4 秒目、真ん中の音)。共有のバスの大きさ
-    /// (plate 0.35・hall 0.55) を、トラックに挿していた典型 (Freeverb 0.5・0.8) と比べる
+    /// (plate 0.35・hall 0.6) を、トラックに挿していた典型 (Freeverb 0.5・0.8) と比べる
     #[test]
     fn level_matches_freeverb() {
         let x = noise((4.0 * SR) as usize, 3);
@@ -619,7 +619,7 @@ mod tests {
             db((rms(span(&l, 2.0, 4.0)) + rms(span(&r, 2.0, 4.0))) / 2.0)
         };
         let (p, f5) = (lv("plate", 0.35), lv("freeverb", 0.5));
-        let (h, f8) = (lv("hall", 0.55), lv("freeverb", 0.8));
+        let (h, f8) = (lv("hall", 0.6), lv("freeverb", 0.8));
         println!("plate {p:.2} / freeverb 0.5 {f5:.2}、hall {h:.2} / freeverb 0.8 {f8:.2} dB");
         assert!((p - f5).abs() < 1.5 && (h - f8).abs() < 1.5);
     }
@@ -647,7 +647,7 @@ mod tests {
     fn decay_follows_size() {
         let mut x = vec![0.0; (7.0 * SR) as usize];
         x[0] = 1.0;
-        for (a, size) in [("plate", 0.35), ("hall", 0.55), ("hall", 0.2)] {
+        for (a, size) in [("plate", 0.35), ("hall", 0.6), ("hall", 0.2)] {
             let (l, _) = wet(a, &[("size", size), ("damp", 0.0)], &x, &x);
             let w = (0.1 * SR) as usize;
             let e: Vec<f32> = l.chunks(w).map(|c| db(rms(c))).collect();

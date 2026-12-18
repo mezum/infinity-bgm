@@ -485,7 +485,9 @@ fx_params!(
         mix: f32 = 0.3,
         pingpong: bool = true,
         damp: f32 = 0.3,
-        lowcut: f32 = 0.0
+        lowcut: f32 = 0.0,
+        /// 元の音の量 (1 で従来どおり、0 でエコーだけ。共有のバスに置くとき)
+        dry: f32 = 1.0
     }
 );
 fx_params!(
@@ -705,7 +707,8 @@ params!(Delay {
     feedback,
     mix,
     damp,
-    lowcut
+    lowcut,
+    dry
 });
 params!(Reverb {
     size,

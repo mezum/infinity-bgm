@@ -919,7 +919,7 @@ fn space_beats(fx: Fx) -> f64 {
 }
 
 /// 変わり目の FX のトラック (空いているかの判定。docs/space_fx_plan.md 2.1 と同じ 14 種 + 短いスイープ)
-fn is_fx_track(t: &str) -> bool {
+pub(crate) fn is_fx_track(t: &str) -> bool {
     matches!(t, "riser" | "fall" | "orch")
         || [
             Fx::RevCrash,
