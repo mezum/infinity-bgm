@@ -661,6 +661,19 @@ pub fn verse_beat(b: &mut Builder, p: &Plan) {
             }
         }
     }
+    // 歌もの型 (型 2) の間奏 → 大サビ: ドラムの無い間奏から何も無しで入っていたので、最後の 2 小節にゲートリバーブのタムの
+    // フィル、最後の 4 小節にライザー (ノイズのスイープ) を必ず置く (表の行は足さない。issue #15)
+    if p.genre.form.shape == super::Shape::Song {
+        for w in p.secs.windows(2) {
+            if w[0].part == Part::Break && w[1].part == Part::Drop {
+                let e = w[0].end();
+                tom_roll(b, p, e - 2, 2);
+                let r = crate::compose::riser(b, 4);
+                b.put("riser", &r, e - 4, 1);
+                b.sweep("riser", "fx.phaser.freq", e - 4, 4, 400.0, 6000.0);
+            }
+        }
+    }
     intro_arp(b, p);
 }
 
@@ -678,9 +691,11 @@ fn tom_roll(b: &mut Builder, p: &Plan, at: u32, n: u32) {
     // 名前の fill_ は 4 小節の格子の検査で飾り扱い
     let clip = b.notes(&format!("fill_sw_tom_roll{n}"), &bars.join(" | "));
     b.put("toms", &clip, at, n);
-    b.ramp("toms", "volume", at, n, 0.12, 0.26, false);
-    if at + n <= p.bars {
-        b.hold("toms", "volume", at + n, 0.2);
+    // 音量のランプは 4 小節の格子から (2 小節のフィルは最後の 4 小節のランプの後半で鳴る)
+    let (e, r) = (at + n, n.max(4));
+    b.ramp("toms", "volume", e - r, r, 0.12, 0.26, false);
+    if e <= p.bars {
+        b.hold("toms", "volume", e, 0.2);
     }
 }
 

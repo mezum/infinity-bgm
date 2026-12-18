@@ -375,7 +375,8 @@ fn synthwave_source() {
 ///   鳴り、最後のサビの直前 (ビルドを挟む) にブレイクがある。器楽型の 5 割以上の曲で後半にサックスのソロ
 /// - 器楽型の 2〜5 割 (回答 6: 3〜4 割) はリフが主役: どのドロップにも主題 (lead) が無く、全小節でリフ (`stab_loop`) が
 ///   鳴り、和音 (`chords`) はブラス
-/// - issue #15: 器楽型のビルドにスネアロール (`roll*`・ピッチのランプ) が無くタムがある
+/// - issue #15: 器楽型のビルドにスネアロール (`roll*`・ピッチのランプ) が無くタムがある。歌もの型の間奏 → 大サビは
+///   間奏の最後の 2 小節にタム、最後の 4 小節にライザーがある
 ///
 /// `--nocapture` で値を出す
 #[test]
@@ -388,7 +389,7 @@ fn synthwave_spec() {
     let (mut modulated, mut toms, mut sax) = (0, 0, 0);
     let (mut inst, mut inst_sax, mut outro_sax, mut inst_riff) = (0, 0, 0, 0);
     let (mut outro_notes, mut accents) = ((0, 0), (0u32, 0u32));
-    let mut builds = (0u32, 0u32);
+    let (mut builds, mut breaks) = ((0u32, 0u32), (0u32, 0u32));
     let mut where_: BTreeMap<String, usize> = BTreeMap::new();
     let mut bad = vec![];
     for seed in 1..=n {
@@ -414,7 +415,8 @@ fn synthwave_spec() {
                 .collect();
             bad.push(format!("{seed}: リバーブ {reverbs} 本 {names:?}"));
         }
-        // issue #15: 器楽型のビルドはスネアロール (32 分・ピッチ上昇) でなくタムロール
+        // issue #15: 器楽型のビルドはスネアロール (32 分・ピッチ上昇) でなくタムロール、歌もの型の間奏 → 大サビは最後の
+        // 2 小節にタムのフィル・4 小節にライザー
         let on = |track: &str, lo: u32, hi: u32, f: &dyn Fn(&crate::score::Placement) -> bool| {
             s.tracks
                 .iter()
@@ -422,6 +424,7 @@ fn synthwave_spec() {
                 .flat_map(|t| &t.clips)
                 .any(|c| (lo..hi).contains(&c.at.bar) && f(c))
         };
+        let song = s.sections.iter().any(|x| x.name.starts_with("A melo"));
         for w in s.sections.windows(2) {
             let (x, e) = (&w[0], w[0].at + w[0].bars);
             if x.name.starts_with("build") {
@@ -434,6 +437,18 @@ fn synthwave_spec() {
                 if snare_roll || !toms {
                     bad.push(format!(
                         "{seed}: ビルド {} (スネアロール {snare_roll}・タム {toms})",
+                        x.at
+                    ));
+                }
+            }
+            if song && x.name.starts_with("break") && w[1].name.starts_with("drop") {
+                breaks.0 += 1;
+                let toms = on("toms", e - 2, e, &|c| c.param.is_none());
+                let riser = on("riser", e - 4, e, &|c| c.param.is_none());
+                breaks.1 += (toms && riser) as u32;
+                if !toms || !riser {
+                    bad.push(format!(
+                        "{seed}: 間奏 {} → 大サビ (タム {toms}・ライザー {riser})",
                         x.at
                     ));
                 }
@@ -574,11 +589,13 @@ fn synthwave_spec() {
         f(outro_sax)
     );
     println!(
-        "タムロールのビルド (スネアロール無し) {} / {}",
-        builds.1, builds.0
+        "タムロールのビルド (スネアロール無し) {} / {}・タムのフィルとライザーのある間奏 → 大サビ {} / {}",
+        builds.1, builds.0, breaks.1, breaks.0
     );
-    if builds.0 == 0 {
-        bad.push("器楽型のビルドが無い".into());
+    if builds.0 == 0 || breaks.0 == 0 {
+        bad.push(format!(
+            "ビルド {builds:?}・間奏 → 大サビ {breaks:?} が無い"
+        ));
     }
     // 3 度は 4 小節に 1 回の目安 (和音がスケールの中の三和音の小節だけなので、半分以上)
     if accents.0 * 2 < accents.1 {
