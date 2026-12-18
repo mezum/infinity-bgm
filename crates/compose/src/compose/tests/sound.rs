@@ -1551,10 +1551,15 @@ fn drum_var_combos() {
                     let feats = |c: &[usize; 5]| {
                         let mix: Vec<f32> =
                             (0..n).map(|i| (0..5).map(|k| pcm[k][c[k]][i]).sum()).collect();
-                        let m = measure(&mix);
+                        // `measure` の >8k の割合 (bands[4]) と RMS だけを同じ式で (使わない帯域のローパスを省く。243 通り × ジャンルで重い)
+                        let mono: Vec<f32> = mix.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+                        let energy = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
+                        let total = energy(&mono).max(1e-12);
+                        let below = energy(&lowpass(&mono, BAND_EDGES[3]));
+                        let hi = 10.0 * ((total - below).max(1e-12) / total).log10();
+                        let rms = 10.0 * (energy(&mix) / mix.len() as f64).log10();
                         let peak = mix.iter().fold(0f32, |a, x| a.max(x.abs()));
-                        let hi = m.bands[4];
-                        (mix.iter().all(|x| x.is_finite()), peak, hi, rms_db(&pcm[1][c[1]]) - m.rms_db)
+                        (mix.iter().all(|x| x.is_finite()), peak, hi, rms_db(&pcm[1][c[1]]) - rms)
                     };
                     let (_, peak0, hi0, clap0) = feats(&[0; 5]);
                     let mut bad = vec![];
