@@ -69,7 +69,7 @@ pub const GENRES: [Genre; BUILTIN.len()] = {
 use ibgm_core::{Rendered, fx, synth, test_jobs};
 
 /// 検査は配線に下ろす前の作曲のまとまりを見る (docs/node_graph.md 9 章の段 2): 検査の中の `Score` は [`ibgm_core::draft::Draft`]、
-/// `generate` は `generate_draft`、`crate::render(…)` は下ろしてから描く
+/// `generate` は `generate_draft` (既定の Options の曲は使い回す。下の [`generate`])、`crate::render(…)` は下ろしてから描く
 #[cfg(test)]
 mod score {
     pub use ibgm_core::score::Draft as Score;
@@ -97,9 +97,47 @@ fn render(d: &ibgm_core::draft::Draft) -> Result<Rendered, String> {
 #[cfg(test)]
 #[allow(hidden_glob_reexports)]
 mod compose {
-    #[allow(unused_imports)]
-    pub(crate) use ibgm_compose_std::compose::generate_draft as generate;
     pub(crate) use ibgm_compose_std::compose::*;
+    /// 検査の `generate` (`generate_draft`)。既定の `Options` の曲は、プロセスの中で (ジャンル, seed) ごとに 1 回だけ作曲して
+    /// 写しを返す (多くの検査が同じ曲を作り直していた)。同じ曲を作曲中なら終わるまで待つ。作曲は (ジャンル, seed, Options) で決まる
+    pub(crate) fn generate(
+        genre: impl Into<&'static GenreDef>,
+        seed: u64,
+        opts: &Options,
+    ) -> ibgm_core::draft::Draft {
+        use std::sync::{Arc, Mutex, OnceLock};
+        type Cell = Arc<OnceLock<ibgm_core::draft::Draft>>;
+        static SONGS: Mutex<std::collections::BTreeMap<(usize, u64), Cell>> =
+            Mutex::new(std::collections::BTreeMap::new());
+        let genre: &'static GenreDef = genre.into();
+        // 項目を足したらここも見直す (分解をすべての項目で書いておく)
+        let Options {
+            bpm,
+            title,
+            avoid_words,
+            avoid_titles,
+            after,
+            mood,
+        } = opts;
+        if bpm.is_some()
+            || title.is_some()
+            || !avoid_words.is_empty()
+            || !avoid_titles.is_empty()
+            || after.is_some()
+            || mood.is_some()
+        {
+            return generate_draft(genre, seed, opts);
+        }
+        let cell = SONGS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry((genre as *const GenreDef as usize, seed))
+            .or_default()
+            .clone();
+        cell.get_or_init(|| generate_draft(genre, seed, opts))
+            .clone()
+    }
+
     // 分ける前の compose.rs の非公開の `use` (ジャンル専用の検査が `use crate::compose::*` で拾っていたもの)
     #[allow(unused_imports)]
     pub(crate) use crate::score::{
@@ -116,8 +154,8 @@ mod compose {
 
     /// 公開の面 (入口の crate が出すもの)。全ジャンル共通の検査はここと `internals` だけから引く
     pub(crate) mod public {
+        pub(crate) use super::generate;
         pub(crate) use crate::GENRES;
-        pub(crate) use ibgm_compose_std::compose::public::generate_draft as generate;
         pub(crate) use ibgm_compose_std::compose::public::*;
     }
 
