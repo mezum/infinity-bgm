@@ -1537,15 +1537,16 @@ fn bell_rows(g: Genre, seed: u64, names: &[&str]) -> Vec<String> {
 /// ユーロビートのオーケストラヒットを曲の中で測る (docs/genres/eurobeat.md 7 章): 曲の最初のドロップ頭の
 /// 1 発 (`fx_orch_hit`) の小節を、orch の層 (`orch` と `orch_*`) だけ / それ以外だけでマスター無しに描画し、層の 1 発の帯域
 /// (<200 / 200–500 / 500–2k / 2k–8k / >8k、dB)・頭 (発音から 30 ms) と胴 (30〜300 ms) の差・-20 dB までの時間・幅 (Side / Mid)
-/// と、頭 250 ms のそれ以外のトラックとの差 (全体 / <200 / 200–500) を出す。
+/// と、頭 250 ms のそれ以外のトラックとの差 (全体 / <200 / 200–500)、頭 30 ms の 4〜10 kHz の割合 (頭 30 ms の全体比、金属的な
+/// アタック)、曲のリバーブの本数 (`sound_chains` が数えるもの) を出す。
 /// `cargo test --release -p ibgm-compose -- --ignored euro_orch_song_report --nocapture`
 #[test]
 #[ignore]
 fn euro_orch_song_report() {
     println!(
-        "| seed | 層 | <200 | 200–500 | 500–2k | 2k–8k | >8k | 頭−胴 dB | -20 dB ms | S/M dB | 対その他 | 対その他 <200 | 対その他 200–500 |"
+        "| seed | 層 | <200 | 200–500 | 500–2k | 2k–8k | >8k | 頭−胴 dB | -20 dB ms | S/M dB | 対その他 | 対その他 <200 | 対その他 200–500 | 頭 4–10k | リバーブ |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let is_orch = |n: &str| n == "orch" || n.starts_with("orch_");
     for seed in SEEDS {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
@@ -1559,9 +1560,9 @@ fn euro_orch_song_report() {
         else {
             continue;
         };
-        let part = |orch: bool| {
+        let part = |keep: &dyn Fn(&str) -> bool| {
             let mut x = s.clone();
-            x.tracks.retain(|t| is_orch(&t.name) == orch);
+            x.tracks.retain(|t| keep(&t.name));
             // 相手のトラックが残っていないサイドチェイン・duck は外す (orch 側はキック、それ以外は orch を見るものがある)
             let names: Vec<String> = x.tracks.iter().map(|t| t.name.clone()).collect();
             for t in &mut x.tracks {
@@ -1577,7 +1578,7 @@ fn euro_orch_song_report() {
             let st = ((bar - 1) as f64 * 4.0 * 60.0 / s.tempo[0].bpm * 48_000.0) as usize * 2;
             pcm[st.min(pcm.len())..(st + 96_000).min(pcm.len())].to_vec()
         };
-        let (o, r) = (part(true), part(false));
+        let (o, r) = (part(&is_orch), part(&|n| !is_orch(n)));
         let mono = |p: &[f32]| -> Vec<f32> { p.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect() };
         let e = |x: &[f32]| {
             x.iter()
@@ -1614,8 +1615,17 @@ fn euro_orch_song_report() {
         let (ow, rw) = (w(&o), w(&r));
         let lo = |x: &[f32], f: f32| e(&lowpass(x, f));
         let layers = s.tracks.iter().filter(|t| is_orch(&t.name)).count();
+        let head = &om[on.min(om.len())..(on + 1440).min(om.len())];
+        let metal = db(lo(head, 10_000.0) - lo(head, 4000.0), e(head));
+        let reverbs = s
+            .tracks
+            .iter()
+            .filter(|t| t.name != "rumble" && !t.name.starts_with("chime_"))
+            .flat_map(|t| &t.fx)
+            .filter(|f| matches!(f, crate::fx::FxSpec::Reverb(_)))
+            .count();
         println!(
-            "| {seed} | {layers} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.0} | {:.1} | {:.1} | {:.1} | {:.1} |",
+            "| {seed} | {layers} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.0} | {:.1} | {:.1} | {:.1} | {:.1} | {metal:.1} | {reverbs} |",
             bands[0],
             bands[1],
             bands[2],
@@ -1631,6 +1641,29 @@ fn euro_orch_song_report() {
                 lo(&rw, 500.0) - lo(&rw, 200.0)
             ),
         );
+        // IBGM_ORCH_LAYERS=1 で層ごと (その層だけを描いた 1 発の帯域と、層全体に対する大きさ・-20 dB までの時間)
+        if std::env::var("IBGM_ORCH_LAYERS").is_ok() {
+            for t in s.tracks.iter().filter(|t| is_orch(&t.name)) {
+                let p = part(&|n| n == t.name);
+                let m = mono(&p);
+                let all = e(&m);
+                let b: Vec<f64> = [200.0, 500.0, 2000.0, 8000.0]
+                    .iter()
+                    .map(|&f| e(&lowpass(&m, f)))
+                    .collect();
+                println!(
+                    "|   | {} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | 対層全体 {:.1} | {:.0} |",
+                    t.name,
+                    db(b[0], all),
+                    db(b[1] - b[0], all),
+                    db(b[2] - b[1], all),
+                    db(b[3] - b[2], all),
+                    db(all - b[3], all),
+                    db(all, tot),
+                    hit_feats(&p).t20_ms
+                );
+            }
+        }
     }
 }
 
