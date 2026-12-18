@@ -17,6 +17,7 @@ const USAGE: &str = "使い方:
   infinity-bgm-cli mix <a.yaml> <b.yaml> -o <out.wav> [--transition 種類|all] [--excerpt 秒] [--seed N] [--loop-bars 1|2|4] [--stretch auto|off|倍率]
   infinity-bgm-cli bench [--songs N] [--genre a,b,...] [--seed N] [--priority low|normal] [--render-threads N] [--no-ftz] [--no-fx]
   infinity-bgm-cli generate [--genre GENRES] [--seed N] [--bpm N] [--title T] [--after prev.yaml] [--mood -2〜+2|auto] [-o song.yaml] [--stats]
+  infinity-bgm-cli convert <old.yaml> -o <new.yaml> | convert <ファイルかフォルダ>... (古い形 (tracks:) の譜面を配線の形 (nodes:) に。-o なしはその場で書き換え)
 GUI は別の実行ファイル infinity-bgm
 
 トランジションの種類: TRANSITIONS (all = 組み込みの 7 種、mix のみ)
@@ -87,6 +88,7 @@ fn main() -> ExitCode {
                 Some("play") => cmd_play(&args[1..]),
                 Some("generate") => cmd_generate(&args[1..]),
                 Some("bench") => cmd_bench(&args[1..]),
+                Some("convert") => cmd_convert(&args[1..]),
                 _ => Err(usage()),
             }
         });
@@ -549,6 +551,59 @@ fn write_wav(path: &str, pcm: &[f32], sr: u32, bits: u16) -> std::io::Result<()>
         w.write_all(&v.to_le_bytes()[..bytes as usize])?;
     }
     w.flush()
+}
+
+/// 古い形 (`tracks:`・`master:`) の譜面を配線の形 (`nodes:`) に変換する (docs/node_graph.md 8.3)。`-o` は 1 ファイルのとき。
+/// `-o` が無ければその場で書き換え、フォルダはその中の .yaml を全部。既に配線の形のファイルは飛ばす
+fn cmd_convert(args: &[String]) -> Result<(), String> {
+    let (mut inputs, mut output) = (vec![], None);
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
+        match a.as_str() {
+            "-o" | "--output" => output = Some(it.next().ok_or("-o に値がありません")?.clone()),
+            _ => inputs.push(std::path::PathBuf::from(a)),
+        }
+    }
+    if inputs.is_empty() || (output.is_some() && (inputs.len() > 1 || inputs[0].is_dir())) {
+        return Err(usage());
+    }
+    let mut files = vec![];
+    for p in inputs {
+        if p.is_dir() {
+            let mut v: Vec<_> = std::fs::read_dir(&p)
+                .map_err(|e| format!("{}: {e}", p.display()))?
+                .flatten()
+                .map(|e| e.path())
+                .filter(|f| f.extension().is_some_and(|x| x == "yaml"))
+                .collect();
+            v.sort();
+            files.extend(v);
+        } else {
+            files.push(p);
+        }
+    }
+    let mut failed = 0;
+    for f in &files {
+        let text = std::fs::read_to_string(f).map_err(|e| format!("{}: {e}", f.display()))?;
+        if !ibgm_core::draft::Draft::is_old(&text) {
+            eprintln!("{}: 既に配線の形です (飛ばします)", f.display());
+            continue;
+        }
+        let to = output.as_ref().map_or(f.clone(), std::path::PathBuf::from);
+        match ibgm_core::draft::Draft::convert(&text)
+            .and_then(|y| std::fs::write(&to, y).map_err(|e| e.to_string()))
+        {
+            Ok(()) => eprintln!("{} → {}", f.display(), to.display()),
+            Err(e) => {
+                eprintln!("{}: {e}", f.display());
+                failed += 1;
+            }
+        }
+    }
+    if failed > 0 {
+        return Err(format!("{failed} 個のファイルを変換できませんでした"));
+    }
+    Ok(())
 }
 
 /// 作曲して譜面 (YAML) を書き出す。-o を省略すると標準出力へ。--stats でメロディの品質指標を表示する

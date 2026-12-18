@@ -147,7 +147,10 @@ fn examples_report() {
         for f in files.split(',') {
             // テストの作業ディレクトリは crates/compose なので、相対パスはリポジトリのルートから読む
             let path = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join(f);
-            let s = Score::from_yaml(&std::fs::read_to_string(path).unwrap()).unwrap();
+            let s = Score::lift(
+                &ibgm_core::Score::from_yaml(&std::fs::read_to_string(path).unwrap()).unwrap(),
+            )
+            .unwrap();
             println!("| {f} {}", row(&s).1);
         }
         return;

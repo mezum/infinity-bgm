@@ -1068,6 +1068,12 @@ fn node_of(entries: Vec<(Tree, Tree)>) -> Result<Node, String> {
             if matches!(ty.as_str(), "synth" | "drum") || reg.instrument(&ty).is_some() {
                 NodeKind::Inst(from_tree(&Tree::Map(m)).map_err(at)?)
             } else if crate::fx::BUILTIN.contains(&ty.as_str()) || reg.effect(&ty).is_some() {
+                // 段 2 の書き出しの `source: ""` は書いていないのと同じ (保存した譜面を読めるように)
+                let is_source = |k: &Tree| matches!(k, Tree::Str(k) if k == "source");
+                m.retain(|(k, v)| !(is_source(k) && matches!(v, Tree::Str(v) if v.is_empty())));
+                if m.iter().any(|(k, _)| is_source(k)) {
+                    return Err(at(SOURCE_IN_NODES.into()));
+                }
                 NodeKind::Fx(from_tree(&Tree::Map(m)).map_err(at)?)
             } else {
                 let mut names = vec![
@@ -1103,16 +1109,19 @@ fn node_of(entries: Vec<(Tree, Tree)>) -> Result<Node, String> {
 // 読み書きと検証
 // ---------------------------------------------------------------------------
 
+/// 配線の譜面のエフェクトに `source` を書いたときのエラー
+const SOURCE_IN_NODES: &str = "source は書けません。in: { sidechain: … } (comp) か in: { triggers: … } (duck・notepan) でつないでください";
+
+/// 古い形の譜面を読んだときのエラー
+pub const OLD_FORMAT: &str = "古い形 (tracks:・master:) の譜面です。`infinity-bgm-cli convert <ファイル>` で配線の形 (nodes:) に変換してください";
+
 impl Score {
     /// YAML を読み、構造的な検証まで行う。エラーには行・列 (YAML 構文/型エラー) か
     /// フィールドのパス (意味的エラー) が入る。
     pub fn from_yaml(s: &str) -> Result<Score, String> {
-        // 配線にする前の形 (`tracks:`・`master:`) は作曲のまとまりとして読んで下ろす
-        // (段 3 で、変換の道具を案内するエラーに替える。docs/node_graph.md 9 章)
-        if s.lines()
-            .any(|l| l.starts_with("tracks:") || l.starts_with("master:"))
-        {
-            return crate::draft::Draft::from_yaml(s)?.lower();
+        // 配線にする前の形 (`tracks:`・`master:`) は変換の道具を案内する (読むのは `convert` だけ。docs/node_graph.md 8.3)
+        if crate::draft::Draft::is_old(s) {
+            return Err(OLD_FORMAT.into());
         }
         check_lost_accidentals(s)?;
         let score: Score = serde_saphyr::from_str(s).map_err(|e| e.to_string())?;
@@ -1241,11 +1250,9 @@ impl Score {
                 }
             }
             if let NodeKind::Fx(f) = &n.kind
-                && f.source().is_some_and(|x| !x.is_empty())
+                && *f != f.without_source()
             {
-                errs.push(format!(
-                    "{at}: source は書けません。in: {{ sidechain: … }} (comp) か in: {{ triggers: … }} (duck・notepan) でつないでください"
-                ));
+                errs.push(format!("{at}: {SOURCE_IN_NODES}"));
             }
         }
         if errs.is_empty() {
@@ -2581,8 +2588,8 @@ mod tests {
         format!(
             "title: t\ngenre: pianohouse\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\n\
              key: [{{ at: 1, root: F#, scale: minor }}]\nchords:\n  - {{ at: 1, prog: {prog} }}\n\
-             clips:\n  a:\n    notes: {notes}\ntracks:\n  - name: t\n    \
-             inst: {{ type: synth }}\n    clips: [{{ clip: a, at: 1 }}]\n"
+             clips:\n  a:\n    notes: {notes}\nnodes:\n  - {{ id: t, type: track, clips: [{{ clip: a, at: 1 }}] }}\n  \
+             - {{ id: t/inst, type: synth, in: {{ notes: t }} }}\n  - {{ id: out, type: renderer, in: {{ audio: t/inst }} }}\n"
         )
     }
 

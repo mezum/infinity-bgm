@@ -16,7 +16,9 @@ README から移した説明。入口は [README](../README.md)。
 
 シード・選定の基準と指標は [docs/examples.md](examples.md)。render / dj / engine のテストは長さやトラック構成に依存するので、`examples/` ではなく `tests/fixtures/` の固定譜面 (旧版の neon_highway / sunset_drive) を使う。
 
-知らないフィールドはエラーになる (タイプミス検出のため)。エラーメッセージには YAML の行・列、またはフィールドのパス (`tracks[6] (crash).clips[1]: ...`) が入る。
+知らないフィールドはエラーになる (タイプミス検出のため)。エラーメッセージには YAML の行・列、またはフィールドのパス (`nodes[22] (crash).clips[1]: ...`) が入る。
+
+古い形 (`tracks:`・`master:` で書いた譜面) は読まない。`render`・`play`・`--after` に渡すと変換を案内するエラーになるので、`infinity-bgm-cli convert` で今の形 (`nodes:`) に変換する ([docs/cli.md](cli.md))。
 
 ## 用語と単位
 
@@ -42,8 +44,7 @@ README から移した説明。入口は [README](../README.md)。
 | `chords` | | リスト | コード進行 `{ at: 小節番号, prog: "..." }` (後述) |
 | `sections` | | リスト | `{ kind, name?, label?, at: 開始小節, bars: 小節数 }` |
 | `clips` | | マップ | 名前 → clip (断片素材) |
-| `tracks` | ○ | リスト | トラック (後述) |
-| `master` | | マップ | マスターバス (後述) |
+| `nodes` | ○ | リスト | 配線のノード (後述)。音源・エフェクト・音量・マスターをノードとしてつなぐ |
 
 ## キーとスケール
 
@@ -205,33 +206,57 @@ env: 0=1 4=1 4=0.2 8=0.2          # 4 拍目で段差
 
 最初の点より前ではプロパティは譜面の既定値のまま変わらない。最後の点より後は最後の値を保つ。
 
-## トラック
+## ノード (`nodes`)
+
+曲の音は、ノードを入力でつないだ配線で作る。1 つのノード = 1 行の表: `id`・`group`・`type`・その種類のパラメータ・`in:` (信号の入力)・`auto:` (パラメータの入力)。
+設計は [docs/node_graph.md](node_graph.md)。作曲と `convert` は次の形 (1 トラック = track → 音源 → エフェクトの列 → fader、最後に mixer → gain → bandlimit → limiter → renderer) で書き出す:
 
 ```yaml
-tracks:
-  - name: bass
-    inst: { type: synth, preset: reese, filter: { cutoff: 400, env: 2.5 } }
-    volume: 0.4
-    pan: 0
-    fx:
-      - { type: drive, amount: 2.5, mix: 0.4 }
-      - { type: eq, hp: 35, mid: -3, mid_freq: 300 }
-      - { type: comp, source: kick, threshold: -10, ratio: 6, release: 120 }
-    clips:
-      - { clip: offbass, at: 5, loop: 8, follow: root, octave: -2 }
-      - { clip: sweep, at: 9, param: filter.cutoff }
+nodes:
+- id: bass
+  group: bass
+  type: track
+  clips:
+  - {clip: offbass, at: 5, loop: 8, follow: root, octave: -2}
+  - {clip: sweep, at: 9, out: cutoff}
+- {id: bass/inst, group: bass, type: synth, preset: reese, filter: {cutoff: 400, env: 2.5}, in: {notes: bass}, auto: {filter.cutoff: "bass:cutoff"}}
+- {id: bass/fx0, group: bass, type: drive, amount: 2.5, mix: 0.4, in: {audio: bass/inst}}
+- {id: bass/fx1, group: bass, type: comp, threshold: -10, ratio: 6, in: {audio: bass/fx0, sidechain: kick/fx0}}
+- {id: bass/fader, group: bass, type: fader, volume: 0.4, in: {audio: bass/fx1}}
+- {id: master, group: master, type: mixer, in: [kick/fader, bass/fader]}
+- {id: master/gain, group: master, type: gain, gain: 0.9, in: {audio: master}}
+- {id: master/band, group: master, type: bandlimit, in: {audio: master/gain}}
+- {id: master/limit, group: master, type: limiter, ceiling: -1.0, in: {audio: master/band}}
+- {id: out, group: master, type: renderer, in: {audio: master/limit}}
 ```
 
 | フィールド | 既定 | 説明 |
 |---|---|---|
-| `name` | (必須) | トラック名。曲の中で重複は不可。`duck` / `comp` / `notepan` の `source` で参照する |
-| `inst` | (必須) | 音源 (`type: synth`・`type: drum`・`type: fm4`、またはプラグインの音源 `type: 作者名/プラグイン名/名前`)。プロパティは後述 |
-| `volume` | 1.0 | 音量 (倍率) |
-| `pan` | 0 | -1 (左) 〜 1 (右)。バランス型で、中央が 1 倍 |
-| `fx` | なし | エフェクトチェーン (後述)。**書いた順に直列** で掛かる |
-| `clips` | なし | clip の配置のリスト |
+| `id` | (必須) | ノードの名前。曲の中で重複は不可。文字は `a-z`・`0-9`・`_`・`-`・`/` (`/` に特別な意味は無い) |
+| `group` | `id` と同じ | まとまりの名前 (文字は `id` と同じ)。配線には使わない。ダイジェストと計測 (トラックごとの寄与) の単位 |
+| `type` | (必須) | ノードの種類 (下表)。知らない種類は候補を並べたエラー |
+| `in` | なし | 信号の入力。`{ ポート: 参照 }` か、mixer は `[参照, …]` (`in[0]`・`in[1]` … の順) |
+| `auto` | なし | パラメータの入力 (オートメーション)。`{ パラメータ名: 参照 }` |
+| (ほか) | 種類の既定値 | その種類のパラメータ (`{ type: eq, hp: 200 }` と同じく平らに書く) |
 
-### 配置 (`clips` の各要素)
+参照は `ノード` (既定の出力)、`ノード:出力`、`ノード:出力[番号]`、または `{ node: …, out: …, index: …, ch: … }`。`ch:` で片チャンネルを選ぶ (`{ node: lfo, ch: value }` でモノを左右両方に)。
+入力ポートを `audio.left` のように書くと片チャンネルだけに入れる。つないでいない入力は、音声なら無音、パラメータなら書いた値のまま。renderer に届かないノードは描かない。
+
+| type | 入力 (`in`) | 出力 | パラメータ |
+|---|---|---|---|
+| `track` | なし | `notes` (イベント)、`clips` の `out:` の名前 (値) | `clips` (配置のリスト。下記) |
+| 音源 (`synth`・`drum`・`fm4`・プラグイン) | `notes` | `audio` | 音源のプロパティ (後述) |
+| エフェクト (`eq`・`comp`・… プラグイン) | `audio`、comp は `sidechain`、duck・notepan は `triggers` | `audio` | エフェクトのプロパティ (後述) |
+| `mixer` | `in[0]`・`in[1]` … (足し合わせる)、`weight[k]` (値、k 番目の倍率) | `audio` | `weights` (入力ごとの倍率のリスト、省略は全部 1) |
+| `fader` | `audio` | `audio` | `volume` (1.0)、`pan` (0、-1 〜 1。バランス型で中央が 1 倍) |
+| `gain` | `audio` | `audio` | `gain` (1.0)、`snap` (false。true で ~5 ms で追従する入力ゲイン) |
+| `bandlimit` | `audio` | `audio` | なし。リミッタの前の帯域制限 |
+| `limiter` | `audio` | `audio` | `ceiling` (-1.0 dBFS。出力はこの値を超えない)、`lookahead` (false、下記) |
+| `renderer` | `audio` (必須) | なし | なし。曲に 1 つだけ。届いた NaN・無限大は 0 にして数える |
+
+renderer の直前が limiter でないと警告を出す (描画は続ける)。配線の誤り (参照先の無い名前・型やチャンネルの違い・1 つのポートに 2 つ・循環など) は、見つけたものを全部並べたエラーになる。
+
+### 配置 (track の `clips` の各要素)
 
 | フィールド | 既定 | 説明 |
 |---|---|---|
@@ -241,7 +266,7 @@ tracks:
 | `transpose` | 0 | 度数単位の移調。スケール内でずらす (`2` で 3 度上) |
 | `octave` | 0 | オクターブ移調 |
 | `follow` | `none` | コード追従 (下表) |
-| `param` | | env clip のときのオートメーション先 (必須)。notes clip には書けない |
+| `out` | | env clip のときの出力の名前 (必須。`a-z`・`0-9`・`_`)。notes clip には書けない。同じ `out` を複数回置くと 1 本にまとめて時刻順に繋ぐ |
 | `ahead` | 0 | キーとコードを読む時点を音の頭からこの拍数だけ先にする。小節の最後の 8 分 / 16 分で次の小節のコードを先取りする音 (アンティシペーション) 用。コード進行は変えず、この配置の音だけが次のコードで鳴る |
 
 `follow` の動作は、ノートの **発音時点** のキーとコードで決まる:
@@ -256,23 +281,26 @@ tracks:
 
 コード進行が始まる前に置いたノートは、`follow` に関係なく主音基準で読む。
 
-### オートメーション (`param`)
+### オートメーション (`auto`)
 
-数値のプロパティはすべて env clip で時間変化させられる。値は制御レート (32 サンプル ≒ 0.67 ms) ごとに更新し、env の点の間は補間されるので滑らかに変わる (段差を書いたときだけ段差になる)。同じ `param` を複数回配置すると、1 本のレーンにまとめて時刻順に繋ぐ。
+env clip を track に `out:` の名前で置き、受けるノードの `auto:` でその出力をパラメータにつなぐ。値は制御レート (32 サンプル ≒ 0.67 ms) ごとに更新し、env の点の間は補間されるので滑らかに変わる (段差を書いたときだけ段差になる)。
 
-| param | 対象 |
+```yaml
+- {id: pad, group: pad, type: track, clips: [{clip: chords, at: 1}, {clip: open, at: 9, out: cutoff}]}
+- {id: pad/inst, group: pad, type: synth, preset: pad, in: {notes: pad}, auto: {filter.cutoff: "pad:cutoff"}}
+```
+
+| パラメータ名 (`auto` のキー) | 対象 |
 |---|---|
-| `volume`, `pan` | トラックの音量 / パン (マスターは `volume` のみ) |
-| `input` | トラックの fx の **前** の入力ゲイン (0〜1、既定 1、~5 ms で追従)。0 にすると直接音だけ止まり、チェーン内のリバーブ・ディレイの余韻は鳴り続ける (ドロップ前のギャップで使う) |
+| `volume`, `pan` | fader の音量 / パン |
+| `gain` | gain の倍率。作曲と `convert` はトラックの fx の **前** に `snap: true` の gain (`<トラック>/input`) を置き、入力ゲイン (0〜1) にする。0 にすると直接音だけ止まり、チェーン内のリバーブ・ディレイの余韻は鳴り続ける (ドロップ前のギャップで使う) |
 | `attack` などの音源プロパティ名 | 音源のプロパティ |
 | `filter.<名前>` / `env2.<名前>` / `lfo1.<名前>` / `lfo2.<名前>` | シンセの入れ子のプロパティ (例 `filter.cutoff`、`lfo1.rate`) |
 | `mods.<番号>.depth` | `mods` の番号 (0 始まり) の割り当ての深さ (例 `mods.0.depth` でビブラートを深くしていく) |
 | `step.v<番号>` / `step.rate` / `step.glide` / `step.len` | シンセのステップ型 LFO の段の値 (0〜15) / 1 段の長さ / 均し / 段の数 (`len` は整数に丸める) |
-| `fx.<種類>.<名前>` | そのチェーンで **最初の** その種類のエフェクト (例 `fx.delay.mix`) |
-| `fx.<種類><N>.<名前>` | そのチェーンで **N 番目 (1 始まり)** のその種類のエフェクト (例 `fx.eq2.hp` = 2 つめの eq)。同じ種類を複数挿したときに使う |
-| `fx.<番号>.<名前>` | チェーン内の位置 (0 始まり) で指定 (例 `fx.1.cutoff`)。エフェクトを挿し足すとずれるので `<種類><N>` を推奨 |
+| エフェクトのプロパティ名 | そのエフェクトのノードのプロパティ (例 `hp`・`mix`) |
 
-列挙型 (`osc`、`mode`、`wave`、`curve` など)、整数 (`unison`、`voices`、`stages`)、`arp` の列、`mods` の src / dst、`pingpong`、`source`、`preset` はオートメーションできない。LFO の `sync` をオートメーションすると、その時点で位相が拍位置に合わせ直される (飛ぶ) ことがある。
+列挙型 (`osc`、`mode`、`wave`、`curve` など)、整数 (`unison`、`voices`、`stages`)、`arp` の列、`mods` の src / dst、`pingpong`、`preset` はオートメーションできない (つなぐとエラー)。LFO の `sync` をオートメーションすると、その時点で位相が拍位置に合わせ直される (飛ぶ) ことがある。1 つのパラメータにつなげるのは 1 本だけ。
 
 ## 音源: `type: synth`
 
@@ -669,16 +697,13 @@ clips:
   rev_beat:           # 1 拍 (リバースキック)
     pickup: 1
     notes: x:1b
-tracks:
-  - name: rev_crash
-    inst: { type: drum, kind: crash, kit: bigroom, reverse: true, decay: 3 }
-    fx: [{ type: eq, hp: 300 }, { type: width, amount: 1.5 }]
-    clips:
-      - { clip: rev_bar, at: 17 }    # 17 小節目の頭で切れる
-  - name: rev_kick
-    inst: { type: drum, kind: kick, reverse: true, decay: 2.5 }
-    clips:
-      - { clip: rev_beat, at: 17 }
+nodes:
+  - { id: rev_crash, type: track, clips: [{ clip: rev_bar, at: 17 }] }    # 17 小節目の頭で切れる
+  - { id: rev_crash/inst, group: rev_crash, type: drum, kind: crash, kit: bigroom, reverse: true, decay: 3, in: { notes: rev_crash } }
+  - { id: rev_crash/fx0, group: rev_crash, type: eq, hp: 300, in: { audio: rev_crash/inst } }
+  - { id: rev_kick, type: track, clips: [{ clip: rev_beat, at: 17 }] }
+  - { id: rev_kick/inst, group: rev_kick, type: drum, kind: kick, reverse: true, decay: 2.5, in: { notes: rev_kick } }
+  # … fader → mixer → gain → bandlimit → limiter → renderer
 ```
 
 アップリフター (`uplifter`) を小節頭に向けて鳴らすときも同じ書き方にする。インパクト・サブドロップ・ダウンリフターは小節頭から (`notes: x:1`、`x:2` 等) 置く。見本は [`examples/genre_sounds.yaml`](../examples/genre_sounds.yaml)。
@@ -702,26 +727,25 @@ inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_
 | `key_scale` | 0 | 0〜1 | キースケール: C4 より高い音で変調の深さに (周波数 / C4)^(−key_scale) を掛ける (高い音を柔らかく) |
 | `vib_depth` / `vib_rate` | 0 / 5.5 | 半音 / Hz | ビブラート (全オペレータの音高を揺らす。位置は曲頭から) |
 
-数値のプロパティはオートメーションできる (`param: op3_level` など。次の制御ブロックから効く)。高い比率・高い音でも、ナイキストを超えるオペレータは鳴らさず、変調の深さを側帯波が折り返さない量に抑える。
+数値のプロパティはオートメーションできる (`auto: { op3_level: … }` など。次の制御ブロックから効く)。高い比率・高い音でも、ナイキストを超えるオペレータは鳴らさず、変調の深さを側帯波が折り返さない量に抑える。
 
-## エフェクトチェーン (`fx`)
+## エフェクト
 
 ```yaml
-fx:
-  - { type: eq, hp: 200, mid2: 2, mid2_freq: 3000 }        # fx[0]
-  - { type: chorus, rate: 0.6, mix: 0.3 }                  # fx[1]
-  - { type: comp, source: kick, threshold: -5, ratio: 4 }  # fx[2]
-  - { type: delay, time: 0.75, mix: 0.2, lowcut: 400 }     # fx[3]
-  - { type: reverb, size: 0.8, mix: 0.2, predelay: 20 }    # fx[4]
+- {id: lead/fx0, group: lead, type: eq, hp: 200, mid2: 2, mid2_freq: 3000, in: {audio: lead/inst}}
+- {id: lead/fx1, group: lead, type: chorus, rate: 0.6, mix: 0.3, in: {audio: lead/fx0}}
+- {id: lead/fx2, group: lead, type: comp, threshold: -5, ratio: 4, in: {audio: lead/fx1, sidechain: kick/fx0}}
+- {id: lead/fx3, group: lead, type: delay, time: 0.75, mix: 0.2, lowcut: 400, in: {audio: lead/fx2}}
+- {id: lead/fx4, group: lead, type: reverb, size: 0.8, mix: 0.2, predelay: 20, in: {audio: lead/fx3}}
 ```
 
-- **書いた順 = 信号の流れる順**。上の例は 音源 → EQ → コーラス → コンプ → ディレイ → リバーブ → トラックの volume / pan → マスター。順番を入れ替えると音が変わる (例: drive → eq と eq → drive)
-- **同じ種類を何個でも挿せる** (EQ を 2 段、ディレイを 2 つ等)。オートメーションでは `fx.eq2.hp` のように N 番目を指定する
-- `volume` / `pan` (トラックのフェーダー) はチェーンの **後** に掛かる (`input` オートメーションだけはチェーンの前)。`duck` / `comp` はチェーン内の書いた位置で掛かる
-- 1 エフェクト 1 行のフロー形式で書き、既定値のプロパティは省略する (書き出しも既定値は省く)
+- エフェクトは 1 つが 1 ノード。**つないだ順 = 信号の流れる順**。上の例は 音源 → EQ → コーラス → コンプ → ディレイ → リバーブ。順番を入れ替えると音が変わる (例: drive → eq と eq → drive)
+- **同じ種類を何個でも挿せる** (EQ を 2 段、ディレイを 2 つ等)。オートメーションはつなぐノードで決まる
+- 1 ノード 1 行のフロー形式で書き、既定値のプロパティは省略する (書き出しも既定値は省く)
 - `mix` はドライ / ウェットの比率 (0〜1)。`delay` / `reverb` だけはドライを残したままウェットを `mix` 倍で足す (センド的)
 - 書いていないエフェクトは処理しない (負荷ゼロ)。EQ の追加バンド (`mid2` / `hp` / `lp`)、リバーブの `predelay` / `lowcut` / `highcut` / `modulation` / `duck` / `freeze`、ディレイの `lowcut` も 0 のときは処理しない
 - LFO を持つエフェクト (`chorus` / `flanger` / `phaser` / `tremolo`) は共通で `rate` (Hz) / `sync` (拍、0 より大きいとテンポ同期で rate より優先、曲頭に位相を揃える) / `wave` (`sine` / `triangle` / `saw` / `square`) / `phase` (左右の位相差、周期 = 1。0.25 = 90°、0.5 = 逆相) を持つ
+- 他のトラックを見るエフェクト (`comp`・`duck`・`notepan`) は `source:` を書かず、入力でつなぐ (下記のサイドチェイン)。`source:` を書くとエラー
 
 ### EQ・ダイナミクス・歪み
 
@@ -729,8 +753,8 @@ fx:
 |---|---|---|
 | `eq` | `low` `mid` `high` `mid2` (0 dB)、`low_freq` (150 Hz)、`mid_freq` (1000 Hz)、`mid_q` (0.8)、`high_freq` (6000 Hz)、`mid2_freq` (2500 Hz)、`mid2_q` (1.0)、`hp` (0 Hz = 無効)、`lp` (0 Hz = 無効) | パラメトリック EQ (RBJ biquad)。low / high はシェルフ (傾き 1)、mid / mid2 はピーキング、hp / lp は 12 dB/oct (Butterworth)。周波数は 20 Hz〜21.6 kHz に制限。それ以上のバンドが要るときは eq を 2 つ挿す |
 | `filter` | `mode` (lp)、`cutoff` (20000 Hz)、`reso` (0.1、0〜1) | 状態変数フィルタ (lp / hp / bp / lp24。lp24 は 24 dB/oct、シンセの `filter.mode` と同じ)。レゾナンス付きの DJ 風スイープ向き |
-| `comp` | `threshold` (-18 dB)、`ratio` (4、1 以上)、`attack` (5 ms)、`release` (120 ms)、`knee` (6 dB)、`makeup` (0 dB)、`mix` (1)、`source` (なし) | コンプレッサー。ピーク検出・左右リンク・ソフトニー。attack / release はゲインリダクションの時定数。`mix` < 1 でパラレルコンプ。`source` にトラック名を書くとサイドチェイン (下記) |
-| `duck` | `source` ("kick")、`depth` (0.6、0〜1)、`release` (0.5 拍) | ノート同期ダッキング。`source` トラックの **ノート頭** で音量を `depth` 分下げ、`release` 拍かけて (2 次カーブで) 戻す |
+| `comp` | `threshold` (-18 dB)、`ratio` (4、1 以上)、`attack` (5 ms)、`release` (120 ms)、`knee` (6 dB)、`makeup` (0 dB)、`mix` (1) | コンプレッサー。ピーク検出・左右リンク・ソフトニー。attack / release はゲインリダクションの時定数。`mix` < 1 でパラレルコンプ。`sidechain` の入力をつなぐとサイドチェイン (下記) |
+| `duck` | `depth` (0.6、0〜1)、`release` (0.5 拍) | ノート同期ダッキング。`triggers` につないだ track の **ノート頭** で音量を `depth` 分下げ、`release` 拍かけて (2 次カーブで) 戻す |
 | `drive` | `amount` (2、入力ゲイン倍率)、`mix` (1)、`oversample` (false) | tanh サチュレーション / オーバードライブ。出力は amount に関係なくほぼ同じ音量に正規化。`oversample: true` で 4 倍のレートで歪ませる (下記) |
 | `crush` | `bits` (8、1〜24)、`downsample` (1 サンプル)、`mix` (1) | ビットクラッシュ + サンプルホールド |
 | `hardclip` | `drive` (1、入力ゲイン倍率)、`ceiling` (1、クリップする高さ)、`bias` (0)、`mix` (1) | ハードクリップ (プラグイン `plugins-src/builtin/hardclip`)。`clamp(x × drive + bias, ±ceiling)` から bias の分を引き戻す。`bias` で片側だけ先に潰れる非対称の歪み。音量は正規化しない。`oversample` (false) は drive と同じ |
@@ -754,7 +778,7 @@ fx:
 | `delay` | `time` (0.75 拍)、`feedback` (0.4、0〜0.95)、`mix` (0.3)、`pingpong` (true)、`damp` (0.3、0〜0.99)、`lowcut` (0 Hz = 無効) | テンポ同期ディレイ (最大 4 秒)。`time` は拍 (0.75 = 付点 8 分、0.5 = 8 分)。帰還路にローパス (`damp`、大きいほど暗く) とハイパス (`lowcut`)。`pingpong` は入力をモノにして左右交互に返す |
 | `reverb` | `size` (0.7、0〜1)、`damp` (0.4、0〜1)、`mix` (0.25)、`width` (1、0〜1)、`predelay` (0 ms、最大 250)、`lowcut` (0 Hz)、`highcut` (0 Hz)、`dry` (1)、`modulation` (0、0〜1)、`duck` (0、0〜1)、`freeze` (0) | Freeverb 系 (コム 8 + オールパス 4、左右で長さを変えて非相関化)。`size` で残響時間、`damp` で高域の減衰。`lowcut` / `highcut` は残響への入力に掛ける 1 次フィルタ (低域のこもり・高域の刺さりを抑える)。入力は L+R のモノ。`modulation` はコムの読み出し位置を 0.3〜1.1 Hz で揺らして鳴き (金属的な共振) を抑える (1 で最大 ±12 サンプル @44.1 kHz、ピッチの揺れ 3.3 セント以下。尾は 1 dB ほど短くなり、CPU は約 2 倍)。`duck` は入力の包絡 (アタック 1 ms・リリース 50 ms) で wet を下げる (1 で鳴っている間 −20 dB ほど。切れ目で尾が戻る)。`freeze` は 0.5 以上で入力を止め帰還を 1 にして尾を保つ (オートメーションで途中から。切り替えは 32 サンプルの直線)。この 3 つは 0 なら処理しない |
 | `autopan` | `period` (2 拍)、`depth` (0.5、0〜1) | テンポ同期オートパン (サイン、曲頭に位相を揃える)。波形や Hz 指定が要るときは `tremolo` の `phase: 0.5` |
-| `notepan` | `mode` (random)、`depth` (0.5、0〜1)、`source` (省略 = 自分) | ノートごとにパンを変える。`random` はノートごとに -depth〜depth (決定的)、`alternate` は右左右左…。3 ms で移動 (クリック防止)。マスターに挿すときは `source` 必須 |
+| `notepan` | `mode` (random)、`depth` (0.5、0〜1) | ノートごとにパンを変える (`triggers` につないだ track のノートで切り替える)。`random` はノートごとに -depth〜depth (決定的)、`alternate` は右左右左…。3 ms で移動 (クリック防止) |
 | `width` | `amount` (1) | M/S のステレオ幅。0 = モノ、1 = そのまま、2 = 広げる |
 | `haas` | `time` (12 ms、-40〜40)、`mix` (1) | Haas 効果。片チャンネルを遅らせて広げる (正で右、負で左を遅らせる)。モノラルにすると櫛形フィルタになる (L+R で特定の周波数が打ち消し合う) ので、ベースやキックには使わず、`mix` を下げるか 5〜15 ms 程度にする |
 
@@ -762,45 +786,37 @@ fx:
 
 ### サイドチェイン
 
-`comp` の `source` にトラック名を書くと、そのトラックの信号で検出して自分を圧縮する (キックでベースやパッドを下げる、いわゆるポンピング)。
+`comp` の `sidechain` に他のトラックの信号をつなぐと、その信号で検出して自分を圧縮する (キックでベースやパッドを下げる、いわゆるポンピング)。
 
 ```yaml
-- { type: comp, source: kick, threshold: -11, ratio: 8, attack: 1, release: 150 }
+- {id: bass/fx1, group: bass, type: comp, threshold: -11, ratio: 8, attack: 1, release: 150, in: {audio: bass/fx0, sidechain: kick/fx0}}
 ```
 
-- 検出に使うのは source トラックの **fx チェーン通過後・volume / pan の前** の信号。source の volume を 0 にしても検出は効く (聞こえないゴーストキックで揺らす技が使える)
-- source を省略すると自分の入力 (チェーンのその位置の信号) で検出する通常のコンプ
+- 作曲と `convert` がつなぐのは相手のトラックの **fx の列の最後・fader の前** の信号 (fx が無ければ音源)。fader の volume を 0 にしても検出は効く (聞こえないゴーストキックで揺らす技が使える)
+- `sidechain` をつながないと自分の入力 (つないだ位置の信号) で検出する通常のコンプ
 - 検出はピークで行う。合成キックのピークはほぼ 0 dBFS なので、キックの頭で GR dB 下げたいときは `threshold` ≒ −GR / (1 − 1/ratio) (例: 10 dB を ratio 8 で → -11)。-30 のように低くすると 20 dB 以上潰れて次の拍まで戻らない ([docs/sound_design.md](sound_design.md))
-- 自分自身や、互いに source にし合う循環はエラー。マスターの comp にも source を書ける
-- `duck` との使い分け: `duck` は source の **ノート頭** (譜面上のタイミング) で決まった形に下げる。キックの音色や音量に依存せず、ポンピングの形を拍単位で決められる。`comp` は実際の信号の大きさに反応し、キックの長さや強弱に追従する自然な掛かり方になる。両方残してあり、用途で選ぶ (併用も可)
+- 循環する配線はエラー
+- `duck` (`triggers` に track をつなぐ) との使い分け: `duck` は相手の **ノート頭** (譜面上のタイミング) で決まった形に下げる。キックの音色や音量に依存せず、ポンピングの形を拍単位で決められる。`comp` は実際の信号の大きさに反応し、キックの長さや強弱に追従する自然な掛かり方になる。両方残してあり、用途で選ぶ (併用も可)
 
 ## マスター
 
+決まったノードは無く、全トラックの fader を `mixer` で足して、エフェクト・`gain`・`bandlimit`・`limiter` を通して `renderer` へつなぐ。作曲と `convert` の書き出し:
+
 ```yaml
-master:
-  volume: 0.9
-  ceiling: -1.0
-  fx:
-    - { type: eq, low: 1, high: 1, hp: 25 }
-    - { type: comp, threshold: -12, ratio: 2, attack: 10, release: 200 }
-    - { type: filter, mode: lp, cutoff: 20000 }
-  clips:
-    - { clip: outro_close, at: 21, param: fx.filter.cutoff }
+- {id: master/clips, group: master, type: track, clips: [{clip: outro_close, at: 21, out: fx2_cutoff}]}
+- {id: master, group: master, type: mixer, in: [kick/fader, bass/fader, pad/fader]}
+- {id: master/fx0, group: master, type: eq, low: 1, high: 1, hp: 25, in: {audio: master}}
+- {id: master/fx1, group: master, type: comp, threshold: -12, ratio: 2, attack: 10, release: 200, in: {audio: master/fx0}}
+- {id: master/fx2, group: master, type: filter, mode: lp, cutoff: 20000, in: {audio: master/fx1}, auto: {cutoff: "master/clips:fx2_cutoff"}}
+- {id: master/gain, group: master, type: gain, gain: 0.9, in: {audio: master/fx2}}
+- {id: master/band, group: master, type: bandlimit, in: {audio: master/gain}}
+- {id: master/limit, group: master, type: limiter, ceiling: -1.0, in: {audio: master/band}}
+- {id: out, group: master, type: renderer, in: {audio: master/limit}}
 ```
-
-| フィールド | 既定 | 説明 |
-|---|---|---|
-| `volume` | 1.0 | マスター音量 |
-| `ceiling` | -1.0 | リミッタの上限 (dBFS)。出力はこの値を超えない |
-| `lookahead` | false | `true` でリミッタを先読みのものに替える (下記)。書き出しは `true` のときだけ |
-| `fx` | なし | トラックと同じエフェクトチェーン (書いた順に直列)。全トラックの合計に掛かる |
-| `clips` | なし | env clip の配置だけを置ける。`param` は `volume` か `fx.*` |
-
-信号の流れ: 全トラックの合計 → マスターの `fx` (書いた順) → `volume` → 簡易ピークリミッタ (必ず掛かる)。
 
 `lookahead: true` のリミッタ: 標本の間の山 (トゥルーピーク) を 4 倍に補間して見つけ、5 ms 先の山に向けて前もってゲインを下げ始める (移動平均で滑らかに下げ、リリースは 100 ms)。簡易ピークリミッタのように山の瞬間に潰さないので、アタックが歪みにくい。狙うトゥルーピークは `ceiling` の 0.3 dB 下 (4 倍の補間の点の間の山と 21 kHz より上の成分は検出に見えないので、その分の余裕。曲を 8 倍の補間で測っても天井を超えない)。処理の中では出力全体が 271 サンプル (48 kHz で 5.6 ms) 遅れるが、描画が曲の頭を詰めて末尾を同じ長さだけ長く描くので、拍の位置と曲の長さは使わない譜面と同じ。
 
-センド / バス (複数トラックを 1 つのリバーブやコンプにまとめて送る仕組み) は無い。トラックごとのインサートとマスターだけで足りる範囲に絞っている。
+複数のトラックを 1 つのリバーブやコンプにまとめるには、mixer でトラックの fader を足してからエフェクトにつなぐ。
 
 ## おすすめのチェーン
 
@@ -814,7 +830,6 @@ master:
 - ハイハットのチョーク (クローズでオープンを止める) は無い
 - ドラムの `tune` / `decay` / `tone` のオートメーションは、次の発音から効く
 - サンプルレートは 48 kHz 固定
-- センド / バス (複数トラックの共有リバーブ等) は無い。リバーブはトラックごとに挿すのでトラック数分の負荷が掛かる
 - コンプは先読み無しのピーク検出 (アタック 0.05 ms 未満のトランジェントは通る)。サイドチェイン用のフィルタ (検出側のハイパス) も無い
 - LFO はトラック (エフェクト) ごとに 1 本で、ノートごとの再スタート (キーシンク) は無い。シンセの LFO もボイス共通 (`delay` のフェードインだけはノートごと)
 - ディレイの `time` をオートメーションすると読み出し位置が飛ぶ (テープ風のピッチ変化にはならず、プチッと切り替わることがある)

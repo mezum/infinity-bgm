@@ -17,6 +17,18 @@ CLI の実行ファイルは `infinity-bgm-cli` (Windows は `infinity-bgm-cli.e
 
 `render` を実行すると、レンダリング時間、ピーク、RMS、NaN の有無、各セクションの開始時刻を表示する。
 
+## 古い形の譜面の変換 (`convert`)
+
+```sh
+./target/release/infinity-bgm-cli convert old.yaml -o new.yaml   # 1 ファイルを変換して別の名前で書く
+./target/release/infinity-bgm-cli convert scores                 # フォルダの中の .yaml を全部その場で書き換える (ファイルも何個でも)
+```
+
+`tracks:`・`master:` で書いた古い形の譜面を、今の形 (`nodes:`。[score_format.md](score_format.md)) に変換する。作曲と同じ下ろし方で、音は変わらない (同じ PCM)。
+`tracks:` より前の文 (先頭の項目・clips・コメント) はそのまま残し、トラック・マスターの行頭のコメントは、そのトラックの最初のノードの前に移す。行末のコメントは消える。
+変換した文を読み直して元の譜面と同じになることを確かめてから書く。既に今の形のファイルは飛ばす。
+古い形の譜面を `render`・`play`・`generate --after` に渡すと、このコマンドを案内するエラーになる。`--resume` で前回の曲が古い形なら、読めない譜面と同じく新しい曲から始める。
+
 ## 作曲 (`generate`)
 
 ```sh

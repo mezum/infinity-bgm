@@ -125,7 +125,7 @@ GUI の系統ごとに並べた。テンポはそのジャンルで作曲する�
 
 1. **作曲** (`crates/compose`・`crates/compose-std`・`crates/genres/<id>`): ジャンルと乱数シードから、構成 → 和声 → 旋律 → リズム → 音色の順に
    1 曲分の譜面を作る。構成はジャンルごとの雛形から選ぶ ([docs/form_per_genre.md](docs/form_per_genre.md))。詳しくは [docs/compose.md](docs/compose.md)
-2. **譜面** (YAML): 人が読み書きできる 1 曲 1 ファイル。音源・エフェクトチェーン・オートメーションまで書く ([docs/score_format.md](docs/score_format.md))
+2. **譜面** (YAML): 人が読み書きできる 1 曲 1 ファイル。音源・エフェクト・音量・マスターをノードの配線 (`nodes:`) で書き、オートメーションまで含む。古い形 (`tracks:`) は `infinity-bgm-cli convert` で変換する ([docs/score_format.md](docs/score_format.md))
 3. **描画** (`crates/core`): 譜面を 48 kHz ステレオの PCM にする。ブロック単位で少しずつ描けるので、再生しながら裏で次の曲を作れる
 4. **再生** (`crates/player`): 2 デッキのミキサーが、今の曲のアウトロで次の曲へ繋ぐ。繋ぎ方を先に決め、次の曲のテンポ・キーをそれに合わせて作曲する
    ([docs/dj_engine.md](docs/dj_engine.md))
@@ -149,7 +149,7 @@ cargo test --release -p ibgm-player                                 # 伸縮・D
 cargo test --release -p infinity-bgm                                # GUI・再開 (apps/player)
 ```
 
-- **譜面のダイジェスト**: 作曲を変えると、どのジャンルのどのパートの譜面が変わったかを `crates/compose/src/compose/tests/digest/<id>.txt` で見る。
+- **譜面のダイジェスト**: 作曲を変えると、どのジャンルのどのグループ (下ろした譜面の `group:`。トラックと master) が変わったかを `crates/compose/src/compose/tests/digest/<id>.txt` で見る。
   意図した変更なら `IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest` で書き直す ([docs/compose_parallel.md](docs/compose_parallel.md) 13 章)
 - **重い処理の順番待ち**: 複数の作業場所から同時に流すときは `scripts/heavy.sh <コマンド>` で包むと 1 つずつ走る (macOS の `lockf`。同 14 章)
 - **プラグインの作り直し**: `plugins-src/` を変えたら `cargo xtask wasm` (`plugins/builtin/` の `.wasm` を作り直し、`target/` の横にも置く)

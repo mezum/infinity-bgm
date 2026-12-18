@@ -44,7 +44,8 @@ fn registry_names_and_aliases() {
 #[test]
 fn old_names_in_scores_and_args() {
     let y = include_str!("../../../../../examples/gen_deephouse.yaml");
-    let s = Score::from_yaml(y).unwrap();
+    // 配線の譜面を作曲のまとまりに戻して見る
+    let s = Score::lift(&ibgm_core::Score::from_yaml(y).unwrap()).unwrap();
     assert_eq!(s.genre.as_str(), "deephouse");
     assert_eq!(GenreDef::of_score(&s).id.as_str(), "deep-house");
     assert_eq!(Genre::of(s.genre), Some(Genre::DeepHouse));

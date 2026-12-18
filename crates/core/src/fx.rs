@@ -724,8 +724,16 @@ impl FxSpec {
         s
     }
 
+    /// `source` を既定値にしたもの (配線の譜面では `source` を書かないので、書き出しで省かれる値にしておく)
     pub fn without_source(&self) -> FxSpec {
-        self.with_source("")
+        match self {
+            FxSpec::Duck(_) => self.with_source(&Duck::default().source),
+            FxSpec::Plugin(p) => match ParamMap::defaults(p.kind.params()).get("source") {
+                Some(Value::Text(d)) => self.with_source(d),
+                _ => self.clone(),
+            },
+            _ => self.with_source(""),
+        }
     }
 
     /// 出力の遅れ (サンプル)。`oversample: true` の段 (drive・hardclip) は 4 倍の往復の分 (`OS4_DELAY` = 64)
