@@ -81,8 +81,8 @@ fn eurobeat_shape() {
             "リフの 16 分",
             r.riff_len.get("16 分").copied().unwrap_or(0.0) >= 0.75,
         ),
-        // 刻むのは 2 小節ごとの前の小節の 8 分だけ (docs/genres/eurobeat.md 8.8。前は全部を刻んで 0.8 以上)
-        ("サビの 16 分", r.sabi16 >= 0.6),
+        // 16 分に付点を混ぜる (docs/genres/eurobeat.md 8.8・8.9。全部を刻んでいた頃は 0.8 以上、8.8 の後 0.76、8.9 の後 0.58)
+        ("サビの 16 分", r.sabi16 >= 0.55),
         (
             "厚いリードの使用率",
             thick * 2 > seeds.len() && hyper >= 2 && others >= 5,
@@ -700,42 +700,47 @@ fn eurobeat_b_arp() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 主旋律のリズムのメリハリ (docs/genres/eurobeat.md 8.8。全部 16 分に刻むと聞き取りにくく鼻歌にしにくい): A メロ・B メロ
-/// (`vox`)・サビ (`lead`) の 10 曲で、同じ高さの 16 分の連打が鳴っている粒の `MAX_REPEAT` 以下、4 分以上の音 (連打・タイを
-/// まとめた線) が区間ごとの下限以上、2 小節ごとの発音の位置の型が同じ区間の前の 2 小節のどれかと同じ割合 (動機の繰り返し) が
-/// サビで `MIN_MOTIF` 以上。直す前 (全部を刻んでいた) はサビの連打 0.51・A・B メロの粒の 98% が 16 分。
-/// 下限・上限は直した後の 10 曲 (連打 0.19〜0.41、サビの 4 分以上 0.08〜0.44、A メロ 0.16〜0.30、B メロ 0.91〜1.00、
-/// サビの動機 0.57〜0.76) に少し余裕を持たせた
+/// 主旋律のリズム (docs/genres/eurobeat.md 8.8・8.9): A メロ・B メロ (`vox`)・サビ (`lead`) の 10 曲で、打の間隔 (次の打まで)
+/// を数える。曲ごとに A メロとサビで付点 8 分 + 16 分が 1 回以上、どの区間も 4 分以上の間隔が 1 回以上。10 曲の合計で、
+/// 16 分の割合が `SIXTEENTH` の範囲、16 分で続く 2 打のうち同じ高さの割合が `MAX_SAME` 以下、サビの 2 小節ごとの発音の
+/// 位置の型が同じ区間の前の 2 小節のどれかと同じ割合 (動機の繰り返し) が `MIN_MOTIF` 以上 (曲ごとは刻める音の数で振れる)。
+/// 手本のサブリフ (`riff`) は 16 分 0.69・8 分 0.30・同じ高さ 0.13。8.8 の後 (A メロは 8 分だけ、B メロは伸ばすだけ) は
+/// A メロの 16 分 0.06・B メロ 0、8.8 の前 (全部を刻んでいた) はサビの同じ高さ 0.5 前後
 #[test]
 fn eurobeat_melody_rhythm() {
-    use crate::compose::internals::stats::{Ev, expand, expand_hits};
-    const MAX_REPEAT: f64 = 0.45;
+    use crate::compose::internals::stats::{Ev, expand_hits};
+    const MAX_SAME: f64 = 0.35;
     const MIN_MOTIF: f64 = 0.3;
-    let long_min = |lab: &str| match lab {
-        "A melo" => 0.15,
-        "B melo" => 0.5,
-        _ => 0.05,
+    let sixteenth = |lab: &str| match lab {
+        "A melo" => (0.25, 0.5),
+        "B melo" => (0.1, 0.4),
+        _ => (0.45, 0.75),
     };
     let mut bad = vec![];
-    for seed in 1..=10u64 {
-        let s = generate(Genre::Eurobeat, seed, &Options::default());
-        for (lab, track) in [("A melo", "vox"), ("B melo", "vox"), ("sabi", "lead")] {
-            let (hits, line) = (expand_hits(&s, track), expand(&s, track));
-            let (mut n, mut rep, mut ln, mut long, mut units, mut same) = (0, 0, 0, 0, 0, 0);
+    let songs: Vec<_> = (1..=10u64)
+        .map(|seed| (seed, generate(Genre::Eurobeat, seed, &Options::default())))
+        .collect();
+    for (lab, track) in [("A melo", "vox"), ("B melo", "vox"), ("sabi", "lead")] {
+        let (mut n, mut six, mut pairs, mut same, mut units, mut rep) = (0, 0, 0, 0, 0, 0);
+        for (seed, s) in &songs {
+            let hits = expand_hits(s, track);
+            let (mut dot, mut long) = (0, 0);
             for x in s.sections.iter().filter(|x| sec_label(&x.name) == lab) {
                 let a = (x.at - 1) as f64 * 4.0;
                 let r = a..a + x.bars as f64 * 4.0;
                 let h: Vec<&Ev> = hits.iter().filter(|e| r.contains(&e.beat)).collect();
-                n += h.len();
-                rep += h
+                let ioi: Vec<f64> = h.windows(2).map(|w| w[1].beat - w[0].beat).collect();
+                n += ioi.len();
+                six += ioi.iter().filter(|&&d| d < 0.26).count();
+                long += ioi.iter().filter(|&&d| d > 0.99).count();
+                dot += ioi
                     .windows(2)
-                    .filter(|w| {
-                        w[0].midi == w[1].midi && w[1].beat - w[0].beat < 0.26 && w[0].dur < 0.26
-                    })
+                    .filter(|w| (w[0] - 0.75).abs() < 0.01 && (w[1] - 0.25).abs() < 0.01)
                     .count();
-                let l: Vec<&Ev> = line.iter().filter(|e| r.contains(&e.beat)).collect();
-                ln += l.len();
-                long += l.iter().filter(|e| e.dur >= 1.0 - 1e-9).count();
+                for w in h.windows(2).filter(|w| w[1].beat - w[0].beat < 0.26) {
+                    pairs += 1;
+                    same += (w[0].midi == w[1].midi) as usize;
+                }
                 let mut seen: Vec<BTreeSet<i64>> = vec![];
                 for k in 0..x.bars / 2 {
                     let b = a + k as f64 * 8.0;
@@ -746,24 +751,25 @@ fn eurobeat_melody_rhythm() {
                         .collect();
                     if k > 0 {
                         units += 1;
-                        same += seen.contains(&on) as usize;
+                        rep += seen.contains(&on) as usize;
                     }
                     seen.push(on);
                 }
             }
-            let (rep, long, motif) = (
-                rep as f64 / n.max(1) as f64,
-                long as f64 / ln.max(1) as f64,
-                same as f64 / units.max(1) as f64,
-            );
-            println!(
-                "seed {seed} {lab}: 16 分の連打 {rep:.2} / 4 分以上 {long:.2} / 動機の繰り返し {motif:.2}"
-            );
-            if rep > MAX_REPEAT || long < long_min(lab) || (lab == "sabi" && motif < MIN_MOTIF) {
-                bad.push(format!(
-                    "seed {seed} {lab}: 16 分の連打 {rep:.2} / 4 分以上 {long:.2} / 動機の繰り返し {motif:.2}"
-                ));
+            if (lab != "B melo" && dot == 0) || long == 0 {
+                bad.push(format!("seed {seed} {lab}: 付点 {dot} / 4 分以上 {long}"));
             }
+        }
+        let (six, same, motif) = (
+            six as f64 / n.max(1) as f64,
+            same as f64 / pairs.max(1) as f64,
+            rep as f64 / units.max(1) as f64,
+        );
+        let msg = format!("{lab}: 16 分 {six:.2} / 同じ高さ {same:.2} / 動機 {motif:.2}");
+        println!("{msg}");
+        let (lo, hi) = sixteenth(lab);
+        if !(lo..=hi).contains(&six) || same > MAX_SAME || (lab == "sabi" && motif < MIN_MOTIF) {
+            bad.push(msg);
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
