@@ -2389,14 +2389,20 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
     if dbl.is_empty() || !dbl.is_subset(&bmelo) {
         bad.push(format!("seed {seed}: vox_dbl が B メロだけに無い"));
     }
+    // B メロは vox の B メロの配置だけで描く (`track_pcm` は最初の配置の高さに揃える。A メロは 8.8 から 1 オクターブ上)
+    let mut qb = q.clone();
+    for t in qb.tracks.iter_mut().filter(|t| t.name == "vox") {
+        t.clips
+            .retain(|c| c.param.is_some() || bmelo.contains(&c.at.bar));
+    }
     let fa = fill_db(&track_pcm(&q, &["vox"]).unwrap());
-    let fb = fill_db(&track_pcm(&q, &["vox", "vox_dbl"]).unwrap());
-    // 重さ: 持続の 200〜500 Hz の割合 (サビは 1 オクターブ下の胴で B メロより中低域が多い)
-    let low = |n: &[&str]| {
-        let pcm = track_pcm(&q, n).unwrap();
+    let fb = fill_db(&track_pcm(&qb, &["vox", "vox_dbl"]).unwrap());
+    // 重さ: 持続の 200〜500 Hz の割合 (サビは胴で B メロより中低域が多い)
+    let low = |q: &Score, n: &[&str]| {
+        let pcm = track_pcm(q, n).unwrap();
         10.0 * (sustain_band(&pcm, 200.0, 500.0) / sustain_band(&pcm, 20.0, 20000.0)).log10()
     };
-    let (ls, lb) = (low(&stack), low(&["vox", "vox_dbl"]));
+    let (ls, lb) = (low(&q, &stack), low(&qb, &["vox", "vox_dbl"]));
     println!(
         "seed {seed}: 埋まり A メロ {fa:.1} / B メロ {fb:.1} dB、200–500 サビ {ls:.1} / B メロ {lb:.1} dB"
     );
