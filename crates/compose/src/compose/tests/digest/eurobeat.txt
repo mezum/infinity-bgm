@@ -1,7 +1,7 @@
 (head) 8d3e90c85f7ef7ab
 arp 18a30fc55876a0b5
-bass 483d278067873619
-chords 0e827758a5e39678
+bass a5e4db507a39a94e
+chords c71c66dfbb8444f6
 crash 178a7473527b9009
 downlift 4b29d58f3a185ba6
 gap_snare c4231095b4928c26
@@ -29,7 +29,7 @@ orch_hi da80c27bd133e820
 orch_low 9fbf922aed44bb84
 orch_tp 9892bd5aca43ff0b
 orch_verb f817c3c84e6900a8
-pad c7ca3a8c894f4c48
+pad 153f89163b4bbb0b
 pad2 ed0ee70de9938429
 perc a5ea7053a6d00774
 pno 7fd91224e81fbc19
