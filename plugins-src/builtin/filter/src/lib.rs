@@ -21,7 +21,7 @@ impl EffectKind for Filter {
     }
     fn params(&self) -> &[ParamDesc] {
         const P: &[ParamDesc] = &[
-            choice("mode", "lp", FilterMode::NAMES),
+            choice("mode", "lp", FilterMode::SVF_NAMES),
             num("cutoff", 20000.0),
             num("reso", 0.1),
         ];
@@ -30,7 +30,9 @@ impl EffectKind for Filter {
     fn create(&self, p: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
         let m = p.text("mode")?;
         Ok(Box::new(FilterFx {
-            mode: FilterMode::from_name(m).ok_or_else(|| format!("mode '{m}' はありません"))?,
+            mode: FilterMode::from_name(m)
+                .filter(|_| FilterMode::SVF_NAMES.contains(&m))
+                .ok_or_else(|| format!("mode '{m}' はありません"))?,
             cutoff: p.num("cutoff")?,
             reso: p.num("reso")?,
             f: [Svf::default(); 2],

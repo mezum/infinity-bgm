@@ -11,7 +11,7 @@ mod env;
 use env::{Env, EnvC, Stage};
 use ibgm_dsp::os::{DOWN4_DELAY, Down4};
 use ibgm_dsp::params::{choice, flag, int, pick, read_nums};
-use ibgm_dsp::{FilterMode, Lfo, LfoWave, Svf, nums, rand};
+use ibgm_dsp::{FilterMode, Lfo, LfoWave, Svf, nums, rand, read_frac};
 use ibgm_sdk::{
     CTRL, Ctx, Instrument, InstrumentKind, MAX_BLOCK, Osc, OscIn, OscKind, Param, ParamDesc,
     ParamMap, Registry,
@@ -29,7 +29,7 @@ const MOD_SRCS: &[&str] = &[
 ];
 /// 変調の行き先 (譜面の `mods[].dst`)
 const MOD_DSTS: &[&str] = &[
-    "pitch", "pw", "cutoff", "amp", "pan", "fm", "decay", "detune", "reso",
+    "pitch", "pw", "cutoff", "amp", "pan", "fm", "decay", "detune", "reso", "vowel",
 ];
 /// 変調の割り当ての欄の数 (`mods.<i>.src`・`dst`・`depth`)
 const MAX_MODS: usize = 16;
@@ -69,6 +69,8 @@ enum Dst {
     Decay,
     Detune,
     Reso,
+    /// フォルマントの母音の位置 (`filter.vowel` に加算)
+    Vowel,
 }
 
 #[derive(Debug, Clone)]
@@ -90,6 +92,10 @@ struct Filter {
     release: f32,
     lfo_depth: f32,
     lfo_period: f32,
+    /// フィルタの前の tanh の入力の倍率 (0 = 掛けない)
+    drive: f32,
+    /// フォルマントの母音の位置 (0 = A・1 = E・2 = I・3 = O・4 = U、間は連続)
+    vowel: f32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -182,6 +188,11 @@ struct Params {
     lfo2: LfoP,
     mods: Vec<Mod>,
     step: StepP,
+    /// osc2・サブのパン (-1〜1) と減衰 (秒、0 = 一定)
+    osc2_pan: f32,
+    osc2_decay: f32,
+    sub_pan: f32,
+    sub_decay: f32,
 }
 
 nums!(Params {
@@ -249,6 +260,30 @@ const STEP_NUMS: &[(&str, f32)] = &[
     ("step.len", 16.0),
 ];
 
+/// 並びの末尾に後から足した数値のパラメータ (名前で引く。既存の番号を動かさない)
+const TAIL_NUMS: &[(&str, f32)] = &[
+    ("filter.drive", 0.0),
+    ("filter.vowel", 0.0),
+    ("osc2_pan", 0.0),
+    ("osc2_decay", 0.0),
+    ("sub_pan", 0.0),
+    ("sub_decay", 0.0),
+];
+
+/// 名前 → 末尾の数値のパラメータ (`uni_taper` と `TAIL_NUMS`)
+fn tail_mut<'a>(p: &'a mut Params, name: &str) -> Option<&'a mut f32> {
+    Some(match name {
+        "uni_taper" => &mut p.uni_taper,
+        "filter.drive" => &mut p.filter.drive,
+        "filter.vowel" => &mut p.filter.vowel,
+        "osc2_pan" => &mut p.osc2_pan,
+        "osc2_decay" => &mut p.osc2_decay,
+        "sub_pan" => &mut p.sub_pan,
+        "sub_decay" => &mut p.sub_decay,
+        _ => return None,
+    })
+}
+
 /// `STEP_NUMS` の i 番目の値
 fn step_mut(s: &mut StepP, i: usize) -> Option<&mut f32> {
     match i {
@@ -314,6 +349,11 @@ fn synth_params() -> &'static [ParamDesc] {
         });
         // 4 倍のレートで回す (同じく末尾)
         v.push(flag("oversample", false));
+        // フィルタの前の歪み・フォルマントの母音、osc2・サブのパンと減衰 (同じく末尾)
+        v.extend(TAIL_NUMS.iter().map(|&(name, d)| ParamDesc {
+            name,
+            default: Param::Num(d),
+        }));
         v
     });
     &D
@@ -360,6 +400,7 @@ impl Params {
                 Dst::Decay,
                 Dst::Detune,
                 Dst::Reso,
+                Dst::Vowel,
             ][pick(m, &format!("mods.{i}.dst"), MOD_DSTS)?];
             let depth = m.num(&format!("mods.{i}.depth"))?;
             mods.push(Mod { src, dst, depth });
@@ -391,7 +432,9 @@ impl Params {
             ..Params::default()
         };
         read_nums(m, &mut p, NUMS, num_mut)?;
-        p.uni_taper = m.num("uni_taper")?;
+        for name in std::iter::once("uni_taper").chain(TAIL_NUMS.iter().map(|x| x.0)) {
+            *tail_mut(&mut p, name).unwrap() = m.num(name)?;
+        }
         p.oversample = m.flag("oversample")?;
         for (i, (name, _)) in STEP_NUMS.iter().enumerate() {
             *step_mut(&mut p.step, i).unwrap() = m.num(name)?;
@@ -402,11 +445,8 @@ impl Params {
 
 /// オートメーション: パラメータの並びの番号 index の値を v にする (数値のものだけ。それ以外・使っていない変調の欄は何もしない)
 fn set_index(p: &mut Params, index: usize, v: f32) {
-    if synth_params()
-        .get(index)
-        .is_some_and(|d| d.name == "uni_taper")
-    {
-        p.uni_taper = v;
+    if let Some(x) = synth_params().get(index).and_then(|d| tail_mut(p, d.name)) {
+        *x = v;
         return;
     }
     let Some(i) = index.checked_sub(FIXED) else {
@@ -477,15 +517,27 @@ impl InstrumentKind for SynthInst {
     fn create(&self, m: &ParamMap, sr: f32, seed: u32) -> Result<Box<dyn Instrument>, String> {
         let p = Params::from_map(m)?;
         let n = if p.voices == 0 { 1 } else { p.voices.min(32) } as usize;
-        let v = Voice::default();
+        // 声の内側のレート (oversample か、フィルタの前の歪みを使うとき 4 倍。撥弦の長さ・デューティの均しの時間がこのレートで決まる)
+        let k = if p.oversample || p.filter.drive > 0.0 {
+            OS
+        } else {
+            1
+        };
+        let mut v = Voice::default();
+        if p.filter.mode == FilterMode::Comb {
+            // カットオフの下限 (COMB_MIN Hz) の 1 周期が入る長さ
+            let len = (sr * k as f32 / COMB_MIN) as usize + 4;
+            v.cb = std::array::from_fn(|_| Comb {
+                buf: vec![0.0; len],
+                ..Comb::default()
+            });
+        }
         let kind = |w: usize| {
             *ibgm_osc::KINDS
                 .iter()
                 .find(|k| k.name() == WAVES[w])
                 .expect("組み込みのオシレータ")
         };
-        // 声の内側のレート (oversample のとき 4 倍。撥弦の長さ・デューティの均しの時間がこのレートで決まる)
-        let k = if p.oversample { OS } else { 1 };
         let per_voice = |w: usize| {
             (0..n)
                 .map(|_| kind(w).create(sr * k as f32))
@@ -523,7 +575,11 @@ impl InstrumentKind for SynthInst {
             filt_c: EnvC::default(),
             env2_c: EnvC::default(),
             lfo: 0.0,
-            lfos: [Lfo::default(); 2],
+            // S&H の種はトラックの種から (lfo1 と lfo2 で別の系列)
+            lfos: [0x2545_f491u32, 0x6c8e_9cf5].map(|x| Lfo {
+                seed: seed ^ x,
+                ..Lfo::default()
+            }),
             ratios: [1.0; MAX_UNI],
             sr,
             clock: 0,
@@ -534,6 +590,7 @@ impl InstrumentKind for SynthInst {
             step_on: p.mods.iter().any(|m| m.src == Src::Step),
             step: 0.0,
             nz_c: 1.0,
+            side_c: [1.0; 2],
             p,
         };
         s.load_oparams();
@@ -577,6 +634,112 @@ struct Synth {
     step: f32,
     /// ノイズの減衰の 1 サンプルあたりの係数 (noise_decay > 0 のとき)
     nz_c: f32,
+    /// osc2・サブの減衰の内側のレートの 1 サンプルあたりの係数 (osc2_decay・sub_decay > 0 のとき)
+    side_c: [f32; 2],
+}
+
+/// コムのカットオフの下限 (Hz。遅れの線の長さを決める)
+const COMB_MIN: f32 = 20.0;
+
+/// 帰還のコム (`filter.mode: comb`): `y = x + fb · y[n − d]` を `(1 − fb)` 倍して出す (山の高さが 1)。
+/// 山はカットオフ (= 1 / d) の整数倍
+#[derive(Debug, Clone, Default)]
+struct Comb {
+    buf: Vec<f32>,
+    /// 次に書く位置
+    w: usize,
+    /// 遅れ (内側のレートのサンプル、小数)
+    d: f32,
+    fb: f32,
+}
+
+impl Comb {
+    #[inline]
+    fn process(&mut self, x: f32) -> f32 {
+        let y = x + self.fb * read_frac(&self.buf, self.w, self.d);
+        self.buf[self.w] = y;
+        self.w = (self.w + 1) % self.buf.len();
+        y * (1.0 - self.fb)
+    }
+}
+
+/// フォルマントの数 (並列のバンドパス)
+const FORMANTS: usize = 5;
+/// 母音 A・E・I・O・U の第 1〜5 フォルマントの (周波数 Hz, 帯域幅 Hz, 音量 dB)。Csound のマニュアルの表 (テナー)
+const VOWELS: [[[f32; 3]; FORMANTS]; 5] = [
+    [
+        [650.0, 80.0, 0.0],
+        [1080.0, 90.0, -6.0],
+        [2650.0, 120.0, -7.0],
+        [2900.0, 130.0, -8.0],
+        [3250.0, 140.0, -22.0],
+    ],
+    [
+        [400.0, 70.0, 0.0],
+        [1700.0, 80.0, -14.0],
+        [2600.0, 100.0, -12.0],
+        [3200.0, 120.0, -14.0],
+        [3580.0, 120.0, -20.0],
+    ],
+    [
+        [290.0, 40.0, 0.0],
+        [1870.0, 90.0, -15.0],
+        [2800.0, 100.0, -18.0],
+        [3250.0, 120.0, -20.0],
+        [3540.0, 120.0, -30.0],
+    ],
+    [
+        [400.0, 40.0, 0.0],
+        [800.0, 80.0, -10.0],
+        [2600.0, 100.0, -12.0],
+        [2800.0, 120.0, -12.0],
+        [3000.0, 120.0, -26.0],
+    ],
+    [
+        [350.0, 40.0, 0.0],
+        [600.0, 60.0, -20.0],
+        [2700.0, 100.0, -17.0],
+        [2900.0, 120.0, -14.0],
+        [3300.0, 120.0, -26.0],
+    ],
+];
+/// フォルマントの出力の持ち上げ (帯域が狭く音量が下がる分。saw を通して lp と近い音量になるように)
+const FORMANT_GAIN: f32 = 4.0;
+
+/// 母音の位置 pos (0〜4) のフォルマントを、周波数を shift 倍・帯域幅を bw 倍して svf に設定し、各帯の出力の倍率を返す
+fn set_formants(
+    svf: &mut [[Svf; FORMANTS]; 2],
+    pos: f32,
+    shift: f32,
+    bw: f32,
+    sr: f32,
+) -> [f32; FORMANTS] {
+    let pos = pos.clamp(0.0, 4.0);
+    let i = (pos as usize).min(3);
+    let t = pos - i as f32;
+    let mut g = [0.0; FORMANTS];
+    for j in 0..FORMANTS {
+        let [a, b] = [VOWELS[i][j], VOWELS[i + 1][j]];
+        let at = |c: usize| a[c] + (b[c] - a[c]) * t;
+        let fc = (at(0) * shift).clamp(10.0, sr * 0.45);
+        // 正規化したバンドパス (k · bp) の山は 1。k = 帯域幅 / 中心 (Svf の reso の範囲 0〜1 = k 2〜0.1)
+        let k = (at(1) * shift * bw / fc).clamp(0.1, 2.0);
+        for f in svf.iter_mut() {
+            f[j].set(fc, (2.0 - k) / 1.9, sr);
+        }
+        g[j] = k * 10f32.powf(at(2) / 20.0) * FORMANT_GAIN;
+    }
+    g
+}
+
+/// 並列のバンドパスの和
+#[inline]
+fn formant(f: &mut [Svf; FORMANTS], g: &[f32; FORMANTS], x: f32) -> f32 {
+    let mut y = 0.0;
+    for (f, g) in f.iter_mut().zip(g) {
+        y += g * f.process(x, FilterMode::Bp);
+    }
+    y
 }
 
 /// ブロック描画の作業領域 (ボイスごとに使い回す)
@@ -642,6 +805,25 @@ struct Voice {
     amp_c: EnvC,
     /// ノイズの音量 (noise_decay > 0 のとき発音ごとに 1 から減衰)
     nz: f32,
+    /// osc2・サブの音量 (osc2_decay・sub_decay > 0 のとき発音ごとに 1 から減衰)
+    side_e: [f32; 2],
+    /// コム (L・R。`filter.mode: comb` のときだけ線を持つ)
+    cb: [Comb; 2],
+    /// フォルマントのバンドパス (L・R) と各帯の倍率
+    ff: [[Svf; FORMANTS]; 2],
+    fg: [f32; FORMANTS],
+}
+
+/// osc2・サブの出力 x を、音量 level・パン pan・減衰 (e を 1 サンプルごとに c 倍。c が 1 なら一定) で声に足す
+fn add_side(l: &mut [f32], r: &mut [f32], x: &[f32], level: f32, pan: f32, e: &mut f32, c: f32) {
+    let pan = pan.clamp(-1.0, 1.0);
+    let g = [(1.0 - pan).min(1.0) * level, (1.0 + pan).min(1.0) * level];
+    for ((l, r), x) in l.iter_mut().zip(r.iter_mut()).zip(x) {
+        let x = x * *e;
+        *e *= c;
+        *l += x * g[0];
+        *r += x * g[1];
+    }
 }
 
 /// ユニゾンの i 本目 (n 本中) の音程のずれ (半音)。detune_shape で内側のボイスを中央に寄せる
@@ -710,8 +892,10 @@ impl Instrument for Synth {
             vbuf,
             k: os,
             down,
+            side_c,
             ..
         } = self;
+        let side_c = *side_c;
         let p = &*p;
         // 内側のレートの倍率と、その長さ
         let (os, osf) = (*os, *os as f32);
@@ -796,10 +980,22 @@ impl Instrument for Synth {
                     &side(&b.side[0][..mk], &b.side[1][..mk]),
                 );
                 quantize(&mut sl[..mk], p.osc_bits);
-                for ((l, r), x) in l.iter_mut().zip(r.iter_mut()).zip(&sl[..mk]) {
-                    let x = x * p.osc2_level;
-                    *l += x;
-                    *r += x;
+                if p.osc2_pan == 0.0 && p.osc2_decay <= 0.0 {
+                    for ((l, r), x) in l.iter_mut().zip(r.iter_mut()).zip(&sl[..mk]) {
+                        let x = x * p.osc2_level;
+                        *l += x;
+                        *r += x;
+                    }
+                } else {
+                    add_side(
+                        l,
+                        r,
+                        &sl[..mk],
+                        p.osc2_level,
+                        p.osc2_pan,
+                        &mut v.side_e[0],
+                        side_c[0],
+                    );
                 }
             }
             if p.noise > 0.0 {
@@ -826,14 +1022,29 @@ impl Instrument for Synth {
                     &side(&b.side[2][..mk], &b.half[..mk]),
                 );
                 quantize(&mut sl[..mk], p.osc_bits);
-                for ((l, r), x) in l.iter_mut().zip(r.iter_mut()).zip(&sl[..mk]) {
-                    let x = x * p.sub;
-                    *l += x;
-                    *r += x;
+                if p.sub_pan == 0.0 && p.sub_decay <= 0.0 {
+                    for ((l, r), x) in l.iter_mut().zip(r.iter_mut()).zip(&sl[..mk]) {
+                        let x = x * p.sub;
+                        *l += x;
+                        *r += x;
+                    }
+                } else {
+                    add_side(
+                        l,
+                        r,
+                        &sl[..mk],
+                        p.sub,
+                        p.sub_pan,
+                        &mut v.side_e[1],
+                        side_c[1],
+                    );
                 }
             }
         }
         let fm = p.filter.mode;
+        // フィルタの前の歪み: tanh(g · x) / tanh(g) (振幅 1 の入力は 1 のまま)
+        let drive = p.filter.drive;
+        let dn = if drive > 0.0 { 1.0 / drive.tanh() } else { 0.0 };
         // os が 1 なら出力へ直接、OS なら間引く前の和 (b.o) へ
         let [wl, wr] = &mut b.o;
         let (dl, dr) = if os == 1 {
@@ -850,9 +1061,24 @@ impl Instrument for Synth {
                     continue;
                 }
                 let (mut l, mut r) = (vb.l[s], vb.r[s]);
-                if fm != FilterMode::Off {
-                    l = v.fl.process(l, fm);
-                    r = v.fr.process(r, fm);
+                if drive > 0.0 {
+                    l = (l * drive).tanh() * dn;
+                    r = (r * drive).tanh() * dn;
+                }
+                match fm {
+                    FilterMode::Off => {}
+                    FilterMode::Comb => {
+                        l = v.cb[0].process(l);
+                        r = v.cb[1].process(r);
+                    }
+                    FilterMode::Formant => {
+                        l = formant(&mut v.ff[0], &v.fg, l);
+                        r = formant(&mut v.ff[1], &v.fg, r);
+                    }
+                    _ => {
+                        l = v.fl.process(l, fm);
+                        r = v.fr.process(r, fm);
+                    }
                 }
                 if self.amp_pan {
                     if head {
@@ -914,6 +1140,7 @@ impl Instrument for Synth {
         v.vel = vel;
         v.t = 0;
         v.nz = 1.0;
+        v.side_e = [1.0; 2];
         v.amp_c = self.amp_c;
         if !(mono && was_held && self.p.glide > 0.0) {
             v.midi = midi;
@@ -922,6 +1149,10 @@ impl Instrument for Synth {
             v.noise = seed;
             v.fl = Svf::default();
             v.fr = Svf::default();
+            v.ff = Default::default();
+            for c in v.cb.iter_mut() {
+                c.buf.fill(0.0);
+            }
             v.duty = duty;
             v.duty_next = duty;
             v.mg = [1.0; 2];
@@ -980,6 +1211,14 @@ impl Instrument for Synth {
         if p.noise_decay > 0.0 {
             self.nz_c = (-4.0 / (p.noise_decay * sr)).exp();
         }
+        // osc2・サブの減衰は内側のレートで進める (noise_decay と同じ -35 dB までの秒数)
+        for (c, d) in self.side_c.iter_mut().zip([p.osc2_decay, p.sub_decay]) {
+            *c = if d > 0.0 {
+                (-4.0 / (d * sr * self.k as f32)).exp()
+            } else {
+                1.0
+            };
+        }
         let decay_mod = self.decay_mod;
         let f = &p.filter;
         self.filt_c = EnvC::new(f.attack, f.decay, f.sustain, f.release, sr, p.lin);
@@ -1021,8 +1260,8 @@ impl Instrument for Synth {
             } else {
                 p.arp[(v.t as f32 / sr * p.arp_rate) as usize % p.arp.len()]
             };
-            // モジュレーション: [pitch, pw, cutoff, amp, pan, fm, decay, detune, reso]
-            let mut m = [0f32; 9];
+            // モジュレーション: [pitch, pw, cutoff, amp, pan, fm, decay, detune, reso, vowel]
+            let mut m = [0f32; 10];
             for r in &p.mods {
                 let fade = |l: &LfoP| {
                     if l.delay > 0.0 {
@@ -1075,13 +1314,36 @@ impl Instrument for Synth {
                 v.amp_c = EnvC::new(p.attack, d, p.sustain, p.release, sr, p.lin);
             }
             if f.mode != FilterMode::Off {
-                let fc = f.cutoff * (f.env * v.fenv.level + f.lfo_depth * self.lfo + m[2]).exp2();
+                // カットオフの変調 (オクターブ)
+                let oct = f.env * v.fenv.level + f.lfo_depth * self.lfo + m[2];
                 // reso の変調が無ければ m[8] は 0 で、値は前と同じ (Svf::set が 0〜1 に制限する)
                 let q = f.reso + m[8];
                 // フィルタは声の内側のレートで回す
                 let fsr = sr * self.k as f32;
-                v.fl.set(fc, q, fsr);
-                v.fr.set(fc, q, fsr);
+                match f.mode {
+                    FilterMode::Comb => {
+                        let fc = (f.cutoff * oct.exp2()).clamp(COMB_MIN, fsr * 0.45);
+                        for c in v.cb.iter_mut() {
+                            c.d = fsr / fc;
+                            c.fb = q.clamp(0.0, 1.0) * 0.98;
+                        }
+                    }
+                    // 母音の位置は vowel + 変調、カットオフの変調は全部のフォルマントをずらし、reso は帯域幅 (0.5 で表のまま)
+                    FilterMode::Formant => {
+                        v.fg = set_formants(
+                            &mut v.ff,
+                            f.vowel + m[9],
+                            oct.exp2(),
+                            (1.5 - q).max(0.1),
+                            fsr,
+                        );
+                    }
+                    _ => {
+                        let fc = f.cutoff * oct.exp2();
+                        v.fl.set(fc, q, fsr);
+                        v.fr.set(fc, q, fsr);
+                    }
+                }
             }
             if amp_pan {
                 let a = (1.0 + m[3]).max(0.0);
@@ -1147,10 +1409,22 @@ mod tests {
 
     /// 1 音 (A3) を n サンプル鳴らした左チャンネル。bpm のテンポ、制御ブロックの中は chunks の長さで区切って描く
     fn play(m: &ParamMap, bpm: f32, n: usize, chunks: &[usize]) -> Vec<f32> {
-        let mut s = SYNTH.create(m, SR, 7).unwrap();
+        play_lr(m, 57.0, 7, bpm, n, chunks).0
+    }
+
+    /// 1 音 (音程 midi、種 seed) を n サンプル鳴らした左右
+    fn play_lr(
+        m: &ParamMap,
+        midi: f32,
+        seed: u32,
+        bpm: f32,
+        n: usize,
+        chunks: &[usize],
+    ) -> (Vec<f32>, Vec<f32>) {
+        let mut s = SYNTH.create(m, SR, seed).unwrap();
         let spb = SR * 60.0 / bpm;
-        s.note_on(1, Some(57.0), 0.8, false, n as u32);
-        let mut out = vec![];
+        s.note_on(1, Some(midi), 0.8, false, n as u32);
+        let (mut out, mut out_r) = (vec![], vec![]);
         let (mut l, mut r) = ([0.0; CTRL], [0.0; CTRL]);
         for b in 0..n / CTRL {
             let frame = (b * CTRL) as u64;
@@ -1170,8 +1444,29 @@ mod tests {
                 }
             }
             out.extend_from_slice(&l);
+            out_r.extend_from_slice(&r);
         }
-        out
+        (out, out_r)
+    }
+
+    /// 4 項の Blackman-Harris 窓を掛けた x の、周波数 f Hz の成分のパワー
+    fn power(x: &[f32], f: f32) -> f64 {
+        let n = x.len() as f64;
+        let tau = std::f64::consts::TAU;
+        let (mut c, mut s) = (0.0, 0.0);
+        for (i, v) in x.iter().enumerate() {
+            let p = tau * i as f64 / (n - 1.0);
+            let w =
+                0.35875 - 0.48829 * p.cos() + 0.14128 * (2.0 * p).cos() - 0.01168 * (3.0 * p).cos();
+            let ph = tau * f as f64 * i as f64 / SR as f64;
+            c += *v as f64 * w * ph.cos();
+            s += *v as f64 * w * ph.sin();
+        }
+        c * c + s * s
+    }
+
+    fn db(a: f64, b: f64) -> f64 {
+        10.0 * (a / b).log10()
     }
 
     /// 段 k (spb・rate から) の後半の、隣り合うサンプルの差の二乗平均 (高域のエネルギー。段の頭の均しは避ける)
@@ -1372,20 +1667,7 @@ mod tests {
                 x.extend_from_slice(&l);
             }
             let x = &x[9600..9600 + 48_000];
-            let n = x.len() as f64;
-            let tau = std::f64::consts::TAU;
-            let power = |f: u32| {
-                let (mut c, mut s) = (0.0, 0.0);
-                for (i, v) in x.iter().enumerate() {
-                    let p = tau * i as f64 / (n - 1.0);
-                    let w = 0.35875 - 0.48829 * p.cos() + 0.14128 * (2.0 * p).cos()
-                        - 0.01168 * (3.0 * p).cos();
-                    let ph = tau * f as f64 * i as f64 / SR as f64;
-                    c += *v as f64 * w * ph.cos();
-                    s += *v as f64 * w * ph.sin();
-                }
-                c * c + s * s
-            };
+            let power = |f: u32| power(x, f as f32);
             let fund = power(1760);
             let alias = (0..14)
                 .flat_map(|j| [480 + 1760 * j, 1280 + 1760 * j])
@@ -1459,6 +1741,260 @@ mod tests {
         assert_ne!(
             play(&m(0), 120.0, 12_000, &[CTRL]),
             play(&m(4), 120.0, 12_000, &[CTRL])
+        );
+    }
+
+    /// コム: A3 の saw をカットオフ 880 Hz に通すと、880 Hz の整数倍 (4・8・12 倍音) が山、その間 (6・10 倍音) が谷。
+    /// フィルタなしとの比で 15 dB 以上の差
+    #[test]
+    fn comb_peaks_at_cutoff_multiples() {
+        let run = |mode: &str| {
+            let m = map(&[
+                ("filter.mode", text(mode)),
+                ("filter.cutoff", Value::Num(880.0)),
+                ("filter.reso", Value::Num(0.9)),
+                ("sustain", Value::Num(1.0)),
+            ]);
+            let x = play(&m, 120.0, 48_000 + 9600, &[CTRL]);
+            let x = &x[9600..];
+            [880.0, 1760.0, 2640.0, 1320.0, 2200.0].map(|f| power(x, f))
+        };
+        let (off, comb) = (run("off"), run("comb"));
+        let g: Vec<f64> = (0..5).map(|i| db(comb[i], off[i])).collect();
+        println!("コムの利得 (山 880・1760・2640、谷 1320・2200): {g:.1?}");
+        for p in &g[..3] {
+            for v in &g[3..] {
+                assert!(p - v > 15.0, "{g:?}");
+            }
+        }
+    }
+
+    /// ノッチ: カットオフで深い谷、2 オクターブ離れた所はほぼ素通し (dsp の SVF の出力)
+    #[test]
+    fn notch_dips_at_cutoff() {
+        let gain = |f: f32| {
+            let mut svf = Svf::default();
+            svf.set(1000.0, 0.2, SR);
+            let x: Vec<f32> = (0..48_000)
+                .map(|i| (TAU * f * i as f32 / SR).sin())
+                .collect();
+            let y: Vec<f32> = x
+                .iter()
+                .map(|&v| svf.process(v, FilterMode::Notch))
+                .collect();
+            20.0 * (rms(&y[24_000..]) / rms(&x[24_000..])).log10()
+        };
+        let (at, lo, hi) = (gain(1000.0), gain(250.0), gain(4000.0));
+        println!("ノッチ: 1 kHz {at:.1} dB、250 Hz {lo:.2} dB、4 kHz {hi:.2} dB");
+        assert!(at < -40.0 && lo > -1.0 && hi > -1.0, "{at} {lo} {hi}");
+        // シンセの譜面から選べて、off と違う音になる
+        let m = |mode: &str| {
+            map(&[
+                ("filter.mode", text(mode)),
+                ("filter.cutoff", Value::Num(660.0)),
+            ])
+        };
+        assert_ne!(
+            play(&m("notch"), 120.0, 4800, &[CTRL]),
+            play(&m("off"), 120.0, 4800, &[CTRL])
+        );
+    }
+
+    /// フォルマント: A1 (55 Hz) の saw を母音ごとに通すと、200〜1200 Hz でいちばん強い倍音 (saw の 1/n を戻した値) が
+    /// 表の第 1 フォルマントの隣 (±1 倍音) に来る。A・E・I・O は第 2 フォルマントも (U は第 2 が −20 dB で第 1 の裾に埋もれる)
+    #[test]
+    fn formant_peaks_per_vowel() {
+        const F0: f32 = 55.0;
+        // 第 2 フォルマントを探す範囲
+        let f2_range = [
+            (900.0, 2400.0),
+            (1000.0, 2400.0),
+            (1000.0, 2400.0),
+            (650.0, 1500.0),
+        ];
+        for (v, row) in VOWELS.iter().enumerate() {
+            let m = map(&[
+                ("osc", text("saw")),
+                ("filter.mode", text("formant")),
+                ("filter.vowel", Value::Num(v as f32)),
+                ("filter.reso", Value::Num(0.5)),
+                ("sustain", Value::Num(1.0)),
+            ]);
+            let (x, _) = play_lr(&m, 33.0, 7, 120.0, 48_000 + 9600, &[CTRL]);
+            let x = &x[9600..];
+            let peak = |lo: f32, hi: f32| {
+                ((lo / F0).ceil() as u32..=(hi / F0) as u32)
+                    .map(|n| (n, power(x, n as f32 * F0) * (n * n) as f64))
+                    .max_by(|a, b| a.1.total_cmp(&b.1))
+                    .unwrap()
+                    .0 as f32
+                    * F0
+            };
+            let f1 = peak(200.0, 1200.0);
+            println!("母音 {v}: 第 1 の山 {f1} Hz (表 {})", row[0][0]);
+            assert!((f1 - row[0][0]).abs() <= F0 * 1.01, "母音 {v}: {f1}");
+            if let Some(&(lo, hi)) = f2_range.get(v) {
+                let f2 = peak(lo, hi);
+                println!("母音 {v}: 第 2 の山 {f2} Hz (表 {})", row[1][0]);
+                assert!((f2 - row[1][0]).abs() <= F0 * 1.01, "母音 {v}: {f2}");
+            }
+        }
+    }
+
+    /// フォルマントの音量が lp (カットオフ 8 kHz) と大きく違わない (A3 の saw、母音 A と I で ±6 dB 以内)。
+    /// `vowel` の変調 (step 1 × depth 4) は、`filter.vowel: 4` と同じ音
+    #[test]
+    fn formant_level_and_vowel_mod() {
+        let lp = rms(&play(
+            &map(&[("filter.mode", text("lp")), ("sustain", Value::Num(1.0))]),
+            120.0,
+            24_000,
+            &[CTRL],
+        ));
+        for v in [0.0, 2.0] {
+            let m = map(&[
+                ("filter.mode", text("formant")),
+                ("filter.vowel", Value::Num(v)),
+                ("sustain", Value::Num(1.0)),
+            ]);
+            let g = 20.0 * (rms(&play(&m, 120.0, 24_000, &[CTRL])) / lp).log10();
+            println!("フォルマント (母音 {v}) の音量: lp との差 {g:.1} dB");
+            assert!(g.abs() < 6.0, "{v}: {g}");
+        }
+        let fixed = map(&[
+            ("filter.mode", text("formant")),
+            ("filter.vowel", Value::Num(4.0)),
+            ("sustain", Value::Num(1.0)),
+        ]);
+        let moved = stepped(
+            "saw",
+            &[1.0; 16],
+            "vowel",
+            4.0,
+            &[("filter.mode", text("formant"))],
+        );
+        assert_eq!(
+            play(&fixed, 120.0, 9600, &[CTRL]),
+            play(&moved, 120.0, 9600, &[CTRL])
+        );
+    }
+
+    /// S&H: テンポ同期 (16 分) の lfo1 を音量に掛けると、16 分の中は一定、16 分ごとに値が変わる。
+    /// 同じ種では 2 回とも同じ・描画の区切り方に依らず、種を変えると変わる
+    #[test]
+    fn sample_and_hold_steps_deterministically() {
+        let m = map(&[
+            ("osc", text("sine")),
+            ("sustain", Value::Num(1.0)),
+            ("lfo1.wave", text("random")),
+            ("lfo1.sync", Value::Num(0.25)),
+            ("mods.0.src", text("lfo1")),
+            ("mods.0.dst", text("amp")),
+            ("mods.0.depth", Value::Num(0.5)),
+        ]);
+        let step = (SR * 0.5 * 0.25) as usize;
+        let (x, _) = play_lr(&m, 57.0, 7, 120.0, step * 8, &[CTRL]);
+        // 段の頭の均しの後を 2 つに分けた RMS (A3 の 1 周期の整数倍に近い 2400 サンプル)
+        let lv: Vec<[f32; 2]> = (0..8)
+            .map(|k| {
+                let a = k * step + 1000;
+                [rms(&x[a..a + 2400]), rms(&x[a + 2400..a + 4800])]
+            })
+            .collect();
+        println!("S&H の段ごとの音量: {lv:.3?}");
+        for [a, b] in &lv[1..] {
+            assert!((a - b).abs() < a * 0.02, "{lv:?}");
+        }
+        let mut v: Vec<f32> = lv.iter().map(|x| x[0]).collect();
+        v.sort_by(f32::total_cmp);
+        v.dedup_by(|a, b| (*a - *b).abs() < 0.01);
+        assert!(v.len() >= 5, "{lv:?}");
+        assert_eq!(x, play_lr(&m, 57.0, 7, 120.0, step * 8, &[5, 27]).0);
+        assert_ne!(x, play_lr(&m, 57.0, 8, 120.0, step * 8, &[CTRL]).0);
+        // 自走 (rate Hz) でも周期ごとに値が変わる (dsp の Lfo)
+        let mut lfo = Lfo::default();
+        let ctx = Ctx {
+            sr: SR,
+            spb: SR / 2.0,
+            beat: 0.0,
+            frame: 0,
+        };
+        let mut seen = vec![];
+        for _ in 0..3000 {
+            lfo.control(50.0, 0.0, &ctx);
+            seen.push(lfo.at(LfoWave::Random, 0.0, 0.0));
+        }
+        seen.dedup();
+        // 2 秒 × 50 Hz = 100 周期
+        assert!((99..=101).contains(&seen.len()), "{}", seen.len());
+    }
+
+    /// osc2・サブのパンと減衰: パン 1 で右だけに出る (左は osc2 / サブ無しと 1 ビットも同じ)、減衰で後半は消える
+    #[test]
+    fn osc2_and_sub_pan_and_decay() {
+        for (lv, pan, dec, wave) in [
+            ("osc2_level", "osc2_pan", "osc2_decay", "osc2"),
+            ("sub", "sub_pan", "sub_decay", "sub_wave"),
+        ] {
+            let base = [
+                ("osc", text("sine")),
+                (wave, text("square")),
+                ("sustain", Value::Num(1.0)),
+            ];
+            let with = |set: &[(&str, Value)]| {
+                let mut v = base.to_vec();
+                v.extend(set.iter().cloned());
+                play_lr(&map(&v), 57.0, 7, 120.0, 24_000, &[CTRL])
+            };
+            let none = with(&[]);
+            let right = with(&[(lv, Value::Num(0.5)), (pan, Value::Num(1.0))]);
+            assert_eq!(right.0, none.0, "{pan}");
+            assert!(rms(&right.1) > rms(&none.1) * 1.2, "{pan}");
+            // 中央 (既定) は左右同じ
+            let mid = with(&[(lv, Value::Num(0.5))]);
+            assert_eq!(mid.0, mid.1);
+            // 減衰 30 ms: 頭は右が大きく、0.25 秒より後は左右ほぼ同じ
+            let d = with(&[
+                (lv, Value::Num(0.5)),
+                (pan, Value::Num(1.0)),
+                (dec, Value::Num(0.03)),
+            ]);
+            let diff = |a: usize, b: usize| {
+                let v: Vec<f32> = (a..b).map(|i| d.1[i] - d.0[i]).collect();
+                rms(&v)
+            };
+            let (head, tail) = (diff(240, 960), diff(12_000, 24_000));
+            assert!(tail < head * 1e-3, "{dec}: {head} {tail}");
+        }
+    }
+
+    /// フィルタの前の歪み: A6 の sine に drive 8 で 3 倍音が 30 dB 以上増える。声は自動で 4 倍で回るので、
+    /// 折り返しの周波数 (oversample の試験と同じ格子) のいちばん大きい成分は基音の −90 dB より下
+    #[test]
+    fn drive_adds_harmonics_without_aliasing() {
+        let run = |drive: f32| {
+            let m = map(&[
+                ("osc", text("sine")),
+                ("sustain", Value::Num(1.0)),
+                ("filter.drive", Value::Num(drive)),
+            ]);
+            let (x, _) = play_lr(&m, 93.0, 7, 120.0, 48_000 + 9600, &[CTRL]);
+            let x = &x[9600..];
+            let fund = power(x, 1760.0);
+            let alias = (0..14)
+                .flat_map(|j| [480 + 1760 * j, 1280 + 1760 * j])
+                .filter(|f| *f < 24_000)
+                .map(|f| power(x, f as f32))
+                .fold(0.0, f64::max);
+            (db(power(x, 5280.0), fund), db(alias, fund))
+        };
+        let ((h0, _), (h8, a8)) = (run(0.0), run(8.0));
+        println!("drive: 3 倍音 {h0:.1} → {h8:.1} dB、折り返しの最大 {a8:.1} dB");
+        assert!(h8 > h0 + 30.0 && a8 < -90.0, "{h0} {h8} {a8}");
+        let m = map(&[("filter.drive", Value::Num(1.0))]);
+        assert_eq!(
+            SYNTH.create(&m, SR, 1).unwrap().latency(),
+            DOWN4_DELAY as u32
         );
     }
 }

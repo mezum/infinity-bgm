@@ -102,6 +102,8 @@ pub enum ModDst {
     Detune,
     /// フィルタのレゾナンス (reso に加算、0〜1 に制限)
     Reso,
+    /// フォルマントの母音の位置 (`filter.vowel` に加算。1 で母音 1 つ分)
+    Vowel,
 }
 
 /// モジュレーション割り当て 1 本 (`{ src: lfo1, dst: pitch, depth: 0.3 }`)
@@ -477,6 +479,14 @@ patch_struct!(
         osc2_level: f32 = 0.0,
         /// osc2 の音程 (半音、小数でデチューン)
         osc2_pitch: f32 = 0.0,
+        /// osc2 のパン (-1〜1)
+        osc2_pan: f32 = 0.0,
+        /// osc2 の減衰 (秒、-35 dB まで)。0 なら一定。アタックだけのクリックの層に
+        osc2_decay: f32 = 0.0,
+        /// サブのパン (-1〜1)
+        sub_pan: f32 = 0.0,
+        /// サブの減衰 (秒、-35 dB まで)。0 なら一定
+        sub_decay: f32 = 0.0,
         /// ホワイトノイズの音量
         noise: f32 = 0.0,
         /// ノイズの減衰 (秒、-35 dB まで)。0 なら一定 (従来)。ハンマーやピックの打撃音
@@ -550,7 +560,11 @@ patch_struct!(
         /// LFO の深さ (オクターブ)
         lfo_depth: f32 = 0.0,
         /// LFO の周期 (拍、テンポ同期)
-        lfo_period: f32 = 1.0
+        lfo_period: f32 = 1.0,
+        /// フィルタの前の tanh の入力の倍率 (0 = 掛けない)。0 より大きいと声を 4 倍のレートで回す
+        drive: f32 = 0.0,
+        /// `mode: formant` の母音の位置 (0 = A・1 = E・2 = I・3 = O・4 = U、間は連続)
+        vowel: f32 = 0.0
     }
 );
 
@@ -2186,7 +2200,11 @@ params!(SynthParams {
     fm_ratio,
     fm_index,
     ks_damp,
-    uni_taper
+    uni_taper,
+    osc2_pan,
+    osc2_decay,
+    sub_pan,
+    sub_decay
 });
 params!(FilterParams {
     cutoff,
@@ -2197,7 +2215,9 @@ params!(FilterParams {
     sustain,
     release,
     lfo_depth,
-    lfo_period
+    lfo_period,
+    drive,
+    vowel
 });
 params!(EnvParams {
     attack,
