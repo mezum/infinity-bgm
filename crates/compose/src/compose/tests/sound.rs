@@ -2979,41 +2979,66 @@ pub(super) fn stems(s: &Score, until: Option<u64>) -> Stems {
     let block = BAL_FRAME * 20;
     let mut out = vec![0.0; block * 2];
     let mut st = vec![vec![0.0; block * 2]; n];
-    let mut ch = vec![Chan::new(); n + 2];
-    let mut res = vec![vec![]; n + 2];
-    let (mut peak, mut sq, mut done) = (0f32, 0f64, 0usize);
-    while done < total {
-        let want = block.min(total - done);
-        let k = r.render_stems(&mut out[..want * 2], &group, &mut st);
-        if k == 0 {
-            break;
-        }
-        for i in 0..k {
-            let (mut pl, mut pr) = (0f32, 0f32);
-            for (t, x) in st.iter().enumerate() {
-                let (l, rr) = (x[i * 2], x[i * 2 + 1]);
-                ch[t].push(l, rr);
-                pl += l;
-                pr += rr;
+    // トラックごとの解析は重いので、トラックごとのスレッドで描画と並べて回す (`track_hf` と同じ。サンプルの順に足し、10 ms の
+    // 区切りも同じなので値は 1 本で回すのと同じ)。呼ぶ側が test_jobs の枠を持っていることがあるので、枠は取らない
+    let (e, [pre, out_e], peak, sq, done) = std::thread::scope(|sc| {
+        let (txs, hs): (Vec<_>, Vec<_>) = (0..n)
+            .map(|_| {
+                let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(8);
+                let h = sc.spawn(move || {
+                    let (mut c, mut v, mut f) = (Chan::new(), vec![], 0usize);
+                    for x in rx {
+                        for p in x.chunks(2) {
+                            c.push(p[0], p[1]);
+                            f += 1;
+                            if f % BAL_FRAME == 0 {
+                                v.push(c.take());
+                            }
+                        }
+                    }
+                    v
+                });
+                (tx, h)
+            })
+            .unzip();
+        let mut ch = [Chan::new(), Chan::new()];
+        let mut res = [vec![], vec![]];
+        let (mut peak, mut sq, mut done) = (0f32, 0f64, 0usize);
+        while done < total {
+            let want = block.min(total - done);
+            let k = r.render_stems(&mut out[..want * 2], &group, &mut st);
+            if k == 0 {
+                break;
             }
-            let (l, rr) = (out[i * 2], out[i * 2 + 1]);
-            ch[n].push(pl, pr);
-            ch[n + 1].push(l, rr);
-            peak = peak.max(l.abs()).max(rr.abs());
-            sq += (l as f64).powi(2) + (rr as f64).powi(2);
-            if (done + i + 1) % BAL_FRAME == 0 {
-                for (c, v) in ch.iter_mut().zip(res.iter_mut()) {
-                    v.push(c.take());
+            for (tx, x) in txs.iter().zip(&st) {
+                tx.send(x[..k * 2].to_vec()).unwrap();
+            }
+            for i in 0..k {
+                let (mut pl, mut pr) = (0f32, 0f32);
+                for x in &st {
+                    pl += x[i * 2];
+                    pr += x[i * 2 + 1];
+                }
+                let (l, rr) = (out[i * 2], out[i * 2 + 1]);
+                ch[0].push(pl, pr);
+                ch[1].push(l, rr);
+                peak = peak.max(l.abs()).max(rr.abs());
+                sq += (l as f64).powi(2) + (rr as f64).powi(2);
+                if (done + i + 1) % BAL_FRAME == 0 {
+                    for (c, v) in ch.iter_mut().zip(res.iter_mut()) {
+                        v.push(c.take());
+                    }
                 }
             }
+            done += k;
         }
-        done += k;
-    }
-    let out_e = res.pop().unwrap();
-    let pre = res.pop().unwrap();
+        drop(txs);
+        let e: Vec<Vec<[f32; 7]>> = hs.into_iter().map(|h| h.join().unwrap()).collect();
+        (e, res, peak, sq, done)
+    });
     Stems {
         names: s.tracks.iter().map(|t| t.name.clone()).collect(),
-        e: res,
+        e,
         pre,
         out: out_e,
         meta,
