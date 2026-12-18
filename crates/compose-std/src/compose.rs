@@ -4792,7 +4792,8 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
             if last && n > 8 {
                 b.put("crash", "hit", a + 8, 1);
             }
-            b.put("kick", "four", a, n);
+            let kick = chip_kick(b, p);
+            b.put("kick", &kick, a, n);
             b.put("snare", "backbeat", a, n);
             b.put(
                 "hat",
@@ -4845,7 +4846,8 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
         // 歌もの型の B メロ (docs/genres/chiptune.md 13.3): ビートを保ち、後半でハットを 16 分・アルペジオを足し、最後の小節を
         // スネアのフィルにしてサビへ上がる
         Bridge if s.tpl.is_some_and(|t| t.has(form::Trick::PreChorus)) => {
-            b.put("kick", "four", a, n);
+            let kick = chip_kick(b, p);
+            b.put("kick", &kick, a, n);
             b.put("snare", "backbeat", a, n - 1);
             b.put("snare", "fill_bar", e - 1, 1);
             b.put("hat", "eighths", a, half);
@@ -4863,6 +4865,16 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
         }
         Outro => ending::chip_outro(b, p, s),
         _ => unreachable!(),
+    }
+}
+
+/// チップの主題のキックの型 (曲ごとに 1 つ。専用の乱数の系列 `chip-kick`。docs/genres/chiptune.md 13.2): 4 つ打ち・
+/// 1・3 拍 (ロック / ポップ。スネアの 2・4 拍と交互)・8 ビート (1・3 拍 + 3 拍の裏)
+fn chip_kick(b: &mut Builder, p: &Plan) -> String {
+    match *Rng::new(p.seed, "chip-kick").weighted(&[(0, 0.4), (1, 0.35), (2, 0.25)]) {
+        0 => "four".into(),
+        1 => b.notes("chip_kick13", "x . x ."),
+        _ => b.notes("chip_kick8", "x:8 . . . x x . ."),
     }
 }
 

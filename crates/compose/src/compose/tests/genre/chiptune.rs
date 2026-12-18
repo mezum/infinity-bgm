@@ -236,6 +236,58 @@ fn chiptune_source() {
     assert!(bad.is_empty(), "{bad:?}: {m:?}");
 }
 
+/// 主題 (A・B) のキックの型 (docs/genres/chiptune.md 13.2): 曲ごとに 4 つ打ち・1・3 拍・8 ビートのどれか 1 つで、4 つ打ち以外も
+/// 出る (以前は全曲 4 つ打ち)。`--nocapture` で型ごとの曲の割合を出す
+#[test]
+fn chiptune_beats() {
+    let n = 200;
+    let mut kicks: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut bad = vec![];
+    // 4 つ打ちでない曲のうち、展開の直前の小節のキックの変化 (`rhythm::accents`) がある曲
+    let (mut other, mut accented) = (0, 0);
+    for seed in 1..=n {
+        let p = plan_for(Genre::Chiptune.def(), seed, &Options::default());
+        let s = generate(Genre::Chiptune, seed, &Options::default());
+        let kick = s.tracks.iter().find(|t| t.name == "kick").unwrap();
+        let theme: std::collections::BTreeSet<&str> = p
+            .secs
+            .iter()
+            .filter(|x| matches!(x.part, Part::ThemeA | Part::ThemeB))
+            .flat_map(|x| {
+                kick.clips
+                    .iter()
+                    // 展開の直前の小節の変化 (`rhythm::accents` の acc_*・転調の前の four_stop) は除く
+                    .filter(move |pl| {
+                        pl.param.is_none()
+                            && (x.at..x.end()).contains(&pl.at.bar)
+                            && !pl.clip.starts_with("acc_")
+                            && pl.clip != "four_stop"
+                    })
+                    .map(|pl| pl.clip.as_str())
+            })
+            .collect();
+        if !theme.contains("four") {
+            other += 1;
+            accented += kick.clips.iter().any(|pl| pl.clip.starts_with("acc_")) as usize;
+        }
+        if theme.len() != 1 {
+            bad.push(format!("{seed}: 主題のキック {theme:?}"));
+        }
+        for c in theme {
+            *kicks.entry(c.to_string()).or_default() += 1;
+        }
+    }
+    println!(
+        "主題のキックの型 ({n} 曲): {kicks:?} / 4 つ打ちでない {other} 曲のうちキックの変化のある曲 {accented}"
+    );
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    assert!(accented * 3 >= other, "{accented} / {other}");
+    for k in ["four", "chip_kick13", "chip_kick8"] {
+        let r = kicks.get(k).copied().unwrap_or(0) as f64 / n as f64;
+        assert!((0.15..=0.55).contains(&r), "{k}: {r:.2} {kicks:?}");
+    }
+}
+
 /// 歌もの型 (型 2) の B メロ (docs/genres/chiptune.md 13.3): ハーフタイム (キックが 1 拍目だけ・スネアが 3 拍目だけ) でなく、
 /// ビートを保つ (キックが小節に 2 つ以上・スネアの 2・4 拍・ハット) プリコーラスで、ビルドとして数える
 #[test]
