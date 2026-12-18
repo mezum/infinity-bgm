@@ -60,6 +60,8 @@ pub(super) fn low_overlap(s: &crate::score::Score) -> (f64, f64) {
         for t in x.tracks.iter_mut() {
             if t.name == "kick" && mute_kick {
                 t.volume = 0.0;
+                // 音量のオートメーション (ブレイク明けのフェードインの戻し) が残ると、消したキックが鳴り直す
+                t.clips.retain(|c| c.param.as_deref() != Some("volume"));
             }
         }
         let pcm = crate::render(&x).unwrap().pcm;

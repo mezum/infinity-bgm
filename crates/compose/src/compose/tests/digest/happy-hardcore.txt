@@ -31,4 +31,4 @@ snare e594182ce5e3477b
 stab 1e955dc27f845c1c
 subdrop e6db485c220a00c3
 uplift cf31f10e2af8f153
-vox 3c113d997827d0bf
+vox 4bec2f9cbba041d8
