@@ -834,13 +834,14 @@ fn quiet_last_sabi(b: &mut Builder, p: &Plan) {
         }
     }
     if b.has("snare") {
-        // 4 分 → 8 分 → 16 分 → 32 分を 1 小節ずつ、最後の 1 拍は休符 (std の `roll` と同じ形)
+        // 4 分 → 8 分 → 16 分 → 32 分を 1 小節ずつ。std の `roll` (最後の 1 拍は休符) と違い、32 分は小節の終わりまで
+        // 詰めて後半の頭へ繋ぐ (サビの途中の小節なので、2・4 拍目のスネアの決まり `drum_grooves_keep_type` を保つ)
         let roll = format!(
-            "x:4{} | x:8{} | x:16{} | x:32{} .:4",
+            "x:4{} | x:8{} | x:16{} | x:32{}",
             " x".repeat(3),
             " x".repeat(7),
             " x".repeat(15),
-            " x".repeat(23)
+            " x".repeat(31)
         );
         let roll = b.notes("euro_quiet_roll", &roll);
         let vol = b.tracks.iter().find(|t| t.name == "snare").unwrap().volume;

@@ -845,8 +845,8 @@ fn eurobeat_quiet_last_sabi() {
                 if hits("lead", a, m) == 0 || hits("pad", a, m) == 0 {
                     bad.push(format!("{seed}: 落ちサビに主旋律・パッドが無い"));
                 }
-                // 4 分 → 32 分のロール (4 + 8 + 16 + 24 打)
-                if hits("snare", m - 4, m) < 52 {
+                // 4 分 → 32 分のロール (4 + 8 + 16 + 32 打)
+                if hits("snare", m - 4, m) < 60 {
                     bad.push(format!(
                         "{seed}: 戻る前のロール {}",
                         hits("snare", m - 4, m)
