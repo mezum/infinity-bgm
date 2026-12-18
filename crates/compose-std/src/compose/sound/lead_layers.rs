@@ -137,11 +137,11 @@ fn euro_up() -> Instrument {
     })
 }
 
-/// ユーロビート: 1 オクターブ下の胴 (saw × 7・片側 18 セント、中央寄り、24 dB/oct のローパス 6 kHz、薄い持続のノイズ)。1 オクターブ下は
+/// ユーロビート: 1 オクターブ下の胴 (saw × 9・片側 18 セント、中央寄り、24 dB/oct のローパス 6 kHz、薄い持続のノイズ)。1 オクターブ下は
 /// 8 kHz までの倍音の数が倍になり、デチューンで 1 本ずつが太る (リフの厚いリードの 1 オクターブ下の saw と同じ考え)
 fn euro_low() -> Instrument {
     synth(None, |s| {
-        (s.unison, s.detune, s.spread, s.voices) = (7, 0.18, 0.3, 4);
+        (s.unison, s.detune, s.spread, s.voices) = (9, 0.18, 0.3, 4);
         (s.noise, s.noise_decay, s.noise_floor) = (0.3, 0.03, 0.5);
         adsr(s, 0.002, 0.15, 0.7, 0.08);
         (s.filter.mode, s.filter.cutoff, s.filter.reso) = (FilterMode::Lp24, 6000.0, 0.1);
@@ -194,7 +194,7 @@ static HOUSE_CLICK: Layer = Layer {
 static EURO_WIDE: Layer = Layer {
     track: "lead_wide",
     oct: 0,
-    db: -3.0,
+    db: -1.5,
     gain: 1.11,
     inst: euro_wide,
     later: false,
@@ -215,11 +215,12 @@ static EURO_UP: Layer = Layer {
     inst: euro_up,
     later: true,
 };
-/// 1 オクターブ下の胴 (サビだけ。docs/genres/eurobeat.md 8 章): 芯の下で重さと倍音の密度を足す
+/// 1 オクターブ下の胴 (サビだけ。docs/genres/eurobeat.md 8 章): 芯の下で重さと倍音の密度を足す。芯と同じ大きさ (0 dB) で、
+/// サビを B メロの二重より厚くする (8.5)
 static EURO_LOW: Layer = Layer {
     track: "lead_sub",
     oct: -1,
-    db: -5.0,
+    db: 0.0,
     // 歪みとノイズで大きくなる分の補正 (サビの曲の中の大きさを層を足す前と揃える。`euro_melody_report`)
     gain: 0.7,
     inst: euro_low,
@@ -598,7 +599,7 @@ static EURO_CORES: [Core; 5] = [
     Core {
         inst: euro_solo_core,
         vol: 0.129,
-        attack_db: 12.0,
+        attack_db: 14.0,
     },
     Core {
         inst: euro_stac_core,

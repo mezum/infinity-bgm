@@ -2315,6 +2315,9 @@ fn euro_sabi_vs_riff() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// サビの重ねが B メロより厚い幅 (`fill_db`、dB)
+const SABI_OVER_B: f64 = 2.0;
+
 fn sabi_vs_riff(seed: u64) -> Vec<String> {
     use std::collections::BTreeSet;
     let mut bad = vec![];
@@ -2349,7 +2352,7 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
     // 厚み: 音の埋まり (`fill_db`。ディレイ・リバーブを外す。前の音の残響を数えない)
     let dry = euro_dry(&s);
     let fs = fill_db(&track_pcm(&dry, &lead_stack(&s)).unwrap());
-    let fr = fill_db(&track_pcm(&dry, &["riff"]).unwrap());
+    let fr0 = fill_db(&track_pcm(&dry, &["riff"]).unwrap());
     // 頭は芯とアタックの層 (`lead_pluck` / `lead_click`) の合計で測る (立ち上がりの遅い芯はアタックの層で頭を作る)
     let head: Vec<&str> = lead_stack(&s)
         .into_iter()
@@ -2365,7 +2368,7 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
         synth_name(&s, "riff"),
         lead_stack(&s),
         fs,
-        fr,
+        fr0,
         a.head_db,
         ar.head_db,
         a.rise_ms,
@@ -2381,17 +2384,29 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
     if dbl.is_empty() || !dbl.is_subset(&bmelo) {
         bad.push(format!("seed {seed}: vox_dbl が B メロだけに無い"));
     }
-    let fa = fill_db(&track_pcm(&dry, &["vox"]).unwrap());
     let fb = fill_db(&track_pcm(&dry, &["vox", "vox_dbl"]).unwrap());
-    println!("seed {seed}: 埋まり A メロ {fa:.1} / B メロ {fb:.1} dB");
-    if fa < fr || fb < fr {
+    // A・B メロとリフはノイズを外して比べる (リフの埋まりは持続のノイズが大半。A・B メロは持続のノイズを控えた。docs 8.5)
+    let q = no_noise(&dry);
+    let fr = fill_db(&track_pcm(&q, &["riff"]).unwrap());
+    let fa = fill_db(&track_pcm(&q, &["vox"]).unwrap());
+    let fb0 = fill_db(&track_pcm(&q, &["vox", "vox_dbl"]).unwrap());
+    println!(
+        "seed {seed}: 埋まり B メロ {fb:.1} dB、ノイズ抜き A メロ {fa:.1} / B メロ {fb0:.1} / リフ {fr:.1} dB"
+    );
+    // サビは B メロよりはっきり厚く (区間が進むほど厚い)
+    if fs < fb + SABI_OVER_B {
         bad.push(format!(
-            "seed {seed}: 埋まり A メロ {fa:.1} / B メロ {fb:.1} / リフ {fr:.1} dB"
+            "seed {seed}: 埋まり サビ {fs:.1} / B メロ {fb:.1} dB"
         ));
     }
-    if fs < fr || a.head_db < 3.5 || (a.rise_ms > ar.rise_ms + 0.3 && !soft) {
+    if fa < fr || fb0 < fr {
         bad.push(format!(
-            "seed {seed}: サビ {fs:?} {a:?} / リフ {fr:?} {ar:?}"
+            "seed {seed}: ノイズ抜きの埋まり A メロ {fa:.1} / B メロ {fb0:.1} / リフ {fr:.1} dB"
+        ));
+    }
+    if fs < fr0 || a.head_db < 3.5 || (a.rise_ms > ar.rise_ms + 0.3 && !soft) {
+        bad.push(format!(
+            "seed {seed}: サビ {fs:?} {a:?} / リフ {fr0:?} {ar:?}"
         ));
     }
     // リフ自体の検査は seed 1〜12 (以前の `euro_lead_attack` の曲。13 以降は RMS が -26.5 を少し下回る曲がある: 25・31 で -26.7)
@@ -2408,32 +2423,65 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
 /// 200 Hz〜5 kHz のパワースペクトルの平坦さ (幾何平均 / 算術平均、dB) の平均。倍音の間が埋まるほど 0 に近い
 /// (ユニゾンのデチューン・オクターブの重ね・広がりの層で上がる。1 本の波形は倍音の間が空いて低い)
 pub(super) fn fill_db(pcm: &[f32]) -> f64 {
+    let ws = sustain_power(pcm, 200.0, 5000.0);
+    ws.iter()
+        .map(|p| {
+            let gm = p.iter().map(|v| v.ln()).sum::<f64>() / p.len() as f64;
+            let am = p.iter().sum::<f64>() / p.len() as f64;
+            10.0 * (gm.exp() / am).log10()
+        })
+        .sum::<f64>()
+        / ws.len() as f64
+}
+
+/// `LEAD_PHRASE` の全音符の持続 (頭から 0.2 秒あと) の 4 窓 (8192 サンプル、Hann) の `lo`〜`hi` Hz のパワー (窓ごと、ビンごと)
+pub(super) fn sustain_power(pcm: &[f32], lo: f64, hi: f64) -> Vec<Vec<f64>> {
     let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
     let n = 8192;
     let at = (4.0 * 60.0 / 145.0 * 48000.0 + 0.2 * 48000.0) as usize;
     let df = 48000.0 / n as f64;
     let tau = std::f64::consts::TAU;
-    let mut sum = 0.0;
-    for w in 0..4 {
-        let seg = &mono[at + w * n..at + (w + 1) * n];
-        let p: Vec<f64> = ((200.0 / df) as usize..(5000.0 / df) as usize)
-            .map(|k| {
-                let om = tau * k as f64 / n as f64;
-                let (mut re, mut im) = (0f64, 0f64);
-                for (i, &x) in seg.iter().enumerate() {
-                    let h = 0.5 - 0.5 * (tau * i as f64 / n as f64).cos();
-                    let (sn, c) = (om * i as f64).sin_cos();
-                    re += x as f64 * h * c;
-                    im -= x as f64 * h * sn;
-                }
-                (re * re + im * im).max(1e-30)
-            })
-            .collect();
-        let gm = p.iter().map(|v| v.ln()).sum::<f64>() / p.len() as f64;
-        let am = p.iter().sum::<f64>() / p.len() as f64;
-        sum += 10.0 * (gm.exp() / am).log10();
+    (0..4)
+        .map(|w| {
+            let seg = &mono[at + w * n..at + (w + 1) * n];
+            ((lo / df) as usize..(hi / df) as usize)
+                .map(|k| {
+                    let om = tau * k as f64 / n as f64;
+                    let (mut re, mut im) = (0f64, 0f64);
+                    for (i, &x) in seg.iter().enumerate() {
+                        let h = 0.5 - 0.5 * (tau * i as f64 / n as f64).cos();
+                        let (sn, c) = (om * i as f64).sin_cos();
+                        re += x as f64 * h * c;
+                        im -= x as f64 * h * sn;
+                    }
+                    (re * re + im * im).max(1e-30)
+                })
+                .collect()
+        })
+        .collect()
+}
+
+/// 全音符の持続の `lo`〜`hi` Hz のパワーの合計 (4 窓)
+pub(super) fn sustain_band(pcm: &[f32], lo: f64, hi: f64) -> f64 {
+    sustain_power(pcm, lo, hi).iter().flatten().sum()
+}
+
+/// 全音符の持続の 6 kHz より上でノイズが占める割合 (%): ノイズを外した音 (`no_noise`) と比べる (ノイズと鋸波は無相関なのでパワーが足し算)
+pub(super) fn noise_share(s: &Score, names: &[&str]) -> f64 {
+    let a = sustain_band(&track_pcm(s, names).unwrap(), 6000.0, 20000.0);
+    let b = sustain_band(&track_pcm(&no_noise(s), names).unwrap(), 6000.0, 20000.0);
+    100.0 * (1.0 - b / a).max(0.0)
+}
+
+/// 音源のノイズを全部外す (厚みを鋸波などの重ねだけで数える。ノイズは倍音の間を埋めて `fill_db` を上げるが、聴いて厚くはならない)
+pub(super) fn no_noise(s: &Score) -> Score {
+    let mut q = s.clone();
+    for t in &mut q.tracks {
+        if let Instrument::Synth(p) = &mut t.inst {
+            p.noise = 0.0;
+        }
     }
-    sum / 4.0
+    q
 }
 
 /// 曲のトラックからディレイ・リバーブを外す (音源と歪み・EQ だけの厚みを測る。前の音の残響が倍音の密度に混ざらない)
