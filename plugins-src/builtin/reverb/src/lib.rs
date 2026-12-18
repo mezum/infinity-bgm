@@ -1,7 +1,9 @@
 //! 組み込みのエフェクト `reverb` (`cargo xtask wasm` が plugins/builtin/reverb/reverb.wasm に置く)。
 //! パラメータの並び (`ParamDesc`) は譜面の書き出しの順、処理の計算の順番は PCM を決める (変えると既存の曲の音が変わる)
 
-use ibgm_dsp::params::num;
+mod tank;
+
+use ibgm_dsp::params::{choice, num};
 use ibgm_dsp::{flush, lerp};
 use ibgm_sdk::{CTRL, Ctx, Effect, EffectKind, ParamDesc, ParamMap, Registry};
 use std::f32::consts::TAU;
@@ -9,7 +11,10 @@ use std::f32::consts::TAU;
 /// リバーブ (Freeverb 系)。size / damp / width は 0〜1。predelay は ms、lowcut / highcut は
 /// 残響への入力に掛けるフィルタ (Hz、0 で無効)。dry は元の音の量 (1 で従来どおり、0 で残響だけ)。
 /// modulation (0〜1) はコムの読み出し位置の揺れ、duck (0〜1) は入力の大きさで wet を下げる量、
-/// freeze (0.5 以上で効く) は入力を止めて尾を保つ。この 3 つは 0 なら計算の経路を通らない (既定で出力不変)
+/// freeze (0.5 以上で効く) は入力を止めて尾を保つ。この 3 つは 0 なら計算の経路を通らない (既定で出力不変)。
+/// algo は残響の作り: freeverb (既定、入力をモノにまとめる従来の音)、plate (Dattorro のプレート)、hall (8 本の FDN)。
+/// plate・hall は入力の左右を別々に響かせて定位を保ち、size は RT60 (plate 0.3〜2.0 秒、hall 1.0〜5.0 秒) と部屋の大きさ
+/// (線の長さ。作った時に決まり、オートメーションでは RT60 だけが動く) に効く。early (0〜1) は初期反射の量 (plate・hall だけ)
 pub struct Reverb;
 
 /// modulation 1 のときの読み出し位置の揺れ幅 (44.1 kHz のサンプル、片側)。コムの速さの上限 1.1 Hz で
@@ -30,6 +35,19 @@ struct ReverbFx {
     fz: [f32; 2],
     /// duck の入力の包絡
     env: f32,
+    /// plate・hall の本体と前処理 (freeverb なら None)
+    nu: Option<Box<Nu>>,
+    early: f32,
+}
+
+/// plate・hall の本体と、左右別のプリディレイ・ローカット・ハイカットの状態
+struct Nu {
+    hall: bool,
+    space: tank::Space,
+    pre: [tank::Line; 2],
+    lc: [[f32; 2]; 2],
+    hc: [f32; 2],
+    coef: tank::Coef,
 }
 
 impl EffectKind for Reverb {
@@ -50,6 +68,8 @@ impl EffectKind for Reverb {
             num("modulation", 0.0),
             num("duck", 0.0),
             num("freeze", 0.0),
+            choice("algo", "freeverb", &["freeverb", "plate", "hall"]),
+            num("early", 0.0),
         ];
         P
     }
@@ -58,22 +78,54 @@ impl EffectKind for Reverb {
         for (x, d) in v.iter_mut().zip(self.params()) {
             *x = p.num(d.name)?;
         }
+        let nu = match p.text("algo")? {
+            "freeverb" => None,
+            a => {
+                let hall = a == "hall";
+                Some(Box::new(Nu {
+                    hall,
+                    space: tank::Space::new(hall, sr, v[0].clamp(0.0, 1.0)),
+                    pre: [0, 1].map(|_| tank::Line::new((sr * 0.25) as usize + 1)),
+                    lc: [[0.0; 2]; 2],
+                    hc: [0.0; 2],
+                    coef: tank::Coef {
+                        rt: 1.0,
+                        damp: 0.0,
+                        modulation: 0.0,
+                        freeze: 0.0,
+                    },
+                }))
+            }
+        };
         Ok(Box::new(ReverbFx {
             p: v,
             rv: Box::new(Freeverb::new(sr)),
             md: [[[0.0; 2]; 8]; 2],
             fz: [0.0; 2],
             env: 0.0,
+            nu,
+            early: p.num("early")?,
         }))
     }
 }
 
 impl Effect for ReverbFx {
     fn set(&mut self, i: usize, v: f32) {
-        self.p[i] = v;
+        match i {
+            0..11 => self.p[i] = v,
+            _ => self.early = v,
+        }
     }
     fn control(&mut self, ctx: &Ctx) {
         let [size, damp, .., modulation, _, freeze] = self.p;
+        if let Some(nu) = &mut self.nu {
+            let z = if freeze >= 0.5 { 1.0 } else { 0.0 };
+            self.fz = [self.fz[1], z];
+            nu.coef.rt = tank::Space::rt(nu.hall, size);
+            nu.coef.damp = damp.clamp(0.0, 1.0) * 0.7;
+            nu.coef.modulation = modulation.clamp(0.0, 1.0);
+            return;
+        }
         self.rv.feedback = 0.7 + 0.28 * size.clamp(0.0, 1.0);
         self.rv.damp = damp.clamp(0.0, 1.0) * 0.4;
         let z = if freeze >= 0.5 { 1.0 } else { 0.0 };
@@ -99,7 +151,9 @@ impl Effect for ReverbFx {
     }
     fn process(&mut self, l: &mut [f32], r: &mut [f32], _: Option<[&[f32]; 2]>, ctx: &Ctx) {
         let [.., modulation, duck, _] = self.p;
-        if modulation > 0.0 || duck > 0.0 || self.fz != [0.0; 2] {
+        if self.nu.is_some() {
+            self.render_space(l, r, ctx);
+        } else if modulation > 0.0 || duck > 0.0 || self.fz != [0.0; 2] {
             self.render::<true>(l, r, ctx);
         } else {
             self.render::<false>(l, r, ctx);
@@ -108,6 +162,64 @@ impl Effect for ReverbFx {
 }
 
 impl ReverbFx {
+    /// plate・hall: 左右別に前処理 (ローカット・ハイカット・プリディレイ) → 初期反射と後部残響 (tank.rs)
+    fn render_space(&mut self, l: &mut [f32], r: &mut [f32], ctx: &Ctx) {
+        let sr = ctx.sr;
+        let [_, _, mix, width, predelay, lowcut, highcut, dry, _, duck, _] = self.p;
+        let nu = self.nu.as_mut().unwrap();
+        let w = width.clamp(0.0, 1.0);
+        let (w1, w2) = (0.5 + w * 0.5, 0.5 - w * 0.5);
+        let pre = (predelay.clamp(0.0, 250.0) * 0.001 * sr) as usize;
+        let lc = (lowcut > 0.0).then(|| (-TAU * lowcut.min(sr * 0.45) / sr).exp());
+        let hc = (highcut > 0.0).then(|| (-TAU * highcut.min(sr * 0.45) / sr).exp());
+        let off = (ctx.frame % CTRL as u64) as usize;
+        let dk = (duck > 0.0).then(|| {
+            let c = |t: f32| 1.0 - (-1.0 / (t * sr)).exp();
+            (duck.min(1.0) * DUCK_K, c(DUCK_ATTACK), c(DUCK_RELEASE))
+        });
+        for i in 0..l.len() {
+            let mut x = [l[i], r[i]];
+            let g = dk.map(|(k, ca, cr)| {
+                let a = (x[0] + x[1]).abs();
+                self.env += (a - self.env) * if a > self.env { ca } else { cr };
+                1.0 / (1.0 + k * self.env)
+            });
+            for (ch, x) in x.iter_mut().enumerate() {
+                if let Some(a) = lc {
+                    let [x1, y1] = nu.lc[ch];
+                    let y = flush(a * (y1 + *x - x1));
+                    nu.lc[ch] = [*x, y];
+                    *x = y;
+                }
+                if let Some(a) = hc {
+                    nu.hc[ch] = flush(*x + (nu.hc[ch] - *x) * a);
+                    *x = nu.hc[ch];
+                }
+                if pre > 0 {
+                    nu.pre[ch].push(*x);
+                    *x = nu.pre[ch].read(pre + 1);
+                }
+            }
+            nu.coef.freeze = if self.fz != [0.0; 2] {
+                lerp(self.fz, off, i)
+            } else {
+                0.0
+            };
+            let frame = ctx.frame + i as u64;
+            let (mut yl, mut yr) = nu.space.tick(x[0], x[1], &nu.coef, self.early, frame, sr);
+            if let Some(g) = g {
+                yl *= g;
+                yr *= g;
+            }
+            if dry != 1.0 {
+                l[i] *= dry;
+                r[i] *= dry;
+            }
+            l[i] += (yl * w1 + yr * w2) * mix;
+            r[i] += (yr * w1 + yl * w2) * mix;
+        }
+    }
+
     /// X が false なら modulation・duck・freeze の計算を全部外した形 (足す前と同じ計算・同じ速さ)
     fn render<const X: bool>(&mut self, l: &mut [f32], r: &mut [f32], ctx: &Ctx) {
         let sr = ctx.sr;
@@ -285,10 +397,22 @@ mod tests {
         xr: &[f32],
         mut auto: impl FnMut(usize, &mut dyn Effect),
     ) -> (Vec<f32>, Vec<f32>) {
+        run_algo("freeverb", set, xl, xr, &mut auto)
+    }
+
+    /// algo を選んで [`run_auto`] と同じに通す
+    fn run_algo(
+        algo: &str,
+        set: &[(&str, f32)],
+        xl: &[f32],
+        xr: &[f32],
+        auto: &mut dyn FnMut(usize, &mut dyn Effect),
+    ) -> (Vec<f32>, Vec<f32>) {
         let mut p = ParamMap::defaults(Reverb.params());
         for (n, v) in set {
             p.0.iter_mut().find(|(k, _)| k == n).unwrap().1 = Value::Num(*v);
         }
+        p.0.iter_mut().find(|(k, _)| *k == "algo").unwrap().1 = Value::Text(algo.into());
         let mut fx = Reverb.create(&p, SR).unwrap();
         let (mut l, mut r) = (xl.to_vec(), xr.to_vec());
         for (i, (bl, br)) in l.chunks_mut(CTRL).zip(r.chunks_mut(CTRL)).enumerate() {
@@ -469,5 +593,90 @@ mod tests {
         let t = db(rms(span(&l, 10.0, 11.0)) / rms(span(&l, 0.6, 1.6)));
         println!("6 秒で外したあと 10 秒目 {t:.1} dB");
         assert!(t < -40.0, "{t}");
+    }
+
+    /// 残響だけ (dry 0・mix 1) を algo で
+    fn wet(algo: &str, set: &[(&str, f32)], xl: &[f32], xr: &[f32]) -> (Vec<f32>, Vec<f32>) {
+        let mut v = vec![("dry", 0.0), ("mix", 1.0)];
+        v.extend_from_slice(set);
+        run_algo(algo, &v, xl, xr, &mut |_, _| {})
+    }
+
+    fn corr(l: &[f32], r: &[f32]) -> f32 {
+        let lr: f32 = l.iter().zip(r).map(|(a, b)| a * b).sum();
+        let ll: f32 = l.iter().map(|a| a * a).sum();
+        let rr: f32 = r.iter().map(|a| a * a).sum();
+        lr / (ll * rr).sqrt()
+    }
+
+    /// 同じ mix で残響の大きさが Freeverb と揃う (続くノイズの 2〜4 秒目、真ん中の音)。共有のバスの大きさ
+    /// (plate 0.35・hall 0.55) を、トラックに挿していた典型 (Freeverb 0.5・0.8) と比べる
+    #[test]
+    fn level_matches_freeverb() {
+        let x = noise((4.0 * SR) as usize, 3);
+        let lv = |a: &str, size: f32| {
+            let (l, r) = wet(a, &[("size", size)], &x, &x);
+            db((rms(span(&l, 2.0, 4.0)) + rms(span(&r, 2.0, 4.0))) / 2.0)
+        };
+        let (p, f5) = (lv("plate", 0.35), lv("freeverb", 0.5));
+        let (h, f8) = (lv("hall", 0.55), lv("freeverb", 0.8));
+        println!("plate {p:.2} / freeverb 0.5 {f5:.2}、hall {h:.2} / freeverb 0.8 {f8:.2} dB");
+        assert!((p - f5).abs() < 1.5 && (h - f8).abs() < 1.5);
+    }
+
+    /// 左だけの音は残響も左に寄る (Freeverb はモノにまとめるので左右が同じ)。真ん中の音の尾は左右が揃わない (広がる)
+    #[test]
+    fn keeps_stereo_image() {
+        let x = noise((2.0 * SR) as usize, 9);
+        let z = vec![0.0; x.len()];
+        for a in ["plate", "hall"] {
+            let (l, r) = wet(a, &[("early", 0.5)], &x, &z);
+            let side = db(rms(&l) / rms(&r));
+            let (cl, cr) = wet(a, &[], &x, &x);
+            let c = corr(span(&cl, 0.5, 2.0), span(&cr, 0.5, 2.0));
+            println!("{a}: 左だけの音の残響の左右差 {side:.1} dB、真ん中の音の尾の相関 {c:.2}");
+            assert!(side > 6.0, "{a} {side}");
+            assert!(c.abs() < 0.5, "{a} {c}");
+        }
+        let (l, r) = wet("freeverb", &[], &x, &z);
+        assert!(db(rms(&l) / rms(&r)).abs() < 1.0);
+    }
+
+    /// インパルスの尾が −60 dB に落ちる時間が size の RT60 の ±35 % (100 ms ごとの RMS が最初の窓から 60 dB 下がる時刻)
+    #[test]
+    fn decay_follows_size() {
+        let mut x = vec![0.0; (7.0 * SR) as usize];
+        x[0] = 1.0;
+        for (a, size) in [("plate", 0.35), ("hall", 0.55), ("hall", 0.2)] {
+            let (l, _) = wet(a, &[("size", size), ("damp", 0.0)], &x, &x);
+            let w = (0.1 * SR) as usize;
+            let e: Vec<f32> = l.chunks(w).map(|c| db(rms(c))).collect();
+            let top = e[1];
+            // 最初の窓 (初期の立ち上がり) から 30 dB 落ちる時刻の 2 倍 (床のノイズに埋もれないように T30 で見る)
+            let t30 = e.iter().skip(1).position(|v| *v < top - 30.0).unwrap() as f32 * 0.1;
+            let rt = tank::Space::rt(a == "hall", size);
+            println!(
+                "{a} {size}: RT60 の目標 {rt:.2} 秒、測った値 {:.2} 秒",
+                t30 * 2.0
+            );
+            assert!((t30 * 2.0 - rt).abs() < rt * 0.35, "{a} {size}");
+        }
+    }
+
+    /// plate・hall の freeze: 0.5 秒から掛けると入力が続いても尾が保たれ、大きくならない
+    #[test]
+    fn freeze_holds_tail_space() {
+        let x = noise((6.0 * SR) as usize, 5);
+        for a in ["plate", "hall"] {
+            let (l, r) = run_algo(a, &[("dry", 0.0), ("mix", 1.0)], &x, &x, &mut |f, fx| {
+                if f == (0.5 * SR) as usize {
+                    fx.set(10, 1.0);
+                }
+            });
+            assert!(l.iter().chain(&r).all(|v| v.is_finite()));
+            let (p, q) = (rms(span(&l, 0.6, 1.6)), rms(span(&l, 5.0, 6.0)));
+            println!("{a}: 1 秒目 {:.2} dB → 5 秒目 {:.2} dB", db(p), db(q));
+            assert!(q > p * 0.5 && q < p * 1.1, "{a} {p} {q}");
+        }
     }
 }
