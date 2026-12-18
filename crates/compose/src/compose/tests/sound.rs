@@ -2798,6 +2798,7 @@ pub(super) fn track_hf(s: &Score, names: &[&str]) -> (Vec<usize>, Vec<Hf>) {
     let group: Vec<usize> = (0..s.tracks.len())
         .map(|i| idx.iter().position(|&j| j == i).unwrap_or(usize::MAX))
         .collect();
+    let group = by_input(s, &group);
     let block = BAL_FRAME * 20;
     let mut out = vec![0.0; block * 2];
     let mut st = vec![vec![0.0; block * 2]; idx.len()];
@@ -2968,6 +2969,29 @@ fn timbre_varies_per_seed() {
     }
 }
 
+/// トラックごとのまとまり (`group[トラック]`) を、`render_stems` が受けるマスターの入力ごとに並べ替える。マスターの入力は
+/// バスへ送らないトラック → バスの順。バスの出力は最初に受けるトラック (from、無ければ送りの最初) のまとまりに足す
+/// (オケヒのバスなら芯の `orch` に、層と残響をまとめて数える)
+pub(super) fn by_input(s: &Score, group: &[usize]) -> Vec<usize> {
+    let of = |name: &str| {
+        s.tracks
+            .iter()
+            .position(|t| t.name == name)
+            .map_or(usize::MAX, |i| group[i])
+    };
+    s.tracks
+        .iter()
+        .filter(|t| !s.buses.iter().any(|b| b.from.contains(&t.name)))
+        .map(|t| of(&t.name))
+        .chain(s.buses.iter().map(|b| {
+            b.from
+                .first()
+                .or(b.sends.first().map(|x| &x.track))
+                .map_or(usize::MAX, |t| of(t))
+        }))
+        .collect()
+}
+
 /// 1 曲をトラックごとに解析した結果 (10 ms ごと)
 pub(super) struct Stems {
     pub(super) names: Vec<String>,
@@ -2988,7 +3012,7 @@ pub(super) fn stems(s: &Score, until: Option<u64>) -> Stems {
     let meta = r.meta().clone();
     let total = until.unwrap_or(meta.total_frames).min(meta.total_frames) as usize;
     let n = s.tracks.len();
-    let group: Vec<usize> = (0..n).collect();
+    let group = by_input(s, &(0..n).collect::<Vec<_>>());
     let block = BAL_FRAME * 20;
     let mut out = vec![0.0; block * 2];
     let mut st = vec![vec![0.0; block * 2]; n];

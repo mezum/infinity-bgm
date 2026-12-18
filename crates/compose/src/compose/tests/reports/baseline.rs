@@ -272,6 +272,7 @@ fn analyze(s: &Score, stems: bool) -> (Sum, Vec<Option<Sum>>) {
         .iter()
         .map(|t| stem_of(&t.name).filter(|_| stems).unwrap_or(usize::MAX))
         .collect();
+    let group = by_input(s, &group);
     let block = BAL_FRAME * 20;
     let mut out = vec![0.0; block * 2];
     let mut st = vec![vec![0.0; block * 2]; k];

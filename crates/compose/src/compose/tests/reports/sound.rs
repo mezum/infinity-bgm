@@ -2611,6 +2611,7 @@ fn melodicdubstep_bass_report() {
                             _ => 2,
                         })
                         .collect();
+                    let group = by_input(&s, &group);
                     let mut r = crate::render::Renderer::new(&s).unwrap();
                     let total = r.meta().total_frames as usize;
                     let bars = r.meta().bars.clone();
