@@ -598,7 +598,8 @@ fn eurobeat_answers() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// リード・ベースの系統 (docs/genres/eurobeat.md 6 章) の 40 曲: サビの芯 (`lead`) とベースの系統がそれぞれ 6 つ以上出る、
+/// リード・ベースの系統 (docs/genres/eurobeat.md 6 章) の 40 曲: A・B メロの主旋律 (`vox`。8.7 でサビの芯から移した) と
+/// ベースの系統がそれぞれ 6 つ以上出る、
 /// 系統ごとの同じフレーズのソロ (残響・ディレイを外す) の RMS が今までの音 (厚いリード・オクターブのベース) と ±1.5 dB (今までの FM のベースは除く)、
 /// 歪みは全部 4 倍のオーバーサンプリング、マスターは先読みのリミッタ。`--nocapture` で系統ごとの数と差を出す
 #[test]
@@ -612,7 +613,7 @@ fn eurobeat_sound_families() {
     for seed in 1..=40 {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
         let inst = |t: &str| &s.tracks.iter().find(|x| x.name == t).unwrap().inst;
-        leads.entry(sig(inst("lead"))).or_insert((0, s.clone())).0 += 1;
+        leads.entry(sig(inst("vox"))).or_insert((0, s.clone())).0 += 1;
         basses.entry(sig(inst("bass"))).or_insert((0, s.clone())).0 += 1;
         // 歪みの 4 倍は空気の層だけ、主旋律のシンセは内側 4 倍 (docs/sound_baseline.md「発振器の折り返し」)
         let raw = s.tracks.iter().any(|t| {
@@ -632,7 +633,7 @@ fn eurobeat_sound_families() {
         rms_db(&solo_pcm(&s, t, text, Follow::None, oct).unwrap())
     };
     for (name, fams, base, t, text, oct) in [
-        ("リード", &leads, "EuroThickLead", "lead", LEAD_PHRASE, 0),
+        ("リード", &leads, "EuroThickLead", "vox", LEAD_PHRASE, 0),
         (
             "ベース",
             &basses,

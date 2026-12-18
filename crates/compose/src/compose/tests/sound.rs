@@ -2286,11 +2286,11 @@ pub(super) fn track_in_secs(
 
 /// ユーロビートのリフとサビの主旋律 (docs/sound_design.md「ユーロビートのサビの主旋律」): リフ (synth riff・アウトロ) は
 /// `riff` トラック、サビは `lead` (+ 主旋律の層 `lead_*`) で、音源が違う。lead はリフの区間にノートが無い。
-/// 厚み (docs/genres/eurobeat.md 8.6): `LEAD_PHRASE` をディレイ・リバーブとノイズ無しで描いた音の埋まり (`fill_db`) が、サビの
-/// 層の合計・A メロの歌メロ (`vox`)・B メロの歌メロと二重 (`vox` + `vox_dbl`) のどれもリフ以上 (芯の系統によらず)。B メロだけに
+/// 厚み (docs/genres/eurobeat.md 8.6・8.7): `LEAD_PHRASE` をディレイ・リバーブとノイズ無しで描いた音の埋まり (`fill_db`) が、
+/// サビの層の合計でリフ以上 (A・B メロは 8.7 から曲ごとの系統の芯だけで、細い系統はリフより埋まらないので見ない)。B メロだけに
 /// 二重がある。サビの重ねの持続の 200〜500 Hz の割合が B メロ + `SABI_OVER_B` 以上 (中低域で重い)。
-/// サビの芯とアタックの層の合計の 16 分のリフでの頭 − 胴が 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内 (立ち上がりの対象外の
-/// 系統は `EURO_SABI_EXEMPT`。docs/genres/eurobeat.md 6.6)。
+/// サビの芯とアタックの層の合計の 16 分のリフでの頭 − 胴が 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内 (サビの芯は曲によらず
+/// 太い音。docs/genres/eurobeat.md 8.7)。
 /// リフ (曲の riff。チェーン・サイドチェイン込み) 自体も、16 分のリフで頭 25 ms が 25〜80 ms より 3.5 dB 以上大きく (最初の修正前
 /// 1.0〜1.8 dB、`punch` の D 80 ms・S 0.45 で音源ごとの平均 3.2〜3.7、D 50 ms・S 0.35・リリース 40 ms で 4.3〜5.2)、
 /// 立ち上がり 2 ms 以内、RMS が -26.5 dBFS 以上 (修正前は音源ごとの平均で -25.2〜-25.9。短い音でも音量が保たれる)。
@@ -2364,9 +2364,10 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
         .collect();
     let a = attack_of(&track_riff(&s, &head, true).unwrap());
     let ar = attack_of(&track_riff(&s, &["riff"], true).unwrap());
-    use crate::compose::internals::sound::lead_layers::{EURO_SABI_EXEMPT, sig};
-    let core = sig(&s.tracks.iter().find(|t| t.name == "lead").unwrap().inst);
-    let soft = EURO_SABI_EXEMPT.iter().any(|x| core.starts_with(x));
+    // A・B メロの主旋律の系統 (`lead_layers::euro_core`)
+    let core = crate::compose::internals::sound::lead_layers::sig(
+        &s.tracks.iter().find(|t| t.name == "vox").unwrap().inst,
+    );
     println!(
         "seed {seed} {core:?} {:?} {:?}: 埋まり {:.1} / {:.1} dB、頭 − 胴 {:.1} / {:.1}、立ち上がり {:.1} / {:.1}",
         synth_name(&s, "riff"),
@@ -2404,12 +2405,7 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
             "seed {seed}: 200–500 サビ {ls:.1} / B メロ {lb:.1} dB"
         ));
     }
-    if fa < fr || fb < fr {
-        bad.push(format!(
-            "seed {seed}: 埋まり A メロ {fa:.1} / B メロ {fb:.1} / リフ {fr:.1} dB"
-        ));
-    }
-    if fs < fr || a.head_db < 3.5 || (a.rise_ms > ar.rise_ms + 0.3 && !soft) {
+    if fs < fr || a.head_db < 3.5 || a.rise_ms > ar.rise_ms + 0.3 {
         bad.push(format!(
             "seed {seed}: サビ {fs:?} {a:?} / リフ {fr:?} {ar:?}"
         ));

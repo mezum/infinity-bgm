@@ -502,10 +502,10 @@ static SYNTH_CORES: [Core; 1] = [Core {
     attack_db: 0.0,
 }];
 
-/// ユーロビートのサビの芯 (`euro_split_riff` が使う今までの芯): 厚いリード (euro_thick_lead) のユニゾンを狭く寄せ
+/// ユーロビートの A・B メロの主旋律の既定の系統 (以前のサビの芯。`euro_core`): 厚いリード (euro_thick_lead) のユニゾンを狭く寄せ
 /// (5 声・広がり 0.4)、1 オクターブ上の矩形波 (薄い輝きの層) と 1 オクターブ下の saw (胴) はそのまま。頭は 1 ms で
 /// 立ち上げ、フィルタのエンベロープを速く深く (+3 oct、40 ms)、ピッチの落ち (1 オクターブ・30 ms) と息のノイズ
-/// (`EURO_BREATH`) で 1 音ずつ粒を立てる。持続はリフ (`punch` の 0.35) より残す (サビの長い音が痩せない)
+/// (`EURO_BREATH`) で 1 音ずつ粒を立てる。持続はリフ (`punch` の 0.35) より残す (長い音が痩せない)
 pub fn euro_thick_core() -> Instrument {
     synth(Some(Preset::EuroThickLead), |s| {
         (s.unison, s.detune, s.spread) = (5, 0.15, 0.4);
@@ -519,21 +519,21 @@ pub fn euro_thick_core() -> Instrument {
 }
 
 /// ユーロビートの主旋律の息のノイズ (量, 減衰の秒, 持続の割合): 頭で鳴ってすぐ小さくなり、伸ばしている間はごく小さく残る。
-/// A・B メロの歌メロ (`vox`・`vox_dbl`) とサビの芯の全系統で同じ (区間をまたいでも質感がつながる。サビの層には入れない。
-/// docs/genres/eurobeat.md 8.6)
-pub const EURO_BREATH: (f32, f32, f32) = (0.1, 0.02, 0.1);
+/// A・B メロの主旋律 (`vox`・`vox_dbl`) とサビの芯で同じ (区間をまたいでも質感がつながる。サビの層には入れない。
+/// docs/genres/eurobeat.md 8.6・8.7)
+pub const EURO_BREATH: (f32, f32, f32) = (0.1, 0.02, 0.06);
 
 /// 音源に `EURO_BREATH` を入れる (音源のプリセットのノイズを置き換える)
 pub fn euro_breath(s: &mut SynthParams) {
     (s.noise, s.noise_decay, s.noise_floor) = EURO_BREATH;
 }
 
-/// ユーロビートのサビの主旋律の音量 (`euro_sabi_report` の LEAD_PHRASE の RMS をリフの厚いリードに揃える)
+/// ユーロビートの主旋律の芯の音量の基準 (`LEAD_PHRASE` のソロの RMS を厚いリードのこの音量に揃える)
 pub const EURO_SABI_VOL: f32 = 0.24;
 
-// ユーロビートのサビの芯の系統 (docs/genres/eurobeat.md 6 章): 今までの厚いリード (lead のまま) と下の 5 つの 6 系統。
-// 広がり・空気は層が持つので、芯はどれも中央に寄せる。音量は `LEAD_PHRASE` のソロの RMS を厚いリードに揃える
-// (`eurobeat_sound_families`)
+// ユーロビートの A・B メロの主旋律の系統 (docs/genres/eurobeat.md 6 章・8.7): 厚いリードと下の 5 つの 6 系統。曲ごとに 1 つを
+// `vox` に使う (`euro_core`)。以前はサビの芯だった (8.7 でサビの太い音と入れ替えた)。芯はどれも中央に寄せる。音量は
+// `LEAD_PHRASE` のソロの RMS を `vox` のチェーンで厚いリードに揃える (`eurobeat_sound_families`)
 
 /// 明るいシンセブラス: saw × 6・片側 12 セント、立ち上がり 35 ms で膨らませ、24 dB/oct のローパスをフィルタの
 /// エンベロープ (+1.8 oct、30 ms で開いて 4.5 kHz 前後へ戻る) で頭に開く
@@ -590,38 +590,22 @@ fn euro_stab_core() -> Instrument {
         (s.filter.mode, s.filter.env) = (FilterMode::Lp24, 1.5);
     })
 }
-/// サビの芯の系統のうち、`euro_sabi_vs_riff` の立ち上がり (リフ + 0.3 ms 以内) の対象外 (`sig` の頭)。厚み (音の埋まり)・
-/// 頭 − 胴はどの系統も対象 (2026-12-18 から。docs/genres/eurobeat.md 6.6・8 章)
-/// - 5 度のスタブ: 持続 0.2 で前の音の残りが小さく、1 ms 刻みの立ち上がりが芯だけで 1.0〜1.4 ms (リフは前の音の残りで 0.8〜0.9)
-pub const EURO_SABI_EXEMPT: &[&str] = &["EuroHyperSaw uni5 osc2 Saw+7"];
-
-static EURO_CORES: [Core; 5] = [
-    Core {
-        inst: euro_brass_core,
-        vol: 0.166,
-        attack_db: 16.0,
-    },
-    Core {
-        inst: euro_fm_core,
-        vol: EURO_SABI_VOL,
-        attack_db: 0.0,
-    },
-    Core {
-        inst: euro_solo_core,
-        vol: 0.129,
-        attack_db: 14.0,
-    },
-    Core {
-        inst: euro_stac_core,
-        vol: 0.5,
-        attack_db: 0.0,
-    },
-    Core {
-        inst: euro_stab_core,
-        vol: 0.211,
-        attack_db: 0.0,
-    },
+/// A・B メロの主旋律の系統 (音源, 音量)。厚いリード (`euro_thick_core`) と同じ重みで選ぶ
+static EURO_CORES: [(fn() -> Instrument, f32); 5] = [
+    (euro_brass_core, 0.148),
+    (euro_fm_core, EURO_SABI_VOL),
+    (euro_solo_core, 0.091),
+    (euro_stac_core, 0.39),
+    (euro_stab_core, 0.211),
 ];
+
+/// 曲の A・B メロの主旋律の系統 (音源, 音量)。厚いリードと 5 系統から曲ごとに 1 つ (以前のサビの芯と同じ乱数の系列)
+pub fn euro_core(seed: u64) -> (Instrument, f32) {
+    match Rng::new(seed, "lead-core").below(EURO_CORES.len() + 1) {
+        0 => (euro_thick_core(), EURO_SABI_VOL),
+        k => ((EURO_CORES[k - 1].0)(), EURO_CORES[k - 1].1),
+    }
+}
 
 // ---------------------------------------------------------------------------
 // ジャンルの表
@@ -637,12 +621,6 @@ fn psy_bad(core: &str, body: &[&Layer], _attack: Option<&Layer>) -> bool {
     core.starts_with("PsyFm") && body.iter().any(|l| l.track == "lead_dbl")
 }
 
-fn euro_bad(core: &str, _body: &[&Layer], attack: Option<&Layer>) -> bool {
-    // 立ち上がりの遅い芯 (ふくらむブラス・レガート。`Core::attack_db` で上げる芯) の頭は、同じ高さの FM の打撃で作る
-    // (1 オクターブ上のプラックを上げても頭が速くならない。`euro_sabi_vs_riff`)
-    (core.starts_with("EuroBrass") || core.starts_with("SynthLead")) && name(attack) != "lead_click"
-}
-
 pub static HOUSE: Table = Table {
     cores: &[],
     bodies: &[&[], &[&HOUSE_UP], &[&HOUSE_DBL]],
@@ -653,14 +631,14 @@ pub static HOUSE: Table = Table {
 };
 
 pub static EURO: Table = Table {
-    cores: &EURO_CORES,
+    cores: &[],
     bodies: &[
         &[&EURO_WIDE, &EURO_AIR, &EURO_LOW],
         &[&EURO_WIDE, &EURO_AIR, &EURO_LOW, &EURO_UP],
     ],
     attacks: &[Some(&EURO_PLUCK), Some(&EURO_CLICK)],
     base: 0.36,
-    bad: euro_bad,
+    bad: never,
     layer_vol: Some(EURO_SABI_VOL),
 };
 
