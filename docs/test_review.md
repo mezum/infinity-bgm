@@ -324,3 +324,59 @@ D (ジャンルを絞る)・G / H (seed を減らす)・I は入れていない 
   `psytrance_loudness`・`jcore_loudness` は 1 本ずつ流して 10 行 + ばらつきが前後一致。
 - わざと壊して落ちること: `psytrance_loudness` の RMS 上限 -14 → -15.5、`break_build_kick_fade` の RMS 下限 -17 → -16、
   `stereo_width_and_mono` のモノラル化 -1.5 → -0.6 で 3 本とも落ちた (戻したことは `git diff` で確認)。
+
+## 11. 2 回目の見直し (2026-12-18)
+
+担当の待ち時間の大半が検査と測定になっていたので、作曲の検査 (`-p ibgm-compose --lib`) を測り直して直した。
+時間の値は書かない (機械と負荷で変わる。測り方は 11.1)。
+
+### 11.1 測り方
+
+- 検査ごとの時間: `cargo test --no-run --message-format=json` で実行ファイルの場所を取り、それを `RUSTC_BOOTSTRAP=1 <実行ファイル> -Z unstable-options --report-time`
+  で流す (stable のまま `--report-time` が使える。cargo を `RUSTC_BOOTSTRAP` 付きで流すと作り直しになるので、実行ファイルを直に流す)。
+  前後を比べるときは、前後の実行ファイルを別の名前に写しておき、同じ条件で交互に流す。
+- 作曲と描画の回数: 一時的に `generate_draft` と検査の `crate::render` に (ジャンル, seed, 時間, スレッド名) を書き出す行を足して全体を 1 回流し、
+  集計した (コミットしない)。libtest のスレッド名はテスト名なので、テストのスレッドでの作曲・描画はテストごとに分けられる。
+- 常駐メモリの最大は、Linux なら流している間の `/proc/<pid>/status` の `VmHWM` で見られる。
+
+### 11.2 分かったこと
+
+- 全体 (描画あり) の CPU 時間の大半は曲全体の描画。描画は共有の描画 (`common::song`) で既に使い回していて、残りの描画はほとんど
+  中身の違う曲 (ソロ・キックだけ・マスターを下げたものなど)。重複は小さい。
+- 作曲は、既定の `Options` の作曲の大半が同じ (ジャンル, seed) の作り直しだった。作曲だけの検査の時間の大半はこれ。
+- ジャンルを絞った 1 回 (`IBGM_GENRES=<ジャンル>`) の時間は、絞りに関係なく流れる重い 1 本で決まっていた: `melodicdubstep_sound`・
+  `synthwave_sound`・`nudisco_sound` (高域の解析 `track_hf` が 1 本のスレッドで描画のあと重い)、`euro_sabi_vs_riff`・`lead_layers_sane`
+  (持続のスペクトルをビンごとに直に DFT していた)、`wind_chime_is_smooth` (全ジャンルを 1 本で順に回していた)、`upper_shapes_sane`。
+- `euro_melody_report` などユーロビートのレポートも、時間の大半は同じ直の DFT と `stems` の解析だった。
+- コンテナの sccache は効いている (依存のライブラリ)。`--features reports` の有無を行き来しても作り直しにならない (別の成果物として残る)。
+
+### 11.3 入れたもの (出力・ダイジェストは変わらない)
+
+- 検査の `generate` (`crates/compose/src/lib.rs` の `compose::generate`): 既定の `Options` の曲をプロセスの中で使い回す。初めての曲は
+  2 回作曲して比べる (使い回すと「同じ seed で 2 回作ると同じ譜面」の検査が同じ写しどうしの比較になって素通りになるため。使い回すすべての曲で決定性を見ることになる)。
+  写しの分だけ常駐メモリが増える。
+- `track_hf`・`stems`: トラックごとの解析をトラックごとのスレッドで描画と並べて回す。値はビット一致。
+- `sustain_power`・`lead_feats`: 直の DFT を FFT (`common::fft`。`reports/baseline.rs` の `spectrum` にあったものを移した) に。違いは丸めだけ。
+- `drum_var_combos`: 使わない帯域のローパスを省く (値はビット一致)。`upper_shapes_sane`: 元の音を (トラック, プリセット) ごとに 1 回だけ描画。
+  `wind_chime_is_smooth`: 曲探しと計測を (ジャンル, 上昇 / 下降) ごとに並列に。
+- `scripts/sandbox.sh`: 更新時刻を写さない同期に (14.1 の注意。古いビルドで流れた件)。
+
+### 11.4 入れなかったもの (案)
+
+- ユーロビートの検査・レポートの中身 (並行の担当が触っているため):
+  - `euro_orch_song_report`: 曲全体を 2 回ずつ描画して、最初のドロップ頭の 2 秒だけを見ている。`Renderer::new` + `render_block` で
+    そこまで描けば同じ値で、ドロップより後の描画が要らなくなる。
+  - `euro_melody_report`: `noise_in_secs` が、表の前半で描いた `stems(&s, None)` と同じものをもう一度描く。`stems` を渡せば 1 曲 1 回減る。
+    seed ごとのループは 1 本で回しているので、seed ごとに並列にすれば短くなる。
+  - `euro_sabi_vs_riff`: `track_pcm(&q, …)` を同じトラックの組で何度も描く (`low` の 2 回と `fill_db`)。組ごとに 1 回にできる。
+- 描画の検査: `break_build_kick_fade` のキックだけの描画、`jcore_low_end`・`happy_hardcore_low_end` (`low_overlap`) の描画は、見る区間
+  (ビルドの後・最後のドロップ) までで足りる。`low_overlap` は seed を 1 本で順に回している。どれも描画全体の中では小さい。
+- ジャンル専用の検査 (`tests::genre::`) を `IBGM_GENRES` で絞る: 絞った 1 回の時間が大きく減るが、隣のジャンルと比べる検査の扱いを
+  決める必要がある (14 章の扱いを変えることになる)。今は 14 章の `--skip tests::genre::` の手順を使う。
+- 曲数を減らす: 根拠 (前に捕まえた失敗を今も捕まえられること) を示せないので減らしていない。
+
+### 11.5 次に見直す目安
+
+- 絞った 1 回の時間は最も遅い 1 本で決まる。`--report-time` の上位に、絞りに関係なく流れる 1 本が来たら、その中身を見る。
+- 新しい検査で、曲全体を描いて一部の区間しか見ないもの・同じ素材を何度も描くもの・1 本のスレッドで全ジャンルを順に回すものを足さない。
+- 解析の補助 (`stems`・`track_hf`・`measure` など) を足すときは、ビンごとの直の DFT やサンプルごとの多段のフィルタの重さを先に見積もる。
