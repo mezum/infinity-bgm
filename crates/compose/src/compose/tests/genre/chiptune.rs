@@ -235,3 +235,60 @@ fn chiptune_source() {
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {m:?}");
 }
+
+/// 歌もの型 (型 2) の B メロ (docs/genres/chiptune.md 13.3): ハーフタイム (キックが 1 拍目だけ・スネアが 3 拍目だけ) でなく、
+/// ビートを保つ (キックが小節に 2 つ以上・スネアの 2・4 拍・ハット) プリコーラスで、ビルドとして数える
+#[test]
+fn chiptune_bmelo_keeps_beat() {
+    let mut bad = vec![];
+    let mut songs = 0;
+    for seed in 1..=200 {
+        let p = plan_for(Genre::Chiptune.def(), seed, &Options::default());
+        let pre: Vec<_> = p
+            .secs
+            .iter()
+            .filter(|x| x.tpl.is_some_and(|t| t.has(form::Trick::PreChorus)))
+            .collect();
+        if pre.is_empty() {
+            continue;
+        }
+        songs += 1;
+        let s = generate(Genre::Chiptune, seed, &Options::default());
+        let clips = |track: &str, x: &Sec| -> Vec<String> {
+            s.tracks
+                .iter()
+                .filter(|t| t.name == track)
+                .flat_map(|t| &t.clips)
+                .filter(|pl| pl.param.is_none() && (x.at..x.end()).contains(&pl.at.bar))
+                .map(|pl| pl.clip.clone())
+                .collect()
+        };
+        for x in pre {
+            let (kick, snare, hat) = (clips("kick", x), clips("snare", x), clips("hat", x));
+            let kicks_per_bar = kick.iter().all(|c| {
+                s.clips[c].notes.as_ref().is_some_and(|n| {
+                    n.0.iter()
+                        .filter(|t| matches!(t, crate::score::Token::Note { .. }))
+                        .count() as f64
+                        / (s.clips[c].body_len() / 4.0)
+                        >= 2.0
+                })
+            });
+            if x.part != Part::Bridge
+                || x.kind() != crate::score::SectionKind::Build
+                || kick.is_empty()
+                || !kicks_per_bar
+                || !snare.iter().any(|c| c == "backbeat")
+                || hat.is_empty()
+            {
+                bad.push(format!(
+                    "{seed} bar {}: kick {kick:?} snare {snare:?} hat {hat:?}",
+                    x.at
+                ));
+            }
+        }
+    }
+    println!("B メロのある曲 (200 曲): {songs}");
+    assert!(songs >= 20, "{songs}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

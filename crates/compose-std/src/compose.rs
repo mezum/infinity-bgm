@@ -792,6 +792,7 @@ impl Sec {
             // 最後のサビの後の引き算のリフ (コーダ) は山に数えない (最後のサビを最も厚い山にする)
             Riff if self.var == form::Var::Strip => SectionKind::Verse,
             Drop | Riff => SectionKind::Drop,
+            Bridge if self.tpl.is_some_and(|t| t.has(form::Trick::PreChorus)) => SectionKind::Build,
             Break | Bridge => SectionKind::Break,
             Outro => SectionKind::Outro,
             // 1 回目と、前半でドラムを抜いた 2 回目以降 (引き算) は山に数えない
@@ -4840,6 +4841,17 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
                 climax_block(b, p, s);
             }
             fills(b, s, next, rng, 0.6);
+        }
+        // 歌もの型の B メロ (docs/genres/chiptune.md 13.3): ビートを保ち、後半でハットを 16 分・アルペジオを足し、最後の小節を
+        // スネアのフィルにしてサビへ上がる
+        Bridge if s.tpl.is_some_and(|t| t.has(form::Trick::PreChorus)) => {
+            b.put("kick", "four", a, n);
+            b.put("snare", "backbeat", a, n - 1);
+            b.put("snare", "fill_bar", e - 1, 1);
+            b.put("hat", "eighths", a, half);
+            b.put("hat", "sixteenths", a + half, n - half);
+            rhythm::put_bass(b, p, s, "tri", a, n);
+            b.put("arp", k.arp, a + half, n - half);
         }
         Bridge => {
             // ハーフタイムのドラム + アルペジオ (docs 5.8)

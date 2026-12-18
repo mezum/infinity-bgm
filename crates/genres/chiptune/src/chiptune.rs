@@ -284,7 +284,7 @@ pub const DEF: GenreDef = GenreDef {
 };
 
 use super::{Arc, Part};
-use crate::compose::form::{FormSec, FormTemplate, Role::*};
+use crate::compose::form::{FormSec, FormTemplate, Role::*, Trick::PreChorus};
 
 const S: FormSec = FormSec::DEFAULT;
 
@@ -352,8 +352,8 @@ const FORMS: &[FormTemplate] = &[
             },
         ],
     },
-    // 型 2: チップチューン・ロック / EDM 型 (約 25 %)。A メロ = 主題 B (表どおりアルペジオを抜く)、B メロ = ブリッジ (上がる進行と
-    // スネアのフィル)、サビ = 主題 A、ソロ / ブレイク = ドラムを抜いたブリッジ (アルペジオが前に出る)
+    // 型 2: チップチューン・ロック / EDM 型 (約 25 %)。A メロ = 主題 B (表どおりアルペジオを抜く)、B メロ = ブリッジ (上がる進行・
+    // ビートを保ったプリコーラスの編曲・スネアのフィル)、サビ = 主題 A、ソロ / ブレイク = ドラムを抜いたブリッジ (アルペジオが前に出る)
     FormTemplate {
         weight: 0.25,
         arc: Arc::Two,
@@ -378,6 +378,8 @@ const FORMS: &[FormTemplate] = &[
                 name: "B メロ",
                 bars: &[(8, 0.8), (16, 0.2)],
                 energy: (4, 4),
+                // ハーフタイムのブリッジではなく、ビートを保った上昇型のプリコーラス (docs/genres/chiptune.md 13.3)
+                tricks: &[PreChorus],
                 ..S
             },
             FormSec {
