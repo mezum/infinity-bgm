@@ -2285,8 +2285,9 @@ pub(super) fn track_in_secs(
 
 /// ユーロビートのリフとサビの主旋律 (docs/sound_design.md「ユーロビートのサビの主旋律」): リフ (synth riff・アウトロ) は
 /// `riff` トラック、サビは `lead` (+ 主旋律の層 `lead_*`) で、音源が違う。lead はリフの区間にノートが無い。
-/// 厚み (docs/genres/eurobeat.md 8 章): `LEAD_PHRASE` をディレイ・リバーブ無しで描いた音の埋まり (`fill_db`) が、サビの層の合計・
-/// A メロの歌メロ (`vox`)・B メロの歌メロと二重 (`vox` + `vox_dbl`) のどれもリフ以上 (芯の系統によらず)。B メロだけに二重がある。
+/// 厚み (docs/genres/eurobeat.md 8.6): `LEAD_PHRASE` をディレイ・リバーブとノイズ無しで描いた音の埋まり (`fill_db`) が、サビの
+/// 層の合計・A メロの歌メロ (`vox`)・B メロの歌メロと二重 (`vox` + `vox_dbl`) のどれもリフ以上 (芯の系統によらず)。B メロだけに
+/// 二重がある。サビの重ねの持続の 200〜500 Hz の割合が B メロ + `SABI_OVER_B` 以上 (中低域で重い)。
 /// サビの芯とアタックの層の合計の 16 分のリフでの頭 − 胴が 3.5 dB 以上・立ち上がりがリフ + 0.3 ms 以内 (立ち上がりの対象外の
 /// 系統は `EURO_SABI_EXEMPT`。docs/genres/eurobeat.md 6.6)。
 /// リフ (曲の riff。チェーン・サイドチェイン込み) 自体も、16 分のリフで頭 25 ms が 25〜80 ms より 3.5 dB 以上大きく (最初の修正前
@@ -2315,8 +2316,8 @@ fn euro_sabi_vs_riff() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// サビの重ねが B メロより厚い幅 (`fill_db`、dB)
-const SABI_OVER_B: f64 = 2.0;
+/// サビの重ねの持続の 200〜500 Hz の割合が B メロより多い幅 (dB)
+const SABI_OVER_B: f64 = 0.5;
 
 fn sabi_vs_riff(seed: u64) -> Vec<String> {
     use std::collections::BTreeSet;
@@ -2349,10 +2350,12 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
             "seed {seed}: リフの区間のノートが riff に移っていない"
         ));
     }
-    // 厚み: 音の埋まり (`fill_db`。ディレイ・リバーブを外す。前の音の残響を数えない)
-    let dry = euro_dry(&s);
-    let fs = fill_db(&track_pcm(&dry, &lead_stack(&s)).unwrap());
-    let fr0 = fill_db(&track_pcm(&dry, &["riff"]).unwrap());
+    // 厚み (docs/genres/eurobeat.md 8.6): ディレイ・リバーブとノイズを外した音の埋まり (`fill_db`)。主旋律の息のノイズは区間で
+    // 同じ (`EURO_BREATH`)、リフは持続のノイズが埋まりの大半なので、ノイズは比べない
+    let q = no_noise(&euro_dry(&s));
+    let stack = lead_stack(&s);
+    let fs = fill_db(&track_pcm(&q, &stack).unwrap());
+    let fr = fill_db(&track_pcm(&q, &["riff"]).unwrap());
     // 頭は芯とアタックの層 (`lead_pluck` / `lead_click`) の合計で測る (立ち上がりの遅い芯はアタックの層で頭を作る)
     let head: Vec<&str> = lead_stack(&s)
         .into_iter()
@@ -2366,9 +2369,9 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
     println!(
         "seed {seed} {core:?} {:?} {:?}: 埋まり {:.1} / {:.1} dB、頭 − 胴 {:.1} / {:.1}、立ち上がり {:.1} / {:.1}",
         synth_name(&s, "riff"),
-        lead_stack(&s),
+        stack,
         fs,
-        fr0,
+        fr,
         a.head_db,
         ar.head_db,
         a.rise_ms,
@@ -2384,29 +2387,30 @@ fn sabi_vs_riff(seed: u64) -> Vec<String> {
     if dbl.is_empty() || !dbl.is_subset(&bmelo) {
         bad.push(format!("seed {seed}: vox_dbl が B メロだけに無い"));
     }
-    let fb = fill_db(&track_pcm(&dry, &["vox", "vox_dbl"]).unwrap());
-    // A・B メロとリフはノイズを外して比べる (リフの埋まりは持続のノイズが大半。A・B メロは持続のノイズを控えた。docs 8.5)
-    let q = no_noise(&dry);
-    let fr = fill_db(&track_pcm(&q, &["riff"]).unwrap());
     let fa = fill_db(&track_pcm(&q, &["vox"]).unwrap());
-    let fb0 = fill_db(&track_pcm(&q, &["vox", "vox_dbl"]).unwrap());
+    let fb = fill_db(&track_pcm(&q, &["vox", "vox_dbl"]).unwrap());
+    // 重さ: 持続の 200〜500 Hz の割合 (サビは 1 オクターブ下の胴で B メロより中低域が多い)
+    let low = |n: &[&str]| {
+        let pcm = track_pcm(&q, n).unwrap();
+        10.0 * (sustain_band(&pcm, 200.0, 500.0) / sustain_band(&pcm, 20.0, 20000.0)).log10()
+    };
+    let (ls, lb) = (low(&stack), low(&["vox", "vox_dbl"]));
     println!(
-        "seed {seed}: 埋まり B メロ {fb:.1} dB、ノイズ抜き A メロ {fa:.1} / B メロ {fb0:.1} / リフ {fr:.1} dB"
+        "seed {seed}: 埋まり A メロ {fa:.1} / B メロ {fb:.1} dB、200–500 サビ {ls:.1} / B メロ {lb:.1} dB"
     );
-    // サビは B メロよりはっきり厚く (区間が進むほど厚い)
-    if fs < fb + SABI_OVER_B {
+    if ls < lb + SABI_OVER_B {
         bad.push(format!(
-            "seed {seed}: 埋まり サビ {fs:.1} / B メロ {fb:.1} dB"
+            "seed {seed}: 200–500 サビ {ls:.1} / B メロ {lb:.1} dB"
         ));
     }
-    if fa < fr || fb0 < fr {
+    if fa < fr || fb < fr {
         bad.push(format!(
-            "seed {seed}: ノイズ抜きの埋まり A メロ {fa:.1} / B メロ {fb0:.1} / リフ {fr:.1} dB"
+            "seed {seed}: 埋まり A メロ {fa:.1} / B メロ {fb:.1} / リフ {fr:.1} dB"
         ));
     }
-    if fs < fr0 || a.head_db < 3.5 || (a.rise_ms > ar.rise_ms + 0.3 && !soft) {
+    if fs < fr || a.head_db < 3.5 || (a.rise_ms > ar.rise_ms + 0.3 && !soft) {
         bad.push(format!(
-            "seed {seed}: サビ {fs:?} {a:?} / リフ {fr0:?} {ar:?}"
+            "seed {seed}: サビ {fs:?} {a:?} / リフ {fr:?} {ar:?}"
         ));
     }
     // リフ自体の検査は seed 1〜12 (以前の `euro_lead_attack` の曲。13 以降は RMS が -26.5 を少し下回る曲がある: 25・31 で -26.7)
@@ -3361,4 +3365,38 @@ fn step_lfo_report() {
             used.len() as f64 / 40.0
         );
     }
+}
+
+/// 曲の中の区間で、トラックの 5 kHz より上でノイズが占める割合 (%)。`groups` = (トラック, `sec_label` の区間)。実際のフレーズ
+/// (8 分・16 分の連打の頭のノイズを含む) で測る。ノイズを外した曲 (`no_noise`) と比べる
+pub(super) fn noise_in_secs(s: &Score, groups: &[(Vec<&str>, &str)]) -> Vec<f64> {
+    let hi = |x: &Score| -> Vec<f64> {
+        let st = stems(x, None);
+        groups
+            .iter()
+            .map(|(names, label)| {
+                let ts: Vec<usize> = names
+                    .iter()
+                    .filter_map(|n| st.names.iter().position(|x| x == n))
+                    .collect();
+                let mut e = 0f64;
+                for sec in x.sections.iter().filter(|x| sec_label(&x.name) == *label) {
+                    let fr = |bar: u32| st.meta.bars[bar as usize - 1] as usize / BAL_FRAME;
+                    let (a, b) = (fr(sec.at), fr(sec.at + sec.bars).min(st.pre.len()));
+                    for &t in &ts {
+                        e += st.e[t][a..b]
+                            .iter()
+                            .map(|x| (x[4] - x[3]) as f64)
+                            .sum::<f64>();
+                    }
+                }
+                e
+            })
+            .collect()
+    };
+    let (a, b) = (hi(s), hi(&no_noise(s)));
+    a.iter()
+        .zip(&b)
+        .map(|(a, b)| 100.0 * (1.0 - b / a).max(0.0))
+        .collect()
 }
