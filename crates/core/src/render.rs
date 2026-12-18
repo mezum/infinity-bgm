@@ -1472,8 +1472,8 @@ mod tests {
     #[test]
     fn unknown_fx_or_param_is_a_located_error() {
         let read = |fx: &str| {
-            let fx = fx.trim_matches(['{', '}', ' ']);
-            Score::from_yaml(&EXAMPLE.replace("type: duck, depth: 0.8, release: 0.45", fx))
+            let fx = fx.trim_matches(['{', '}', ' ']).replace(", ", "\n  ");
+            Score::from_yaml(&EXAMPLE.replace("type: duck\n  depth: 0.8\n  release: 0.45", &fx))
                 .unwrap_err()
         };
         for (fx, want) in [
@@ -1487,7 +1487,7 @@ mod tests {
             ),
         ] {
             let e = read(fx);
-            assert!(e.contains("line 129"), "{e}");
+            assert!(e.contains("line 269"), "{e}");
             for w in want {
                 assert!(e.contains(w), "{fx}: {e}");
             }

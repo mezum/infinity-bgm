@@ -43,20 +43,99 @@ nodes:
   type: track
   clips:
   - {clip: four, at: 1, loop: 32}
-- {id: kick/inst, group: kick, type: drum, kind: kick, in: {notes: kick}}
-- {id: kick/fader, group: kick, type: fader, volume: 0.55, in: {audio: kick/inst}}
-- {id: hat, group: hat, type: track, clips: [{clip: offbeat, at: 1, loop: 32}]}
-- {id: hat/inst, group: hat, type: drum, kind: open_hat, decay: 0.4, in: {notes: hat}}
-- {id: hat/fader, group: hat, type: fader, volume: 0.28, in: {audio: hat/inst}}
-- {id: bass, group: bass, type: track, clips: [{clip: root, at: 1, loop: 32, octave: -2, follow: root}]}
-- {id: bass/inst, group: bass, type: synth, osc: square, voices: 1, attack: 0.003, decay: 0.12, sustain: 0.4, release: 0.05, filter: {mode: lp, cutoff: 500.0, reso: 0.25}, in: {notes: bass}}
-- {id: bass/fx0, group: bass, type: duck, depth: 0.7, release: 0.4, in: {audio: bass/inst, triggers: kick}}
-- {id: bass/fader, group: bass, type: fader, volume: 0.38, in: {audio: bass/fx0}}
-- {id: pad, group: pad, type: track, clips: [{clip: padbar, at: 9, loop: 24, octave: -1, follow: chord}]}
-- {id: pad/inst, group: pad, type: synth, osc: saw, voices: 4, attack: 0.2, decay: 0.5, sustain: 0.7, release: 0.3, filter: {mode: lp, cutoff: 2000.0}, in: {notes: pad}}
-- {id: pad/fader, group: pad, type: fader, volume: 0.12, in: {audio: pad/inst}}
-- {id: master, group: master, type: mixer, in: [kick/fader, hat/fader, bass/fader, pad/fader]}
-- {id: master/gain, group: master, type: gain, gain: 1.0, in: {audio: master}}
-- {id: master/band, group: master, type: bandlimit, in: {audio: master/gain}}
-- {id: master/limit, group: master, type: limiter, ceiling: -1.0, in: {audio: master/band}}
-- {id: out, group: master, type: renderer, in: {audio: master/limit}}
+- id: kick/inst
+  group: kick
+  type: drum
+  kind: kick
+  in: {notes: kick}
+- id: kick/fader
+  group: kick
+  type: fader
+  volume: 0.55
+  in: {audio: kick/inst}
+- id: hat
+  group: hat
+  type: track
+  clips:
+  - {clip: offbeat, at: 1, loop: 32}
+- id: hat/inst
+  group: hat
+  type: drum
+  kind: open_hat
+  decay: 0.4
+  in: {notes: hat}
+- id: hat/fader
+  group: hat
+  type: fader
+  volume: 0.28
+  in: {audio: hat/inst}
+- id: bass
+  group: bass
+  type: track
+  clips:
+  - {clip: root, at: 1, loop: 32, octave: -2, follow: root}
+- id: bass/inst
+  group: bass
+  type: synth
+  osc: square
+  voices: 1
+  attack: 0.003
+  decay: 0.12
+  sustain: 0.4
+  release: 0.05
+  filter: {mode: lp, cutoff: 500.0, reso: 0.25}
+  in: {notes: bass}
+- id: bass/fx0
+  group: bass
+  type: duck
+  depth: 0.7
+  release: 0.4
+  in: {audio: bass/inst, triggers: kick}
+- id: bass/fader
+  group: bass
+  type: fader
+  volume: 0.38
+  in: {audio: bass/fx0}
+- id: pad
+  group: pad
+  type: track
+  clips:
+  - {clip: padbar, at: 9, loop: 24, octave: -1, follow: chord}
+- id: pad/inst
+  group: pad
+  type: synth
+  osc: saw
+  voices: 4
+  attack: 0.2
+  decay: 0.5
+  sustain: 0.7
+  release: 0.3
+  filter: {mode: lp, cutoff: 2000.0}
+  in: {notes: pad}
+- id: pad/fader
+  group: pad
+  type: fader
+  volume: 0.12
+  in: {audio: pad/inst}
+- id: master
+  group: master
+  type: mixer
+  in: [kick/fader, hat/fader, bass/fader, pad/fader]
+- id: master/gain
+  group: master
+  type: gain
+  gain: 1.0
+  in: {audio: master}
+- id: master/band
+  group: master
+  type: bandlimit
+  in: {audio: master/gain}
+- id: master/limit
+  group: master
+  type: limiter
+  ceiling: -1.0
+  in: {audio: master/band}
+- id: out
+  group: master
+  type: renderer
+  in: {audio: master/limit}

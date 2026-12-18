@@ -942,18 +942,41 @@ impl Serialize for Node {
     }
 }
 
-/// ノードの並びの書き出し: 音源 (synth・プラグイン) と track は複数行、ほかは 1 行
+/// ノードの並びの書き出し: ノードごとにブロック (キーごとに 1 行) で、値の表・並びはフロー (1 行) に書く。
+/// track の `clips` だけは今までどおり 1 配置 1 行の並び。ノード 1 つの直列化 (ダイジェストが数える) は変えず、
+/// それを値の木に読み直して並べ替えるだけ
 fn write_nodes<S: Serializer>(v: &[Node], s: S) -> Result<S::Ok, S::Error> {
-    use serde::ser::SerializeSeq;
+    use serde::ser::{Error, SerializeMap, SerializeSeq};
+    struct Block(Vec<(Tree, Tree)>);
+    impl Serialize for Block {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            let mut m = s.serialize_map(Some(self.0.len()))?;
+            for (k, x) in &self.0 {
+                match x {
+                    Tree::Seq(items) if matches!(k, Tree::Str(k) if k == "clips") => {
+                        m.serialize_entry(k, &FlowItems(items))?
+                    }
+                    Tree::Seq(_) => m.serialize_entry(k, &serde_saphyr::FlowSeq(x))?,
+                    Tree::Map(_) => m.serialize_entry(k, &serde_saphyr::FlowMap(x))?,
+                    _ => m.serialize_entry(k, x)?,
+                }
+            }
+            m.end()
+        }
+    }
+    struct FlowItems<'a>(&'a [Tree]);
+    impl Serialize for FlowItems<'_> {
+        fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+            s.collect_seq(self.0.iter().map(serde_saphyr::FlowMap))
+        }
+    }
     let mut q = s.serialize_seq(Some(v.len()))?;
     for n in v {
-        match n.kind {
-            NodeKind::Track { .. }
-            | NodeKind::Inst(Instrument::Synth(_) | Instrument::Plugin(_)) => {
-                q.serialize_element(n)?
-            }
-            _ => q.serialize_element(&serde_saphyr::FlowMap(n))?,
-        }
+        let text = serde_saphyr::to_string(n).map_err(S::Error::custom)?;
+        let Tree::Map(entries) = serde_saphyr::from_str(&text).map_err(S::Error::custom)? else {
+            return Err(S::Error::custom("ノードが表になっていません"));
+        };
+        q.serialize_element(&Block(entries))?;
     }
     q.end()
 }

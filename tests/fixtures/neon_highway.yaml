@@ -98,66 +98,365 @@ nodes:
   - {clip: four, at: 1, loop: 12}
   - {clip: four, at: 13, loop: 8}
   - {clip: four, at: 21, loop: 3}
-- {id: kick/inst, group: kick, type: drum, kind: kick, in: {notes: kick}}
-- {id: kick/fader, group: kick, type: fader, volume: 0.55, in: {audio: kick/inst}}
-- {id: clap, group: clap, type: track, clips: [{clip: backbeat, at: 5, loop: 4}, {clip: hit, at: "12:4.5"}, {clip: backbeat, at: 13, loop: 8}]}
-- {id: clap/inst, group: clap, type: drum, kind: clap, in: {notes: clap}}
-- {id: clap/fx0, group: clap, type: reverb, size: 0.5, mix: 0.2, in: {audio: clap/inst}}
-- {id: clap/fader, group: clap, type: fader, volume: 0.45, in: {audio: clap/fx0}}
-- {id: openhat, group: openhat, type: track, clips: [{clip: offbeat, at: 1, loop: 12}, {clip: offbeat, at: 13, loop: 8}, {clip: offbeat, at: 21, loop: 2}]}
-- {id: openhat/inst, group: openhat, type: drum, kind: open_hat, decay: 0.5, in: {notes: openhat}}
-- {id: openhat/fader, group: openhat, type: fader, volume: 0.3, pan: 0.15, in: {audio: openhat/inst}}
+- id: kick/inst
+  group: kick
+  type: drum
+  kind: kick
+  in: {notes: kick}
+- id: kick/fader
+  group: kick
+  type: fader
+  volume: 0.55
+  in: {audio: kick/inst}
+- id: clap
+  group: clap
+  type: track
+  clips:
+  - {clip: backbeat, at: 5, loop: 4}
+  - {clip: hit, at: "12:4.5"}
+  - {clip: backbeat, at: 13, loop: 8}
+- id: clap/inst
+  group: clap
+  type: drum
+  kind: clap
+  in: {notes: clap}
+- id: clap/fx0
+  group: clap
+  type: reverb
+  size: 0.5
+  mix: 0.2
+  in: {audio: clap/inst}
+- id: clap/fader
+  group: clap
+  type: fader
+  volume: 0.45
+  in: {audio: clap/fx0}
+- id: openhat
+  group: openhat
+  type: track
+  clips:
+  - {clip: offbeat, at: 1, loop: 12}
+  - {clip: offbeat, at: 13, loop: 8}
+  - {clip: offbeat, at: 21, loop: 2}
+- id: openhat/inst
+  group: openhat
+  type: drum
+  kind: open_hat
+  decay: 0.5
+  in: {notes: openhat}
+- id: openhat/fader
+  group: openhat
+  type: fader
+  volume: 0.3
+  pan: 0.15
+  in: {audio: openhat/inst}
 # チップチューン風 LFSR ノイズのハット。パンを左右に揺らす
-- {id: chiphat, group: chiphat, type: track, clips: [{clip: hats16, at: 9, loop: 12}, {clip: pan_swing, at: 9, loop: 3, out: pan}]}
-- {id: chiphat/inst, group: chiphat, type: drum, kind: hat, tone: 0.7, noise: lfsr, in: {notes: chiphat}}
-- {id: chiphat/fader, group: chiphat, type: fader, volume: 0.25, in: {audio: chiphat/inst}, auto: {pan: chiphat:pan}}
-- {id: snare, group: snare, type: track, clips: [{clip: roll, at: 9}, {clip: build_open, at: 9, out: fx0_cutoff}, {clip: roll_cresc, at: 9, out: volume}]}
-- {id: snare/inst, group: snare, type: drum, kind: snare, tone: 0.7, in: {notes: snare}}
-- {id: snare/fx0, group: snare, type: filter, mode: hp, cutoff: 200.0, in: {audio: snare/inst}, auto: {cutoff: snare:fx0_cutoff}}
-- {id: snare/fx1, group: snare, type: reverb, size: 0.6, mix: 0.15, in: {audio: snare/fx0}}
-- {id: snare/fader, group: snare, type: fader, volume: 0.3, in: {audio: snare/fx1}, auto: {volume: snare:volume}}
-- {id: riser, group: riser, type: track, clips: [{clip: long16, at: 9}]}
-- {id: riser/inst, group: riser, type: drum, kind: riser, in: {notes: riser}}
-- {id: riser/fx0, group: riser, type: delay, time: 0.5, feedback: 0.3, mix: 0.2, in: {audio: riser/inst}}
-- {id: riser/fader, group: riser, type: fader, volume: 0.3, in: {audio: riser/fx0}}
-- {id: crash, group: crash, type: track, clips: [{clip: hit, at: 13}, {clip: hit, at: 17}]}
-- {id: crash/inst, group: crash, type: drum, kind: crash, in: {notes: crash}}
-- {id: crash/fader, group: crash, type: fader, volume: 0.35, pan: -0.2, in: {audio: crash/inst}}
-- {id: bass, group: bass, type: track, clips: [{clip: offbass, at: 5, loop: 8, octave: -2, follow: root}, {clip: offbass, at: 13, loop: 8, octave: -2, follow: root}, {clip: offbass, at: 21, loop: 2, octave: -2, follow: root}]}
-- {id: bass/inst, group: bass, type: synth, osc: saw, sub: 0.5, voices: 1, attack: 0.003, decay: 0.15, sustain: 0.5, release: 0.05, filter: {mode: lp, cutoff: 400.0, reso: 0.3, env: 2.5, decay: 0.12}, in: {notes: bass}}
-- {id: bass/fx0, group: bass, type: drive, amount: 2.5, mix: 0.4, in: {audio: bass/inst}}
-- {id: bass/fx1, group: bass, type: duck, depth: 0.8, release: 0.45, in: {audio: bass/fx0, triggers: kick}}
-- {id: bass/fader, group: bass, type: fader, volume: 0.4, in: {audio: bass/fx1}}
-- {id: pad, group: pad, type: track, clips: [{clip: padbar, at: 1, loop: 12, octave: -1, follow: chord}, {clip: padbar, at: 13, loop: 8, octave: -1, follow: chord}, {clip: padbar, at: 21, loop: 4, octave: -1, follow: chord}, {clip: pad_open, at: 1, out: filter_cutoff}]}
-- {id: pad/inst, group: pad, type: synth, osc: saw, unison: 5, detune: 0.12, voices: 6, attack: 0.4, decay: 1.0, sustain: 0.8, release: 0.8, filter: {mode: lp, cutoff: 3000.0, reso: 0.15, lfo_depth: 0.4, lfo_period: 4.0}, in: {notes: pad}, auto: {filter.cutoff: pad:filter_cutoff}}
-- {id: pad/fx0, group: pad, type: chorus, rate: 0.5, mix: 0.4, in: {audio: pad/inst}}
-- {id: pad/fx1, group: pad, type: reverb, size: 0.85, damp: 0.5, mix: 0.35, in: {audio: pad/fx0}}
-- {id: pad/fx2, group: pad, type: width, amount: 1.4, in: {audio: pad/fx1}}
-- {id: pad/fx3, group: pad, type: duck, in: {audio: pad/fx2, triggers: kick}}
-- {id: pad/fader, group: pad, type: fader, volume: 0.13, in: {audio: pad/fx3}}
-- {id: lead, group: lead, type: track, clips: [{clip: teaser, at: 11}, {clip: lead, at: 13, loop: 2}]}
-- {id: lead/inst, group: lead, type: synth, osc: saw, unison: 7, detune: 0.2, spread: 0.9, voices: 6, attack: 0.005, decay: 0.3, sustain: 0.6, release: 0.25, filter: {mode: lp, cutoff: 3500.0, env: 1.5, decay: 0.25}, in: {notes: lead}}
-- {id: lead/fx0, group: lead, type: eq, low: -6.0, high: 2.0, in: {audio: lead/inst}}
-- {id: lead/fx1, group: lead, type: delay, feedback: 0.35, mix: 0.25, in: {audio: lead/fx0}}
-- {id: lead/fx2, group: lead, type: reverb, size: 0.8, mix: 0.2, in: {audio: lead/fx1}}
-- {id: lead/fx3, group: lead, type: duck, depth: 0.4, release: 0.4, in: {audio: lead/fx2, triggers: kick}}
-- {id: lead/fader, group: lead, type: fader, volume: 0.42, in: {audio: lead/fx3}}
+- id: chiphat
+  group: chiphat
+  type: track
+  clips:
+  - {clip: hats16, at: 9, loop: 12}
+  - {clip: pan_swing, at: 9, loop: 3, out: pan}
+- id: chiphat/inst
+  group: chiphat
+  type: drum
+  kind: hat
+  tone: 0.7
+  noise: lfsr
+  in: {notes: chiphat}
+- id: chiphat/fader
+  group: chiphat
+  type: fader
+  volume: 0.25
+  in: {audio: chiphat/inst}
+  auto: {pan: chiphat:pan}
+- id: snare
+  group: snare
+  type: track
+  clips:
+  - {clip: roll, at: 9}
+  - {clip: build_open, at: 9, out: fx0_cutoff}
+  - {clip: roll_cresc, at: 9, out: volume}
+- id: snare/inst
+  group: snare
+  type: drum
+  kind: snare
+  tone: 0.7
+  in: {notes: snare}
+- id: snare/fx0
+  group: snare
+  type: filter
+  mode: hp
+  cutoff: 200.0
+  in: {audio: snare/inst}
+  auto: {cutoff: snare:fx0_cutoff}
+- id: snare/fx1
+  group: snare
+  type: reverb
+  size: 0.6
+  mix: 0.15
+  in: {audio: snare/fx0}
+- id: snare/fader
+  group: snare
+  type: fader
+  volume: 0.3
+  in: {audio: snare/fx1}
+  auto: {volume: snare:volume}
+- id: riser
+  group: riser
+  type: track
+  clips:
+  - {clip: long16, at: 9}
+- id: riser/inst
+  group: riser
+  type: drum
+  kind: riser
+  in: {notes: riser}
+- id: riser/fx0
+  group: riser
+  type: delay
+  time: 0.5
+  feedback: 0.3
+  mix: 0.2
+  in: {audio: riser/inst}
+- id: riser/fader
+  group: riser
+  type: fader
+  volume: 0.3
+  in: {audio: riser/fx0}
+- id: crash
+  group: crash
+  type: track
+  clips:
+  - {clip: hit, at: 13}
+  - {clip: hit, at: 17}
+- id: crash/inst
+  group: crash
+  type: drum
+  kind: crash
+  in: {notes: crash}
+- id: crash/fader
+  group: crash
+  type: fader
+  volume: 0.35
+  pan: -0.2
+  in: {audio: crash/inst}
+- id: bass
+  group: bass
+  type: track
+  clips:
+  - {clip: offbass, at: 5, loop: 8, octave: -2, follow: root}
+  - {clip: offbass, at: 13, loop: 8, octave: -2, follow: root}
+  - {clip: offbass, at: 21, loop: 2, octave: -2, follow: root}
+- id: bass/inst
+  group: bass
+  type: synth
+  osc: saw
+  sub: 0.5
+  voices: 1
+  attack: 0.003
+  decay: 0.15
+  sustain: 0.5
+  release: 0.05
+  filter: {mode: lp, cutoff: 400.0, reso: 0.3, env: 2.5, decay: 0.12}
+  in: {notes: bass}
+- id: bass/fx0
+  group: bass
+  type: drive
+  amount: 2.5
+  mix: 0.4
+  in: {audio: bass/inst}
+- id: bass/fx1
+  group: bass
+  type: duck
+  depth: 0.8
+  release: 0.45
+  in: {audio: bass/fx0, triggers: kick}
+- id: bass/fader
+  group: bass
+  type: fader
+  volume: 0.4
+  in: {audio: bass/fx1}
+- id: pad
+  group: pad
+  type: track
+  clips:
+  - {clip: padbar, at: 1, loop: 12, octave: -1, follow: chord}
+  - {clip: padbar, at: 13, loop: 8, octave: -1, follow: chord}
+  - {clip: padbar, at: 21, loop: 4, octave: -1, follow: chord}
+  - {clip: pad_open, at: 1, out: filter_cutoff}
+- id: pad/inst
+  group: pad
+  type: synth
+  osc: saw
+  unison: 5
+  detune: 0.12
+  voices: 6
+  attack: 0.4
+  decay: 1.0
+  sustain: 0.8
+  release: 0.8
+  filter: {mode: lp, cutoff: 3000.0, reso: 0.15, lfo_depth: 0.4, lfo_period: 4.0}
+  in: {notes: pad}
+  auto: {filter.cutoff: pad:filter_cutoff}
+- id: pad/fx0
+  group: pad
+  type: chorus
+  rate: 0.5
+  mix: 0.4
+  in: {audio: pad/inst}
+- id: pad/fx1
+  group: pad
+  type: reverb
+  size: 0.85
+  damp: 0.5
+  mix: 0.35
+  in: {audio: pad/fx0}
+- id: pad/fx2
+  group: pad
+  type: width
+  amount: 1.4
+  in: {audio: pad/fx1}
+- id: pad/fx3
+  group: pad
+  type: duck
+  in: {audio: pad/fx2, triggers: kick}
+- id: pad/fader
+  group: pad
+  type: fader
+  volume: 0.13
+  in: {audio: pad/fx3}
+- id: lead
+  group: lead
+  type: track
+  clips:
+  - {clip: teaser, at: 11}
+  - {clip: lead, at: 13, loop: 2}
+- id: lead/inst
+  group: lead
+  type: synth
+  osc: saw
+  unison: 7
+  detune: 0.2
+  spread: 0.9
+  voices: 6
+  attack: 0.005
+  decay: 0.3
+  sustain: 0.6
+  release: 0.25
+  filter: {mode: lp, cutoff: 3500.0, env: 1.5, decay: 0.25}
+  in: {notes: lead}
+- id: lead/fx0
+  group: lead
+  type: eq
+  low: -6.0
+  high: 2.0
+  in: {audio: lead/inst}
+- id: lead/fx1
+  group: lead
+  type: delay
+  feedback: 0.35
+  mix: 0.25
+  in: {audio: lead/fx0}
+- id: lead/fx2
+  group: lead
+  type: reverb
+  size: 0.8
+  mix: 0.2
+  in: {audio: lead/fx1}
+- id: lead/fx3
+  group: lead
+  type: duck
+  depth: 0.4
+  release: 0.4
+  in: {audio: lead/fx2, triggers: kick}
+- id: lead/fader
+  group: lead
+  type: fader
+  volume: 0.42
+  in: {audio: lead/fx3}
 # チップチューン風: デューティ可変パルス + 高速アルペジオ (オクターブ往復) + ビットクラッシュ
-- {id: chiparp, group: chiparp, type: track, clips: [{clip: arp16, at: 13, loop: 8, follow: chord}, {clip: duty_sweep, at: 13, out: duty}]}
-- {id: chiparp/inst, group: chiparp, type: synth, osc: pulse, duty: 0.25, voices: 1, attack: 0.001, decay: 0.1, sustain: 0.6, release: 0.03, arp: [0, 12], arp_rate: 25.0, in: {notes: chiparp}, auto: {duty: chiparp:duty}}
-- {id: chiparp/fx0, group: chiparp, type: crush, bits: 6.0, downsample: 3.0, mix: 0.6, in: {audio: chiparp/inst}}
-- {id: chiparp/fx1, group: chiparp, type: autopan, depth: 0.4, in: {audio: chiparp/fx0}}
-- {id: chiparp/fx2, group: chiparp, type: delay, time: 0.5, feedback: 0.25, mix: 0.2, pingpong: false, in: {audio: chiparp/fx1}}
-- {id: chiparp/fader, group: chiparp, type: fader, volume: 0.16, pan: -0.3, in: {audio: chiparp/fx2}}
-- {id: master, group: master, type: mixer, in: [kick/fader, clap/fader, openhat/fader, chiphat/fader, snare/fader, riser/fader, crash/fader, bass/fader, pad/fader, lead/fader, chiparp/fader]}
+- id: chiparp
+  group: chiparp
+  type: track
+  clips:
+  - {clip: arp16, at: 13, loop: 8, follow: chord}
+  - {clip: duty_sweep, at: 13, out: duty}
+- id: chiparp/inst
+  group: chiparp
+  type: synth
+  osc: pulse
+  duty: 0.25
+  voices: 1
+  attack: 0.001
+  decay: 0.1
+  sustain: 0.6
+  release: 0.03
+  arp: [0, 12]
+  arp_rate: 25.0
+  in: {notes: chiparp}
+  auto: {duty: chiparp:duty}
+- id: chiparp/fx0
+  group: chiparp
+  type: crush
+  bits: 6.0
+  downsample: 3.0
+  mix: 0.6
+  in: {audio: chiparp/inst}
+- id: chiparp/fx1
+  group: chiparp
+  type: autopan
+  depth: 0.4
+  in: {audio: chiparp/fx0}
+- id: chiparp/fx2
+  group: chiparp
+  type: delay
+  time: 0.5
+  feedback: 0.25
+  mix: 0.2
+  pingpong: false
+  in: {audio: chiparp/fx1}
+- id: chiparp/fader
+  group: chiparp
+  type: fader
+  volume: 0.16
+  pan: -0.3
+  in: {audio: chiparp/fx2}
+- id: master
+  group: master
+  type: mixer
+  in: [kick/fader, clap/fader, openhat/fader, chiphat/fader, snare/fader, riser/fader, crash/fader, bass/fader, pad/fader, lead/fader, chiparp/fader]
 - id: master/clips
   group: master
   type: track
   clips:
   - {clip: outro_close, at: 21, out: fx1_cutoff}
-- {id: master/fx0, group: master, type: eq, low: 1.0, high: 1.5, in: {audio: master}}
-- {id: master/fx1, group: master, type: filter, in: {audio: master/fx0}, auto: {cutoff: master/clips:fx1_cutoff}}
-- {id: master/gain, group: master, type: gain, gain: 0.9, in: {audio: master/fx1}}
-- {id: master/band, group: master, type: bandlimit, in: {audio: master/gain}}
-- {id: master/limit, group: master, type: limiter, ceiling: -1.0, in: {audio: master/band}}
-- {id: out, group: master, type: renderer, in: {audio: master/limit}}
+- id: master/fx0
+  group: master
+  type: eq
+  low: 1.0
+  high: 1.5
+  in: {audio: master}
+- id: master/fx1
+  group: master
+  type: filter
+  in: {audio: master/fx0}
+  auto: {cutoff: master/clips:fx1_cutoff}
+- id: master/gain
+  group: master
+  type: gain
+  gain: 0.9
+  in: {audio: master/fx1}
+- id: master/band
+  group: master
+  type: bandlimit
+  in: {audio: master/gain}
+- id: master/limit
+  group: master
+  type: limiter
+  ceiling: -1.0
+  in: {audio: master/band}
+- id: out
+  group: master
+  type: renderer
+  in: {audio: master/limit}
