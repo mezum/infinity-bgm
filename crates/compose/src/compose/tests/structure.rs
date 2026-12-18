@@ -1096,7 +1096,7 @@ fn setup_percussion_and_bass() {
         "kick", "kick_sc", "hat", "ohat", "clap", "snare", "perc", "shaker", "crash", "brk",
     ];
     let mut bad = vec![];
-    let (mut pickups, mut basses, mut seconds) = (0, 0, 0);
+    let (mut pickups, mut basses, mut seconds, mut cut) = (0, 0, 0, 0);
     for g in heavy_genres() {
         for seed in 1..=60 {
             let s = generate(g, seed, &Options::default());
@@ -1222,6 +1222,7 @@ fn setup_percussion_and_bass() {
             }
             // ベースは鳴る (続く行がベースを抜くセットアップは鳴らないので、その曲も数に入れる)
             basses += (has_bass || cuts(form::Role::Bass)) as usize;
+            cut += cuts(form::Role::Bass) as usize;
         }
     }
     let n = heavy_genres().len() * 60;
@@ -1229,9 +1230,10 @@ fn setup_percussion_and_bass() {
         "セットアップの最後の小節のアウフタクト: {pickups} / {n} 曲、ベース {basses} / {n} 曲、2 種類以上の音 {seconds} / {n} 曲"
     );
     assert_eq!(basses, n);
-    // 全ジャンルを合わせた割合の判定は、IBGM_GENRES で絞ったときは飛ばす
+    // 全ジャンルを合わせた割合の判定は、IBGM_GENRES で絞ったときは飛ばす。ベースを抜いたセットアップ (`setup_cuts`) は数えない
     if all_heavy() {
-        assert!(seconds * 10 >= n * 9, "2 種類以上の音 {seconds} / {n}");
+        let m = n - cut;
+        assert!(seconds * 10 >= m * 9, "2 種類以上の音 {seconds} / {m}");
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
