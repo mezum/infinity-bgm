@@ -621,6 +621,99 @@ fn intro_outro_kinds() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// 4 つ打ちでない導入のジャンル (issue #7〜#9・#11・#15、ユーザーの決定 2026-12-19): セットアップ・イントロ (synthwave
+/// 以外はアウトロも) に、4 拍とも拍頭にキックのある小節が無い。`cargo test --release lead_in_not_four_floor -- --nocapture`
+/// で区間ごとのキックのある小節の数を出す
+#[test]
+fn lead_in_not_four_floor() {
+    use Genre::*;
+    let mut bad = vec![];
+    for g in [
+        FutureBass,
+        MelodicDubstep,
+        Trap,
+        BreakbeatHardcore,
+        Synthwave,
+    ] {
+        if !heavy_genres().contains(&g) {
+            continue;
+        }
+        // (区間の小節, キックのある小節, 4 つ打ちの小節) をセットアップ・イントロ・アウトロごとに
+        let mut n = [(0, 0, 0); 3];
+        for seed in 1..=30 {
+            let s = generate(g, seed, &Options::default());
+            let kicks: BTreeSet<i64> = stats::expand(&s, "kick")
+                .iter()
+                .map(|e| (e.beat * 4.0).round() as i64)
+                .collect();
+            for sec in &s.sections {
+                let k = match sec.kind {
+                    SectionKind::Setup => 0,
+                    SectionKind::Intro => 1,
+                    SectionKind::Outro if g != Synthwave => 2,
+                    _ => continue,
+                };
+                for bar in sec.at..sec.at + sec.bars {
+                    let a = (bar as i64 - 1) * 16;
+                    let any = kicks.range(a..a + 16).next().is_some();
+                    let four = (0..4).all(|b| kicks.contains(&(a + b * 4)));
+                    n[k].0 += 1;
+                    n[k].1 += any as u32;
+                    n[k].2 += four as u32;
+                    if four {
+                        bad.push(format!(
+                            "{g:?} {seed}: {} の {bar} 小節が 4 つ打ち",
+                            sec.name
+                        ));
+                    }
+                }
+            }
+        }
+        println!(
+            "{g:?}: (小節, キックのある小節, 4 つ打ち) セットアップ {:?} / イントロ {:?} / アウトロ {:?}",
+            n[0], n[1], n[2]
+        );
+    }
+    assert!(bad.is_empty(), "{}", bad[..bad.len().min(20)].join("\n"));
+}
+
+/// 導入のベースが出たり消えたりしない (issue #5・#6): セットアップを続く行に合わせるジャンル (`setup_follow`) で、
+/// セットアップ → 次のセクション → その次のセクションのベースの有無が「有 → 無 → 有」にならない
+#[test]
+fn lead_in_bass_steady() {
+    let mut bad = vec![];
+    for g in heavy_genres().into_iter().filter(|g| g.def().setup_follow) {
+        let mut seen = [0usize; 2];
+        for seed in 1..=60 {
+            let s = generate(g, seed, &Options::default());
+            let ev: Vec<f64> = ["bass", "sub", "tri"]
+                .iter()
+                .flat_map(|t| stats::expand(&s, t))
+                .map(|e| e.beat)
+                .collect();
+            let has = |i: usize| {
+                let x = &s.sections[i];
+                let a = (x.at - 1) as f64 * 4.0;
+                ev.iter()
+                    .any(|&b| (a..a + x.bars as f64 * 4.0).contains(&b))
+            };
+            let v = [has(0), has(1), has(2)];
+            seen[v[0] as usize] += 1;
+            if v == [true, false, true] {
+                bad.push(format!(
+                    "{g:?} {seed}: ベースが セットアップ → {} で消え、{} で戻る",
+                    s.sections[1].name, s.sections[2].name
+                ));
+            }
+        }
+        println!(
+            "{g:?}: セットアップのベース 無 {} / 有 {}",
+            seen[0], seen[1]
+        );
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// 前の曲に重ねて作ると、ジャンルは前の曲のテンポの近くを範囲に含むものになり ([`next_genre`])、テンポ差は
 /// 3 BPM 以内でジャンルの範囲に収まる。キーは同じキー (相対調含む) か 5 度関係
 /// (テンポ差による音程のずれを半音に丸めて含める)
