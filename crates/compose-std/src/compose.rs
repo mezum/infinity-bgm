@@ -4779,9 +4779,14 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
     let (a, n, e) = (s.at, s.bars, s.end());
     let half = n / 2;
     match s.part {
-        Setup => ending::chip_setup(b, s),
+        // 導入・イントロのキックも主題の型に合わせる (`chip_kick`。主題が 4 つ打ちでない曲で食い違わない)
+        Setup => {
+            let kick = chip_kick(b, p);
+            ending::chip_setup(b, s, &kick)
+        }
         Intro => {
-            b.put("kick", "four", a, n);
+            let kick = chip_kick(b, p);
+            b.put("kick", &kick, a, n);
             b.put("hat", "offbeat", a, n);
             b.put("snare", "backbeat", a, n);
             b.put("tri", "bass_oct", a, n);

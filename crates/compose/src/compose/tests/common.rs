@@ -23,6 +23,22 @@ pub(super) fn tpl_cuts(p: &crate::compose::Plan, i: usize, r: form::Role) -> boo
     plays.is_some_and(|x| !x.contains(&r))
 }
 
+/// 単独で作った曲 (前の曲の無い曲) の曲頭のセットアップの小節数: 雛形の最初の行の `Trick::Setup` (0 は無し)。宣言の無い
+/// ジャンル・型は 8 (docs/form_per_genre.md 21 章)
+pub(super) fn setup_len(g: Genre, seed: u64) -> u32 {
+    let p = plan_for(g.def(), seed, &Options::default());
+    p.secs
+        .iter()
+        .find_map(|s| s.tpl)
+        .and_then(|r| {
+            r.tricks.iter().find_map(|t| match t {
+                form::Trick::Setup(n) => Some(*n),
+                _ => None,
+            })
+        })
+        .unwrap_or(8)
+}
+
 /// 雛形の行の `plays` が、曲のどのドロップでも主旋律を抜く曲 (hard-techno の型 2。docs/genres/hard-techno.md 14 章)。
 /// 主旋律はイントロ・アウトロの断片だけなので、主題の旋律を前提にする検査はこの曲を外す
 pub(super) fn tpl_no_lead(g: Genre, seed: u64) -> bool {
