@@ -2225,6 +2225,7 @@ pub(super) fn track_riff(s: &Score, names: &[&str], kick: bool) -> Option<Vec<f3
         ("four".to_string(), clip("x:4 x x x")),
     ]);
     x.tracks = tracks;
+    x.prune_buses();
     x.master.fx.clear();
     x.master.clips.clear();
     x.master.volume = 1.0;
