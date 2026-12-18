@@ -3,7 +3,7 @@
 use super::super::super::common::*;
 use crate::compose::*;
 
-/// ダブステップの曲全体の音量 (docs/sound_design.md「ダブステップ」): 10 曲を描画し、RMS が -17〜-14 dBFS、peak が
+/// ダブステップの曲全体の音量 (docs/sound_design.md「ダブステップ」): 10 曲を描画し、RMS が -18〜-14 dBFS (導入・アウトロのドラムを抜いたので下限 -18。`rms_floor`)、peak が
 /// リミッタの天井 (-1 dBFS) の近く (-1.5 dBFS 以上。ウォブル・サブの持続音が主で波高率の小さい短い曲は天井に届く手前で
 /// RMS の上限に近づくので、他のジャンルの -1.3 より 0.2 dB 緩い)。ウォブルとサブで曲ごとにばらつきやすいので、
 /// 最大 − 最小を 1.5 dB 以内に
@@ -22,7 +22,7 @@ fn melodicdubstep_loudness() {
     let mut bad = vec![];
     for &(seed, rms, peak) in &res {
         println!("seed {seed}: RMS {rms:.1} / peak {peak:.1} dBFS");
-        if !(-17.0..=-14.0).contains(&rms) || peak < -1.5 {
+        if !(rms_floor(Genre::MelodicDubstep)..=-14.0).contains(&rms) || peak < -1.5 {
             bad.push(format!("seed {seed}: RMS {rms:.1} / peak {peak:.1}"));
         }
     }

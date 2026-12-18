@@ -98,9 +98,10 @@ pub const DEF: GenreDef = GenreDef {
                 (Valley::FakeBuild, 0.1),
             ],
         }),
+        // イントロ・アウトロはドラムとベースを抜く (雛形の `plays`。issue #8) ので、ドラムから始める型 (パッドが後半だけ) と
+        // ドラムだけ残す型 (抜くと無音) は使わない
         intros: &[
             (IntroKind::Standard, 0.3),
-            (IntroKind::DrumsFirst, 0.25),
             (IntroKind::FilterOpen, 0.25),
             (IntroKind::Teaser, 0.2),
         ],
@@ -108,7 +109,6 @@ pub const DEF: GenreDef = GenreDef {
         outros: &[
             (OutroKind::Strip, 0.25),
             (OutroKind::FilterClose, 0.25),
-            (OutroKind::BeatOnly, 0.2),
             (OutroKind::Motif, 0.15),
             (OutroKind::Ambient, 0.15),
         ],
@@ -323,6 +323,9 @@ pub const DEF: GenreDef = GenreDef {
         pad: true,
         bass: false,
     },
+    // セットアップは続くシネマティック・イントロに合わせる (4 つ打ちのキックとベースを鳴らさず、パッドを頭から。issue #8、
+    // ユーザーの決定 2026-12-19)
+    setup_follow: true,
     // ビルド 2 の 1 小節の無音ストップ (ユーザーの決定 2)
     silence_max: 4,
     ..GenreDef::DEFAULT
@@ -472,7 +475,7 @@ const DEPTH_CALM: f32 = 1.0;
 /// 4 つ打ちのまま残すセクション以外の 1 小節のキック `four` をハーフタイムのキック、バックビート `backbeat`
 /// (clap・snare) を 3 拍目だけ `on3`、裏のオープンハット `offbeat` を 4 拍目の裏だけにする。ゴーストキック (kick_sc)
 /// もキックと同じ形にする。4 つ打ちのまま残すのは、ビルド (ドロップで半分に落ちる対比) と、前後の曲と重ねて繋ぐ
-/// セットアップ・イントロ・アウトロ (重ねる相手の 4 つ打ちのキックとずれて聞こえないように。DJ 用の素材)。
+/// セットアップ・イントロ・アウトロ (いまはこの 3 つのドラムを雛形の `plays`・`setup_follow` で抜くので鳴らない。issue #8)。
 /// 編曲の最後 (`rhythm::accents` の後) に呼ぶ。展開直前のリズム変化 (`acc_*`) の小節はそのまま残る
 pub fn half_time(b: &mut Builder, p: &Plan) {
     let kick = *Rng::new(p.seed, "dub-kick").pick(&["dub_kick", "dub_kick", "dub_kick4"]);
@@ -1528,6 +1531,22 @@ pub fn break_arp(b: &mut Builder, p: &Plan) {
         b.put("arp", "dub_arp_build", s.at, s.bars);
         b.sweep("arp", "filter.cutoff", s.at, s.bars, ARP_CUT, 7000.0);
     }
+    // シネマティック・イントロ (表のピアノ / プラック。ドラムとベースを抜いた行): 後半からフィルタを閉じ気味に (issue #8)
+    for s in p.secs.iter().filter(|s| s.part == Part::Intro) {
+        let a = s.at + s.bars / 2;
+        b.put("arp", "dub_arp", a, s.end() - a);
+        b.hold("arp", "filter.cutoff", a, ARP_CUT / 2.0);
+    }
+}
+
+/// シネマティック・イントロの豊かなパッド和音 (表。issue #8): 高域のパッドを重ねる (ブレイクと同じ重ね方)
+fn cinema_pad(b: &mut Builder, p: &Plan) {
+    if !b.has("pad2") {
+        return;
+    }
+    for s in p.secs.iter().filter(|s| s.part == Part::Intro) {
+        b.put("pad2", "pad", s.at, s.bars);
+    }
 }
 
 /// アルペジオのフィルタ (ブレイク。ビルドで 7 kHz まで開く)
@@ -1541,6 +1560,7 @@ fn rework(b: &mut Builder, p: &Plan) {
     jungle(b, p);
     dub_fx(b, p);
     break_arp(b, p);
+    cinema_pad(b, p);
 }
 
 /// ダブステップ: 暗いパッドを敷いて、まばらなコードは後半から (8 小節のヴァースは頭から) (`Hooks::verse`)
@@ -1600,20 +1620,28 @@ const S: FormSec = FormSec::DEFAULT;
 /// (和音の壁・パッド・鍵盤・主旋律を抜く)
 const HEAVY: &[Role] = &[Kick, Bass, Hat, Clap, Fx];
 
+/// シネマティック・イントロ: キック抜き。豊かなパッド和音・ピアノ / プラック・環境 FX (表。ドラムとベースを抜く。issue #8)
+const CINEMA: &[Role] = &[Chords, Lead, Arp, Fx];
+
+/// アウトロ: ドラムとベースを抜き、ピアノ (鍵盤) の響きで閉じる (表。issue #8)
+const PIANO_OUT: &[Role] = &[Chords, Lead, Fx];
+
 /// 構成の雛形 (構成の回答 5 回目「3. Melodic Dubstep」の表。docs/genres/melodic-dubstep.md 4 章)。型 1 (約 85 %) だけなので
 /// 100 % に正規化。ドロップ 2 の小節数 (32 が 7 割、16 が 3 割) で 2 つの雛形に分け、32 小節のときだけ前半 16 小節をグロウル中心に、
 /// 後半 16 小節をメロディックに全部鳴らす形にする (原文の前半 / 後半は 16 小節ずつ。16 小節のドロップ 2 は作り変えない。「またはその逆」は
 /// 入れていない: 回答 3 章で人気が高いとされるのはこの順。docs/genres/melodic-dubstep.md 4 章の問)。
-/// ビルド 2 の「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。イントロ・アウトロの中身は今のまま
+/// ビルド 2 の「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。イントロ・アウトロは表のとおりドラムとベースを
+/// 抜く (`plays`。issue #8、ユーザーの決定 2026-12-19。セットアップも続く行に合わせる `setup_follow`)
 macro_rules! md_form {
     ($drop2:expr) => {
         &[
-            // 表はキック抜きのエネルギー 2。前後の曲と重ねる 4 つ打ちのイントロ (今の中身) を保つので上限は 3
+            // 表はキック抜きのエネルギー 2
             FormSec {
                 part: Part::Intro,
                 name: "シネマティック・イントロ",
                 bars: &[(16, 0.7), (8, 0.3)],
-                energy: (2, 3),
+                energy: (2, 2),
+                plays: Some(CINEMA),
                 ..S
             },
             FormSec {
@@ -1658,12 +1686,13 @@ macro_rules! md_form {
                 ..S
             },
             $drop2,
-            // 表ではドラムとベースを外してピアノの響きで終える。エネルギー 2。前後の曲と重ねるアウトロ (今の終わり方の型) を保つので上限は 3
+            // 表ではドラムとベースを外してピアノの響きで終える。エネルギー 2
             FormSec {
                 part: Part::Outro,
                 name: "アウトロ",
                 bars: &[(16, 0.8), (8, 0.2)],
-                energy: (2, 3),
+                energy: (2, 2),
+                plays: Some(PIANO_OUT),
                 ..S
             },
         ]
