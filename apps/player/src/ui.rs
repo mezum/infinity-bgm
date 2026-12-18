@@ -551,6 +551,8 @@ fn seek_frame_box(s: Sigs, send: &Send, over: View) -> View {
     div()
         .w_full()
         .flex_none()
+        // 枠の上では文字を選択しない (Shift + クリックのシークで範囲選択が起きないように)
+        .select_none()
         .child(over)
         .on_pointer_move(move |e| {
             set_if(s.shift, e.modifiers.shift);
