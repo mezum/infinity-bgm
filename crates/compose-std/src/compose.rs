@@ -1312,7 +1312,12 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
         let (arc, f) = form::generate(&mut Rng::new(seed, "form"), genre, bpm);
         (arc, f.into_iter().map(|x| (x, None)).collect())
     } else {
-        form::from_templates(&mut Rng::new(seed, "form"), genre, bpm)
+        form::from_templates(
+            &mut Rng::new(seed, "form"),
+            genre,
+            bpm,
+            opts.after.as_ref().map(|a| a.link),
+        )
     };
     let genre = match genre.variant {
         Some((v, _))
@@ -1660,7 +1665,7 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     // セットアップのベースは続くセクション (イントロ) の進行の根音をなぞる (同じ小節目の和音。和音の楽器は鳴らないので
     // ベースのルート追従だけに効く)。重ねる繋ぎで、その小節の根音が前の曲の重なる音と半音でぶつかるなら、上で決めた
     // 主音 (か 5 度) のままにする。docs/structure.md 3.15
-    if let Some(next) = secs.get(1) {
+    if let Some(next) = secs.get(1).filter(|_| secs[0].part == Setup) {
         let (n, from, len) = (
             secs[0].bars as usize,
             next.at as usize - 1,
@@ -4774,9 +4779,14 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
     let (a, n, e) = (s.at, s.bars, s.end());
     let half = n / 2;
     match s.part {
-        Setup => ending::chip_setup(b, s),
+        // 導入・イントロのキックも主題の型に合わせる (`chip_kick`。主題が 4 つ打ちでない曲で食い違わない)
+        Setup => {
+            let kick = chip_kick(b, p);
+            ending::chip_setup(b, s, &kick)
+        }
         Intro => {
-            b.put("kick", "four", a, n);
+            let kick = chip_kick(b, p);
+            b.put("kick", &kick, a, n);
             b.put("hat", "offbeat", a, n);
             b.put("snare", "backbeat", a, n);
             b.put("tri", "bass_oct", a, n);

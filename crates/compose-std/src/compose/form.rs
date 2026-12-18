@@ -1129,6 +1129,9 @@ pub enum Trick {
     /// チップの系統のブリッジの行 (歌もの型の B メロ) を、ハーフタイムでなくビートを保った上昇型のプリコーラスの編曲にし、
     /// ビルドとして数える。std の `chip_section`・`Sec::kind` が読む
     PreChorus,
+    /// この雛形の曲は曲頭のセットアップを n 小節 (0 は省く。8 以下) にする (雛形の最初の行に付ける。無ければ 8 小節)。
+    /// 前の曲に重ねる・余韻が残る繋ぎで入る曲は長くする ([`setup_bars`])。std の `from_templates` が読む
+    Setup(u32),
 }
 
 /// 雛形の 1 行の後半 (`FormSec::half`)
@@ -1157,7 +1160,7 @@ impl FormSec {
     }
 }
 
-/// 雛形 1 つ (回答の「型」。セットアップ 8 小節は自動で前に付くので書かない)
+/// 雛形 1 つ (回答の「型」。セットアップ (既定 8 小節、[`Trick::Setup`]) は自動で前に付くので書かない)
 #[derive(Clone, Copy, Debug)]
 pub struct FormTemplate {
     /// 選ばれる重み (回答の割合)
@@ -1165,6 +1168,27 @@ pub struct FormTemplate {
     /// 集計用のカーブの型 (`Plan::arc`)
     pub arc: Arc,
     pub secs: &'static [FormSec],
+}
+
+/// 曲頭のセットアップの小節数: 雛形の最初の行の [`Trick::Setup`] (無ければ 8)。前の曲に重ねて入る曲 (`link` が
+/// `Overlap`) は 8 小節以上 (重ねる 8 小節の下地)、前の曲の余韻が残る繋ぎ (`Tail`) は 4 小節以上 (余韻の 1〜2 小節を
+/// ベースの無い前半で受ける)。切る繋ぎ (セットアップを飛ばす) と前の曲の無い曲 (最初の曲・単独の生成) は宣言のまま
+pub fn setup_bars(t: &FormTemplate, link: Option<super::Link>) -> u32 {
+    let n = t
+        .secs
+        .first()
+        .and_then(|s| {
+            s.tricks.iter().find_map(|x| match x {
+                Trick::Setup(n) => Some(*n),
+                _ => None,
+            })
+        })
+        .unwrap_or(8);
+    match link {
+        Some(super::Link::Overlap) => n.max(8),
+        Some(super::Link::Tail) => n.max(4),
+        _ => n,
+    }
 }
 
 /// 雛形の構成 (セクションと、その元の雛形の行。セットアップは None)
@@ -1217,7 +1241,12 @@ fn family_parts(f: Family) -> (&'static [Part], &'static [Part]) {
 /// 雛形から構成を作る: 雛形を重みで選び、セクションごとに小節数を引く。2:00〜5:00 に収まるまで 60 回引き直し、
 /// 収まらなければ 3:00 に最も近いもの。32 小節のドロップは今の編曲の山の単位 (16 + 16 のダブルドロップ。転調・クライマックス・
 /// 17 小節目からの足し算が読む) に写す
-pub fn from_templates(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> Templated {
+pub fn from_templates(
+    rng: &mut Rng,
+    g: &'static GenreDef,
+    bpm: f64,
+    link: Option<super::Link>,
+) -> Templated {
     let dur = |f: &Templated| {
         (f.1.iter().map(|x| x.0.1).sum::<u32>() + super::ending::TAIL) as f64 * 240.0 / bpm
     };
@@ -1226,7 +1255,10 @@ pub fn from_templates(rng: &mut Rng, g: &'static GenreDef, bpm: f64) -> Template
     let mut best: Option<Templated> = None;
     for _ in 0..60 {
         let t = *rng.weighted(&tpls);
-        let mut f = vec![((Setup, 8, Var::Plain), None)];
+        let mut f = match setup_bars(t, link) {
+            0 => vec![],
+            n => vec![((Setup, n, Var::Plain), None)],
+        };
         for (i, s) in t.secs.iter().enumerate() {
             let bars = *rng.weighted(s.bars);
             let into_drop = t.secs.get(i + 1).is_some_and(|x| gap_into(g, x.part));

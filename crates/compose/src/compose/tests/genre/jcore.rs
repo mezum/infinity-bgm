@@ -30,7 +30,11 @@ fn jcore_shape() {
         }
         // 4 小節は構成の雛形に 4 小節の行がある (ビルド) ときだけ (docs/form_per_genre.md 13 章)
         let four = tpl_four(Genre::JCore);
-        if s.sections[0].bars != 8
+        // 曲頭のセットアップは 8 小節 (歌もの型は無し。`Trick::Setup(0)`)
+        let setup = setup_len(Genre::JCore, seed);
+        let head = s.sections[0].kind == crate::score::SectionKind::Setup;
+        if head != (setup > 0)
+            || (head && s.sections[0].bars != setup)
             || s.sections
                 .iter()
                 .any(|x| x.bars % 8 != 0 && !(four && x.bars == 4))

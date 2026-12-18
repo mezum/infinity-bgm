@@ -48,13 +48,17 @@ fn generate_roundtrip_and_structure() {
             assert!((lo..=hi).contains(&bpm), "{g:?} {seed}: bpm {bpm}");
             let secs = s.bars as f64 * 240.0 / bpm;
             assert!((120.0..=300.0).contains(&secs), "{g:?} {seed}: {secs} 秒");
-            // DJ 用の setup (8 小節) / outro が先頭と末尾にあり、セクションが隙間なく並ぶ
+            // DJ 用の setup (8 小節。雛形の `Trick::Setup` の型は宣言の長さか無し) / outro が先頭と末尾にあり、
+            // セクションが隙間なく並ぶ
             let first = &s.sections[0];
             let last = s.sections.last().unwrap();
-            assert_eq!(
-                (first.kind, first.at, first.bars, first.name.as_str()),
-                (SectionKind::Setup, 1, 8, "setup")
-            );
+            match setup_len(g, seed) {
+                0 => assert_eq!((first.kind, first.at), (SectionKind::Intro, 1)),
+                n => assert_eq!(
+                    (first.kind, first.at, first.bars, first.name.as_str()),
+                    (SectionKind::Setup, 1, n, "setup")
+                ),
+            }
             assert_eq!(last.kind, SectionKind::Outro);
             assert!((4..=16).contains(&last.bars));
             // アウトロの後ろは終わりの小節 (どのセクションにも入らない。outro_ends_on_phrase)
@@ -251,12 +255,19 @@ fn forms_variety_and_length() {
         for seed in 1..=60 {
             let p = plan_for(g.def(), seed, &Options::default());
             let v: Vec<(Part, u32)> = p.secs.iter().map(|s| (s.part, s.bars)).collect();
-            assert_eq!(v[0], (Setup, 8), "{g:?} {seed}: {v:?}");
-            intros.insert(match v[1] {
+            // セットアップを省く型 (`Trick::Setup(0)`) はイントロから
+            let body = match setup_len(g, seed) {
+                0 => &v[..],
+                n => {
+                    assert_eq!(v[0], (Setup, n), "{g:?} {seed}: {v:?}");
+                    &v[1..]
+                }
+            };
+            intros.insert(match body[0] {
                 (Intro, n) => n,
                 _ => 0,
             });
-            assert!(v[2..].iter().all(|x| !matches!(x.0, Setup | Intro)));
+            assert!(body[1..].iter().all(|x| !matches!(x.0, Setup | Intro)));
             assert!(
                 matches!(v.last(), Some((Outro, 8 | 16))),
                 "{g:?} {seed}: {v:?}"
@@ -584,7 +595,9 @@ fn intro_outro_kinds() {
                         .is_some_and(|t| t.has(form::Trick::Breaks))
                 };
                 let setup_free = i == 0 && (form::setup_cuts(&p, form::Role::Kick) || breaks(1));
-                if breaks(i) || tpl_cuts(&p, i, form::Role::Kick) || setup_free {
+                // チップチューンの導入・イントロのキックは主題の型 (4 つ打ち / 1・3 拍 / 8 ビート。docs/genres/chiptune.md 14 章)
+                let chip_lead_in = g == Genre::Chiptune && matches!(p.secs[i].part, Setup | Intro);
+                if breaks(i) || tpl_cuts(&p, i, form::Role::Kick) || setup_free || chip_lead_in {
                     continue;
                 }
                 let a = (sec.at as i64 - 1) * 4;
@@ -1081,6 +1094,86 @@ fn tail_link_avoids_semitone_clash() {
     }
 }
 
+/// 導入の短縮 (`Trick::Setup`。issue #13・#16、docs/form_per_genre.md 21 章): chiptune (両方の型) と j-core の歌もの型は、
+/// 単独で作った曲 (最初の曲) にセットアップが無く、曲頭から主題 (チップは主題 A・B、j-core は A メロ) までがイントロの小節数だけ
+/// (以前はセットアップの 8 小節を足した長さ)。前の曲に重ねて入るなら 8 小節、余韻が残る繋ぎなら 4 小節、切る繋ぎなら無し。
+/// ほかのジャンルと j-core のクラブ型は 8 小節のまま。`--nocapture` で主題までの小節数の平均を出す
+#[test]
+fn short_setup_by_template() {
+    let mut bad = vec![];
+    for g in GENRES {
+        for seed in 1..=20 {
+            let n = setup_len(g, seed);
+            let target = matches!(g, Genre::Chiptune | Genre::JCore);
+            if !target && n != 8 {
+                bad.push(format!("{g:?} {seed}: セットアップ {n} 小節"));
+            }
+        }
+    }
+    for g in [Genre::Chiptune, Genre::JCore] {
+        let (mut waits, mut kept) = (vec![], 0);
+        for seed in 1..=60 {
+            let s = generate(g, seed, &Options::default());
+            let main = |k: &crate::score::Section| match g {
+                Genre::Chiptune => matches!(k.kind, SectionKind::Verse | SectionKind::Drop),
+                _ => k.kind == SectionKind::Verse,
+            };
+            // j-core のクラブ型 (A メロが無い) は 8 小節のまま
+            let Some(m) = s.sections.iter().find(|x| main(x)) else {
+                kept += 1;
+                if (s.sections[0].kind, s.sections[0].bars) != (SectionKind::Setup, 8) {
+                    bad.push(format!("{g:?} {seed}: クラブ型のセットアップ"));
+                }
+                continue;
+            };
+            let first = &s.sections[0];
+            if first.kind != SectionKind::Intro || first.at + first.bars != m.at {
+                bad.push(format!(
+                    "{g:?} {seed}: 曲頭 {:?} → 主題 {}",
+                    first.kind, m.at
+                ));
+            }
+            waits.push(m.at - 1);
+            // 繋ぎの区分ごとのセットアップの長さ
+            let a = generate(g, seed + 100, &Options::default());
+            for (link, want) in [(Link::Overlap, 8), (Link::Tail, 4), (Link::Clean, 0)] {
+                let after = After {
+                    link,
+                    ..After::of(&a)
+                };
+                let b = generate(
+                    g,
+                    seed,
+                    &Options {
+                        after: Some(after),
+                        ..Options::default()
+                    },
+                );
+                let got = match &b.sections[0] {
+                    x if x.kind == SectionKind::Setup => x.bars,
+                    _ => 0,
+                };
+                // 前の曲の後では型が変わりうる (曲の長さの判定)。型が同じ (主題までの並びがある) 曲だけ見る
+                if b.sections.iter().any(&main) && got != want {
+                    bad.push(format!("{g:?} {seed} {link:?}: セットアップ {got} 小節"));
+                }
+            }
+        }
+        let mean = waits.iter().sum::<u32>() as f64 / waits.len().max(1) as f64;
+        println!(
+            "{g:?}: 曲頭から主題まで 平均 {mean:.1} 小節 (最短 {:?}・最長 {:?}、{} 曲)、8 小節のまま {kept} 曲",
+            waits.iter().min(),
+            waits.iter().max(),
+            waits.len()
+        );
+        // イントロの行は chiptune 4〜16 小節、j-core 8〜16 小節
+        if waits.is_empty() || waits.iter().any(|&w| w > 16) {
+            bad.push(format!("{g:?}: 主題まで {waits:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// セットアップ (曲頭の 8 小節、DJ のミックスイン用): 全ジャンル × 60 シードで先頭のセクションが `setup` でちょうど 8 小節、
 /// 鳴るのは打楽器 (キック・サイドチェイン用のゴーストキック・ハット・クラップ / スネア・パーカッション)、変わり目の FX
 /// (リバースのクラッシュ / キック / クラップ・アップリフター)、ベース (チップチューンは三角波) だけ。ベースは続くセクションの
@@ -1096,7 +1189,7 @@ fn setup_percussion_and_bass() {
         "kick", "kick_sc", "hat", "ohat", "clap", "snare", "perc", "shaker", "crash", "brk",
     ];
     let mut bad = vec![];
-    let (mut pickups, mut basses, mut seconds, mut cut) = (0, 0, 0, 0);
+    let (mut pickups, mut basses, mut seconds, mut cut, mut none) = (0, 0, 0, 0, 0);
     for g in heavy_genres() {
         for seed in 1..=60 {
             let s = generate(g, seed, &Options::default());
@@ -1104,6 +1197,12 @@ fn setup_percussion_and_bass() {
             let plan = plan_for(g.def(), seed, &Options::default());
             let cuts = |r: form::Role| form::setup_cuts(&plan, r);
             let first = &s.sections[0];
+            // セットアップを省く型 (`Trick::Setup(0)`) は見ない
+            if setup_len(g, seed) == 0 {
+                assert_ne!(first.kind, SectionKind::Setup, "{g:?} {seed}");
+                none += 1;
+                continue;
+            }
             assert_eq!(
                 (first.kind, first.at, first.bars, first.name.as_str()),
                 (SectionKind::Setup, 1, 8, "setup"),
@@ -1225,9 +1324,9 @@ fn setup_percussion_and_bass() {
             cut += cuts(form::Role::Bass) as usize;
         }
     }
-    let n = heavy_genres().len() * 60;
+    let n = heavy_genres().len() * 60 - none;
     println!(
-        "セットアップの最後の小節のアウフタクト: {pickups} / {n} 曲、ベース {basses} / {n} 曲、2 種類以上の音 {seconds} / {n} 曲"
+        "セットアップの無い曲 {none}、セットアップの最後の小節のアウフタクト: {pickups} / {n} 曲、ベース {basses} / {n} 曲、2 種類以上の音 {seconds} / {n} 曲"
     );
     assert_eq!(basses, n);
     // 全ジャンルを合わせた割合の判定は、IBGM_GENRES で絞ったときは飛ばす。ベースを抜いたセットアップ (`setup_cuts`) は数えない
@@ -1343,6 +1442,10 @@ fn setup_bass_leads_into_next() {
         for seed in 1..=n {
             let s = generate(g, seed, &Options::default());
             let id = format!("{g:?} {seed}");
+            // セットアップを省く型 (`Trick::Setup(0)`) は見ない
+            if s.sections[0].kind != SectionKind::Setup {
+                continue;
+            }
             let next = &s.sections[1];
             // ドロップの低域がキックの尾だけのジャンルは、setup から直接ドロップへ入る曲を見ない (`KICK_BASS`)
             if KICK_BASS.contains(&g) && next.kind == SectionKind::Drop {
@@ -1799,7 +1902,8 @@ fn form_templates_followed() {
             let s = generate(g, seed, &Options::default());
             secs.push(s.bars as f64 * 240.0 / s.tempo[0].bpm);
             let mut rows: Vec<(&form::FormSec, u32)> = vec![];
-            for x in &p.secs[1..] {
+            // セットアップ (雛形の行の無いセクション) は雛形の行に数えない (`Trick::Setup(0)` の型は無い)
+            for x in p.secs.iter().filter(|x| x.part != Setup) {
                 let t = x.tpl.unwrap();
                 // 1 行を分けたセクション (32 小節の山は 16 + 16、ユーロビートの 16 小節のリフ・A / B メロは 8 + 8) は 1 行
                 match rows.last_mut() {

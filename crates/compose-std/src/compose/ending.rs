@@ -97,10 +97,19 @@ impl SetupDef {
 /// セットアップのパッド (`SetupDef::pad`)。チップチューンはパッドが無いので、後半 4 小節に矩形波のアルペジオ。
 /// キックを鳴らさないセットアップ (`GenreDef::setup_follow`) は頭から (ドラムの代わりの導入)
 pub fn setup_pad(b: &mut Builder, p: &Plan) {
+    let s = &p.secs[0];
     if !p.genre.setup.pad {
         return;
     }
-    let s = &p.secs[0];
+    // セットアップを省いた曲 (`form::Trick::Setup`): チップチューンはイントロ (ドラムと三角波のベース) の後半に同じアルペジオ
+    // (主題の前に和音を予告する。セットアップの後半にあったもの)
+    if s.part != super::Part::Setup {
+        if p.genre.family == Family::Chip && s.part == super::Part::Intro {
+            let a = s.at + s.bars / 2;
+            b.put("arp", p.kit.arp, a, s.end() - a);
+        }
+        return;
+    }
     let a = if super::form::setup_cuts(p, super::form::Role::Kick) {
         s.at
     } else {
@@ -169,6 +178,10 @@ pub fn setup_bass(b: &mut Builder, p: &Plan) {
     use super::rhythm::{BASS, approach, next_root, root_degree};
     use crate::score::{Follow, Placement, Pos};
     let s = &p.secs[0];
+    // セットアップを省いた曲 (`form::Trick::Setup`)
+    if s.part != super::Part::Setup {
+        return;
+    }
     let track = if p.genre.family == Family::Chip {
         "tri"
     } else {
@@ -345,11 +358,11 @@ pub fn dance_setup(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str) {
     }
 }
 
-/// チップチューンのセットアップ: キック・裏のハット、後半にスネア (三角波のベースは [`setup_bass`])
-pub fn chip_setup(b: &mut Builder, s: &Sec) {
+/// チップチューンのセットアップ: キック (主題の型)・裏のハット、後半にスネア (三角波のベースは [`setup_bass`])
+pub fn chip_setup(b: &mut Builder, s: &Sec, kick: &str) {
     let (a, n) = (s.at, s.bars);
     let half = n / 2;
-    b.put("kick", "four", a, n);
+    b.put("kick", kick, a, n);
     b.put("hat", "offbeat", a, n);
     b.put("snare", "backbeat", a + half, n - half);
 }

@@ -284,7 +284,7 @@ pub const DEF: GenreDef = GenreDef {
 };
 
 use super::{Arc, Part};
-use crate::compose::form::{FormSec, FormTemplate, Role::*, Trick::PreChorus};
+use crate::compose::form::{FormSec, FormTemplate, Role::*, Trick, Trick::PreChorus};
 
 const S: FormSec = FormSec::DEFAULT;
 
@@ -303,6 +303,8 @@ const FORMS: &[FormTemplate] = &[
                 name: "ショート・イントロ",
                 bars: &[(4, 0.6), (8, 0.4)],
                 energy: (3, 4),
+                // ゲーム BGM は DJ 用のセットアップを付けず、このイントロから (issue #16)
+                tricks: &[Trick::Setup(0)],
                 ..S
             },
             FormSec {
@@ -363,6 +365,8 @@ const FORMS: &[FormTemplate] = &[
                 name: "イントロ",
                 bars: &[(8, 0.7), (16, 0.3)],
                 energy: (3, 4),
+                // ゲーム BGM は DJ 用のセットアップを付けず、このイントロから (issue #16)
+                tricks: &[Trick::Setup(0)],
                 ..S
             },
             FormSec {
