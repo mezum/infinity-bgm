@@ -1507,7 +1507,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             }),
             hall(0.3),
         ],
-        (Follow::Chord, 2),
+        // 単音の上物なので、スケールに無い構成音 (セカンダリードミナントの 3 度など) は近くのスケール内の音に
+        (Follow::ChordScale, 2),
     );
 
     // 水滴の音 (区間の終わりの合いの手): サイン波を頭で 1 オクターブ下から跳ね上げる短い音 (`drip`。20 章)
@@ -1553,8 +1554,8 @@ const SPARKLES: &[(&str, &str)] = &[
     ("fb_sp2", "8:8 . 5 . 9 . 8 5"),
 ];
 
-/// 水滴の音 (区間の最後の小節の 4 拍目の裏に 2 粒)
-const DRIP: (&str, &str) = ("fb_drip", ".:2 .:4 .:8 5:16 8");
+/// 水滴の音 (4 小節。最後の小節の 4 拍目の裏に 2 粒。4 小節の区切りの頭から置く)
+const DRIP: (&str, &str) = ("fb_drip", ".:1 .:1 .:1 .:2 .:4 .:8 5:16 8");
 
 /// きらきらの上物と水滴の音を置く (`rework` から): 静かな導入 (イントロ)・ブレイクは全部、ドロップは 8 小節の句の後半 4 小節だけ
 /// (アルペジオ・リードと全部を同時に鳴らさない)。水滴はイントロ・ブレイクの最後の小節。型は曲ごと (乱数 `<rng_name>-sparkle`)
@@ -1566,7 +1567,9 @@ fn sparkles(b: &mut Builder, p: &Plan) {
         match s.part {
             Part::Intro | Part::Break => {
                 b.put("sparkle", clip, s.at, s.bars);
-                b.put("drip", DRIP.0, s.end() - 1, 1);
+                if s.bars >= 4 {
+                    b.put("drip", DRIP.0, s.end() - 4, 4);
+                }
             }
             Part::Drop => {
                 for k in (0..s.bars).filter(|k| k % 8 >= 4) {

@@ -8,7 +8,7 @@ chords a4a8997cd3e8ce35
 clap a6105036c20d71c0
 crash 71b7318b2d14b8a8
 downlift 66d099739fc9e63d
-drip 2555f9b04bebed60
+drip 6706e5b3364836eb
 fall 24e50d5b074b05d5
 gap_snare 0e9839b3e2db315b
 hat 838a49548a30aa9a
@@ -28,7 +28,7 @@ rev_kick 2a34a4ef0814e15f
 riser 42b785fec3055bfc
 riser_short f3320c3b0088da22
 snare 0a8f3d8c3146cf77
-sparkle 8b72252069dc4114
+sparkle 7d9aa769a6a91018
 subdrop 03e4a571703baed9
 uplift aa29fb471e64250e
 vox d37f44d4bfd588cb

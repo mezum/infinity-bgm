@@ -692,6 +692,14 @@ future-bass 2) で underrun 0・xrun 0。
   future-bass の `pad`・`pad2`・`chords` にキックのサイドチェインを求めない。
 - `sound_chains` のリバーブの本数の上限を future-bass だけ 9 に (20.6 の `sparkle`・`drip` のホールで 9 本になり、上限 7 を超えていた)。
 
+### 20.8 全ジャンルの検査で見つかった直し (2026-12-18)
+
+- `melody_stays_in_scale`: きらきらの上物 `sparkle` が `follow: chord` のままで、セカンダリードミナントの 3 度 (スケール外) を
+  鳴らしていた。単音の上物なので `follow: chord_scale` に (スケールに無い構成音は近くのスケール内の構成音に。アルペジオと同じ扱い)。
+- `four_bar_grid`: 水滴の音 `drip` を区間の最後の 1 小節に置いていて、配置の頭が 4 小節の区切りに乗っていなかった。型を 4 小節
+  (頭の 3 小節は休み) にして、区間の最後の 4 小節の頭から置く (鳴る所は同じ。4 小節未満の区間には置かない)。
+- 全ジャンルを見る検査は、future-bass を変えたら `IBGM_GENRES=future-bass` で `cargo test --release -p ibgm-compose --lib` 全体を流して確かめる。
+
 20 章の出典:
 - [K1] ミライスタジオ奏「KawaiiFutureBass とはどんな音楽？」 https://miraistudiokanade.com/whatiskawaiifuturebass/
 - [K2] Melodigging「Kawaii Future Bass」 https://www.melodigging.com/genre/kawaii-future-bass

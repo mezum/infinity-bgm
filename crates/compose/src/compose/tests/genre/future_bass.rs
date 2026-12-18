@@ -491,12 +491,6 @@ impl DropRhythm {
         d as f64 / self.bars.values().sum::<usize>().max(1) as f64
     }
 
-    /// 最も多い 1 小節の型の割合
-    fn top(&self) -> f64 {
-        let all: usize = self.bars.values().sum();
-        *self.bars.values().max().unwrap_or(&0) as f64 / all.max(1) as f64
-    }
-
     /// 8 分の格子 (偶数番目の 16 分) だけの小節の割合
     fn straight(&self) -> f64 {
         let all: usize = self.bars.values().sum();
