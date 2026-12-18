@@ -136,7 +136,8 @@ fn euro_orch_layers() {
             continue;
         };
         s.tracks
-            .retain(|t| t.name == "orch" || layers.contains(&t.name.as_str()));
+            .retain(|t| t.name == "orch" || t.name.starts_with("orch_"));
+        s.prune_buses();
         for t in &mut s.tracks {
             t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
             t.clips.retain(|p| p.at.bar == bar && p.param.is_none());

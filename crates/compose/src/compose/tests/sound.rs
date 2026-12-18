@@ -65,6 +65,8 @@ fn sound_chains() {
                     "kick" | "kick_sc" | "bass" | "sub" | "tri" => {
                         assert!(!has("reverb") && t.pan == 0.0, "{g:?} {seed}: {}", t.name)
                     }
+                    // ユーロビートのオケヒの残響を切る鍵 (音量 0、ノートだけを使う)
+                    "orch_gate" => assert_eq!(t.volume, 0.0, "{g:?} {seed}"),
                     _ if g != Genre::Chiptune => {
                         assert!(
                             has("eq") || has("filter"),
@@ -693,7 +695,9 @@ fn orch_hit_sound() {
     let mut bad = vec![];
     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
     for seed in SEEDS.iter().copied().chain(100..120) {
-        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let mut s = generate(Genre::Eurobeat, seed, &Options::default());
+        // 1 発のソロには残響を切る鍵 (`orch_gate`) のノートが無いので、残響のバスを外して芯とまとめの処理だけを測る
+        s.buses.retain(|b| b.name != "orch_verb");
         let Some(t) = s.tracks.iter().find(|t| t.name == "orch") else {
             continue;
         };
@@ -1079,6 +1083,7 @@ pub(super) fn solo_pcm(
         },
     )]);
     x.tracks = vec![t];
+    x.prune_buses();
     x.master.fx.clear();
     x.master.clips.clear();
     x.master.volume = 1.0;
@@ -1810,6 +1815,7 @@ pub(super) fn chime_shape(s: &Score, track: &str) -> Option<ChimeShape> {
         }],
         ..t.clone()
     }];
+    x.prune_buses();
     x.master.fx.clear();
     x.master.clips.clear();
     x.master.volume = 1.0;
@@ -2219,6 +2225,7 @@ pub(super) fn track_riff(s: &Score, names: &[&str], kick: bool) -> Option<Vec<f3
         ("four".to_string(), clip("x:4 x x x")),
     ]);
     x.tracks = tracks;
+    x.prune_buses();
     x.master.fx.clear();
     x.master.clips.clear();
     x.master.volume = 1.0;
@@ -2791,6 +2798,7 @@ pub(super) fn track_hf(s: &Score, names: &[&str]) -> (Vec<usize>, Vec<Hf>) {
     let group: Vec<usize> = (0..s.tracks.len())
         .map(|i| idx.iter().position(|&j| j == i).unwrap_or(usize::MAX))
         .collect();
+    let group = by_input(s, &group);
     let block = BAL_FRAME * 20;
     let mut out = vec![0.0; block * 2];
     let mut st = vec![vec![0.0; block * 2]; idx.len()];
@@ -2961,6 +2969,29 @@ fn timbre_varies_per_seed() {
     }
 }
 
+/// トラックごとのまとまり (`group[トラック]`) を、`render_stems` が受けるマスターの入力ごとに並べ替える。マスターの入力は
+/// バスへ送らないトラック → バスの順。バスの出力は最初に受けるトラック (from、無ければ送りの最初) のまとまりに足す
+/// (オケヒのバスなら芯の `orch` に、層と残響をまとめて数える)
+pub(super) fn by_input(s: &Score, group: &[usize]) -> Vec<usize> {
+    let of = |name: &str| {
+        s.tracks
+            .iter()
+            .position(|t| t.name == name)
+            .map_or(usize::MAX, |i| group[i])
+    };
+    s.tracks
+        .iter()
+        .filter(|t| !s.buses.iter().any(|b| b.from.contains(&t.name)))
+        .map(|t| of(&t.name))
+        .chain(s.buses.iter().map(|b| {
+            b.from
+                .first()
+                .or(b.sends.first().map(|x| &x.track))
+                .map_or(usize::MAX, |t| of(t))
+        }))
+        .collect()
+}
+
 /// 1 曲をトラックごとに解析した結果 (10 ms ごと)
 pub(super) struct Stems {
     pub(super) names: Vec<String>,
@@ -2981,7 +3012,7 @@ pub(super) fn stems(s: &Score, until: Option<u64>) -> Stems {
     let meta = r.meta().clone();
     let total = until.unwrap_or(meta.total_frames).min(meta.total_frames) as usize;
     let n = s.tracks.len();
-    let group: Vec<usize> = (0..n).collect();
+    let group = by_input(s, &(0..n).collect::<Vec<_>>());
     let block = BAL_FRAME * 20;
     let mut out = vec![0.0; block * 2];
     let mut st = vec![vec![0.0; block * 2]; n];

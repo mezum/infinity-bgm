@@ -176,6 +176,7 @@ fn break_build_kick_fade() {
                     let s = generate(g, seed, &Options::default());
                     let mut k = s.clone();
                     k.tracks.retain(|t| t.name == "kick");
+                    k.prune_buses();
                     let r = crate::test_jobs::with_slot(|| crate::render(&k).unwrap());
                     let w = s
                         .sections
@@ -413,6 +414,7 @@ fn step_lfo_loudness() {
                         parts.iter().map(|x| x.split(':').next().unwrap()).collect();
                     let mut on = s.clone();
                     on.tracks.retain(|t| names.contains(&t.name.as_str()));
+                    on.prune_buses();
                     for t in &mut on.tracks {
                         t.fx.retain(|f| {
                             !matches!(f, FxSpec::Comp(c) if !c.source.is_empty())
