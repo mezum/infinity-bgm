@@ -22,10 +22,11 @@ lead_sub cda08b226b2ba5ef
 lead_wide a5f983d10763c2c0
 ohat 164c16e524b1b8db
 orch 3e92546ca23f4a19
+orch_hn 124e718c1f491df5
 orch_low ebae062337780fb9
 orch_perc af107d5c37daaac3
 orch_str 251e0584f886cbe6
-orch_tp df5e9c921af241c1
+orch_tp 23af1e1898efa571
 orch_vn 22b8bc003ecdcdab
 orch_ww 7d02421f27341d3c
 pad 9a21f824747761cc

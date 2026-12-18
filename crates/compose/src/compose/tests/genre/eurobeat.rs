@@ -109,6 +109,7 @@ fn euro_orch_layers() {
         "orch_str",
         "orch_ww",
         "orch_tp",
+        "orch_hn",
         "orch_vn",
         "orch_perc",
     ];

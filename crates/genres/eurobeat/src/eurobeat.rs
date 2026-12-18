@@ -824,7 +824,7 @@ type Keep = fn(usize, i32) -> bool;
 
 /// オケヒの層 (docs/genres/eurobeat.md 7 章)。`orch` (金管の芯) の打をそのまま写し、和音から
 /// 層ごとに残す音を選ぶ (`Keep`)。打楽器の層だけ orch のチェーンの EQ を替える
-const ORCH_LAYERS: [(lead_layers::Layer, Keep); 6] = [
+const ORCH_LAYERS: [(lead_layers::Layer, Keep); 7] = [
     // 低音 (チューバ・トロンボーン・チェロ・コントラバス): 根音・5 度・8 度だけを 1 オクターブ下に (根音の 2 オクターブ下まで。
     // 低い所は 3 度を抜いて濁らせない)。鋸波を頭で開くブラス
     (
@@ -862,17 +862,29 @@ const ORCH_LAYERS: [(lead_layers::Layer, Keep); 6] = [
         },
         |_, d| d >= 8,
     ),
-    // トランペット: 根音だけを 1・2 オクターブ上に (C なら C4 と C5)。明るい金管で中高域の輪郭を作る
+    // トランペット: 根音だけを 1・2 オクターブ上に (C なら C4 と C5)。デチューンなし・中央の芯のある金管で中高域の輪郭を作る
     (
         lead_layers::Layer {
             track: "orch_tp",
             oct: 1,
-            db: 0.0,
+            db: 2.0,
             gain: 1.0,
             inst: orch_tp,
             later: false,
         },
         |i, d| i == 1 || d == 8,
+    ),
+    // ホルン: 根音だけを 1 オクターブ上に (C なら C4)。デチューンなし・中央の丸い音で中域の芯を足す
+    (
+        lead_layers::Layer {
+            track: "orch_hn",
+            oct: 1,
+            db: -3.0,
+            gain: 1.0,
+            inst: orch_hn,
+            later: false,
+        },
+        |i, _| i == 1,
     ),
     // バイオリン: 根音だけを 2・3 オクターブ上に (C なら C5 と C6)。スタッカートの速い頭
     (
@@ -927,9 +939,19 @@ fn orch_ww() -> Instrument {
 
 fn orch_tp() -> Instrument {
     synth(Some(Preset::EuroBrass), |s| {
+        // 芯のある音: デチューンなし・中央、ずらした鋸波は外す (にじませない)
+        (s.unison, s.spread, s.osc2_level) = (1, 0.0, 0.0);
         (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.003, 0.3, 0.0, 0.1);
         let f = &mut s.filter;
-        (f.cutoff, f.env, f.attack, f.decay, f.sustain) = (1800.0, 2.0, 0.005, 0.2, 0.0);
+        (f.cutoff, f.env, f.attack, f.decay, f.sustain) = (2800.0, 2.0, 0.005, 0.2, 0.0);
+    })
+}
+
+fn orch_hn() -> Instrument {
+    synth(None, |s| {
+        (s.osc, s.duty, s.unison, s.spread) = (Wave::Pulse, 0.45, 1, 0.0);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.003, 0.3, 0.0, 0.1);
+        (s.filter.mode, s.filter.cutoff, s.filter.reso) = (FilterMode::Lp, 1400.0, 0.1);
     })
 }
 
