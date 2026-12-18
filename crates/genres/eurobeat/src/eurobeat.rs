@@ -958,7 +958,8 @@ const ORCH_LAYERS: [(lead_layers::Layer, Keep); 4] = [
         lead_layers::Layer {
             track: "orch_air",
             oct: 2,
-            db: 10.0,
+            // バス (`ORCH_BUS`) の音量で下がる分 (バスに入らない低域の層との比) を戻して +12
+            db: 12.0,
             gain: 1.0,
             inst: orch_air,
             later: false,
@@ -1026,8 +1027,19 @@ fn orch_air() -> Instrument {
 /// オケヒの余韻を伸ばす量 (秒)。芯と、頭の打撃以外の層の減衰・リリースに足す
 const ORCH_TAIL: f32 = 0.15;
 
-/// オケヒのコンプ (閾値 dB, 比, アタック ms, リリース ms, メイクアップ dB)。層ごとに同じ設定でかかる
+/// オケヒのコンプ (閾値 dB, 比, アタック ms, リリース ms, メイクアップ dB)。芯と各層のトラックに 1 本ずつ (バスにまとめて
+/// 1 本にすると、長い低域と胴の和にコンプが押さえ続けられ、頭と胴の差が縮み、次の打の前の残りが増える)
 const ORCH_COMP: (f32, f32, f32, f32, f32) = (-18.0, 6.0, 20.0, 100.0, 8.0);
+
+/// 芯と中域・高域・頭の打撃の層をまとめるバス (粗さ → 薄い歪み → ディレイの尾) と、その音量 (歪みと残響で増えた中域の分を下げる)。
+/// 低域の層はバスに入れない (粗さと尾で低域が濁る)
+const ORCH_BUS: (&str, f32) = ("orch_bus", 0.8);
+/// 薄い歪み (量, 混ぜる割合)
+const ORCH_GLUE: (f32, f32) = (3.0, 0.2);
+/// 残響のバス (送りで受ける。低域の層は送らない) と、芯・中域・高域・頭の打撃から送る量
+const ORCH_VERB: (&str, f32) = ("orch_verb", 0.18);
+/// 残響を切るまでの拍 (打の頭から)。無音のトラック `orch_gate` をこれだけ遅らせて置き、残響のバスの duck を掛ける
+const ORCH_GATE: f64 = 0.75;
 
 /// `orch` の打を層のトラックに写す (譜面にした後。半音のぶつかりを抜いた後の和音から選ぶ)
 fn orch_layers(s: &mut Draft) {
@@ -1039,14 +1051,39 @@ fn orch_layers(s: &mut Draft) {
     for pl in orch.clips.iter_mut().filter(|p| p.param.is_none()) {
         pl.octave -= 1;
     }
-    // 頭はキックと同じ瞬間に鳴る。キックのサイドチェインで頭が削れて埋もれるので、オケヒでは使わない。
-    // 同じ場所 (ディレイの前) のコンプを、自分の音で強めに潰す設定にする: 遅めのアタックで頭を通し、胴を持ち上げて輪郭を立てる
+    // 粗さ・ディレイの尾はバスで 1 回だけ掛ける (芯と層のトラックには帯域の EQ とコンプだけ残す)。コンプはキックの
+    // サイドチェインをやめ (頭がキックと同じ瞬間で、頭が削れて埋もれる)、自分の音で強めに潰す: 遅めのアタックで頭を通し、
+    // 胴を持ち上げて輪郭を立てる
+    let mut bus_fx = vec![];
     for f in &mut orch.fx {
-        if let FxSpec::Comp(c) = f {
-            c.source = String::new();
-            (c.threshold, c.ratio, c.attack, c.release, c.makeup) = ORCH_COMP;
+        match f {
+            // バスはトラックの音量 (fader) の後で、音が芯の音量の分だけ小さい。粗さ (量子化の段の細かさ) をその分だけずらして、
+            // トラックの中で掛けていた時と揃える
+            FxSpec::Crush(c) => {
+                let mut c = c.clone();
+                c.bits -= orch.volume.log2();
+                bus_fx.push(FxSpec::Crush(c));
+            }
+            FxSpec::Delay(_) => {
+                let (amount, mix) = ORCH_GLUE;
+                bus_fx.push(fx!(Drive {
+                    amount: amount,
+                    mix: mix
+                }));
+                bus_fx.push(f.clone());
+            }
+            FxSpec::Comp(c) => {
+                c.source = String::new();
+                (c.threshold, c.ratio, c.attack, c.release, c.makeup) = ORCH_COMP;
+            }
+            _ => {}
         }
     }
+    orch.fx
+        .retain(|f| matches!(f, FxSpec::Eq(_) | FxSpec::Comp(_)));
+    // チェーンのオートメーション (ギャップのディレイの帰還) はバスへ移したエフェクトのものなので外す (バスにはオートメーションが無い)
+    orch.clips
+        .retain(|p| p.param.as_deref().is_none_or(|x| !x.starts_with("fx.")));
     let orch = orch.clone();
     for (l, keep) in &ORCH_LAYERS {
         let mut t = lead_layers::layer_track(&orch, l, orch.volume);
@@ -1067,15 +1104,11 @@ fn orch_layers(s: &mut Draft) {
                 }
             }
         }
-        // ギャップの入力・チェーンのオートメーションは同じチェーンなので写す (音源のパラメータは音源が違うので写さない)
+        // ギャップの入力のオートメーションは写す (音源のパラメータは音源が違うので写さない)
         t.clips.extend(
             orch.clips
                 .iter()
-                .filter(|p| {
-                    p.param
-                        .as_deref()
-                        .is_some_and(|x| x == "input" || x.starts_with("fx."))
-                })
+                .filter(|p| p.param.as_deref() == Some("input"))
                 .cloned(),
         );
         for mut pl in orch.clips.iter().filter(|p| p.param.is_none()).cloned() {
@@ -1100,6 +1133,66 @@ fn orch_layers(s: &mut Draft) {
         }
         s.tracks.push(t);
     }
+    // 残響を切る鍵: 無音のトラックに打を ORCH_GATE 拍遅らせて置く (4/4 の小節の中で数える)
+    let mut gate = crate::score::Track {
+        name: "orch_gate".into(),
+        inst: synth(None, |s| {
+            (s.osc, s.voices, s.attack, s.decay, s.sustain, s.release) =
+                (Wave::Sine, 1, 0.001, 0.01, 0.0, 0.01)
+        }),
+        volume: 0.0,
+        pan: 0.0,
+        fx: vec![],
+        clips: vec![],
+    };
+    for mut pl in orch.clips.iter().filter(|p| p.param.is_none()).cloned() {
+        pl.at.beat += ORCH_GATE;
+        if pl.at.beat >= 5.0 {
+            (pl.at.bar, pl.at.beat) = (pl.at.bar + 1, pl.at.beat - 4.0);
+        }
+        gate.clips.push(pl);
+    }
+    s.tracks.push(gate);
+    let layers: Vec<String> = std::iter::once("orch")
+        .chain(ORCH_LAYERS.iter().map(|(l, _)| l.track))
+        .filter(|t| *t != "orch_low")
+        .map(String::from)
+        .collect();
+    let (bus, bus_vol) = ORCH_BUS;
+    s.buses.push(crate::score::Bus {
+        name: bus.into(),
+        volume: bus_vol,
+        pan: 0.0,
+        fx: bus_fx,
+        from: layers.clone(),
+        sends: vec![],
+    });
+    // 残響: 短めのプレート風 (送りだけを鳴らす)。低い所は濁るので 300 Hz より下は入れず、低域の層も送らない。
+    // 打の ORCH_GATE 拍後に duck で落とす (ゲートの代わり。戻りは残響が消えてから)
+    let (verb, amount) = ORCH_VERB;
+    s.buses.push(crate::score::Bus {
+        name: verb.into(),
+        volume: 1.0,
+        pan: 0.0,
+        fx: vec![
+            fx!(Reverb {
+                size: 0.55,
+                damp: 0.35,
+                mix: 1.0,
+                dry: 0.0,
+                lowcut: 300.0
+            }),
+            crate::compose::sound::duck("orch_gate", 1.0, 2.0),
+        ],
+        from: vec![],
+        sends: layers
+            .iter()
+            .map(|t| crate::score::Send {
+                track: t.clone(),
+                amount,
+            })
+            .collect(),
+    });
 }
 
 /// 合いの手の音 (`Hooks::orch`)

@@ -324,6 +324,7 @@ fn solo(
         ahead: 0.0,
     }];
     x.tracks = vec![t];
+    x.prune_buses();
     Some(crate::render(&x).unwrap().pcm)
 }
 
@@ -858,6 +859,7 @@ fn drive_os_inventory() {
             ahead: 0.0,
         }];
         x.tracks = vec![t];
+        x.prune_buses();
         crate::render(&x).unwrap().pcm
     }
     let jobs: Vec<(Genre, u64)> = FOCUS

@@ -65,6 +65,8 @@ fn sound_chains() {
                     "kick" | "kick_sc" | "bass" | "sub" | "tri" => {
                         assert!(!has("reverb") && t.pan == 0.0, "{g:?} {seed}: {}", t.name)
                     }
+                    // ユーロビートのオケヒの残響を切る鍵 (音量 0、ノートだけを使う)
+                    "orch_gate" => assert_eq!(t.volume, 0.0, "{g:?} {seed}"),
                     _ if g != Genre::Chiptune => {
                         assert!(
                             has("eq") || has("filter"),
@@ -693,7 +695,9 @@ fn orch_hit_sound() {
     let mut bad = vec![];
     let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
     for seed in SEEDS.iter().copied().chain(100..120) {
-        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let mut s = generate(Genre::Eurobeat, seed, &Options::default());
+        // 1 発のソロには残響を切る鍵 (`orch_gate`) のノートが無いので、残響のバスを外して芯とまとめの処理だけを測る
+        s.buses.retain(|b| b.name != "orch_verb");
         let Some(t) = s.tracks.iter().find(|t| t.name == "orch") else {
             continue;
         };
@@ -1079,6 +1083,7 @@ pub(super) fn solo_pcm(
         },
     )]);
     x.tracks = vec![t];
+    x.prune_buses();
     x.master.fx.clear();
     x.master.clips.clear();
     x.master.volume = 1.0;
@@ -1810,6 +1815,7 @@ pub(super) fn chime_shape(s: &Score, track: &str) -> Option<ChimeShape> {
         }],
         ..t.clone()
     }];
+    x.prune_buses();
     x.master.fx.clear();
     x.master.clips.clear();
     x.master.volume = 1.0;

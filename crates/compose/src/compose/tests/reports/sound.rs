@@ -436,6 +436,7 @@ fn timbre_of(s: &Score, track: &str) -> Option<Timbre> {
         },
     )]);
     x.tracks = vec![t];
+    x.prune_buses();
     x.master.fx.clear();
     x.master.clips.clear();
     x.master.volume = 1.0;
@@ -633,6 +634,7 @@ fn euro_lead_report() {
         }];
         let mut x = one_score("{type: synth}", LEAD_PHRASE, 3);
         x.tracks = vec![t];
+        x.prune_buses();
         lead_feats(&crate::render(&x).unwrap().pcm)
     };
     // サビの小節での lead だけの RMS - 曲全体の RMS、曲全体の RMS・peak・モノラル化
@@ -713,6 +715,7 @@ fn euro_lead_report() {
     let lead_only = |s: &Score, inst: Option<&Track>| {
         let mut x = s.clone();
         x.tracks.retain(|t| t.name == "lead");
+        x.prune_buses();
         let t = &mut x.tracks[0];
         if let Some(d) = inst {
             (t.inst, t.volume, t.fx) = (d.inst.clone(), d.volume, d.fx.clone());
@@ -753,6 +756,7 @@ const INSTRUMENT_USES: &[(&str, &str)] = &[
 fn active_rms(s: &Score, track: &str) -> Option<f64> {
     let mut x = s.clone();
     x.tracks.retain(|t| t.name == track);
+    x.prune_buses();
     let t = x.tracks.first_mut()?;
     t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
     let mut bars = BTreeSet::new();
@@ -1536,7 +1540,7 @@ fn bell_rows(g: Genre, seed: u64, names: &[&str]) -> Vec<String> {
 
 /// ユーロビートのオーケストラヒットを曲の中で測る (docs/genres/eurobeat.md 7 章): 曲の最初のドロップ頭の
 /// 1 発 (`fx_orch_hit`) の小節を、orch の層 (`orch` と `orch_*`) だけ / それ以外だけでマスター無しに描画し、層の 1 発の帯域
-/// (<200 / 200–500 / 500–2k / 2k–8k / >8k、dB)・頭 (発音から 30 ms) と胴 (30〜300 ms) の差・-20 / -40 dB までの時間・幅 (Side / Mid)
+/// (<200 / 200–500 / 500–2k / 2k–8k / >8k、dB)・頭 (発音から 30 ms) と胴 (30〜300 ms) の差・-20 / -40 dB までの時間・発音から 200〜600 ms の平均の量 (頭 30 ms との差、残響の量)・幅 (Side / Mid)
 /// と、頭 250 ms のそれ以外のトラックとの差 (全体 / <200 / 200–500)、頭 30 ms の 4〜10 kHz の割合 (頭 30 ms の全体比、金属的な
 /// アタック)、曲のリバーブの本数 (`sound_chains` が数えるもの) を出す。
 /// `cargo test --release -p ibgm-compose -- --ignored euro_orch_song_report --nocapture`
@@ -1544,9 +1548,9 @@ fn bell_rows(g: Genre, seed: u64, names: &[&str]) -> Vec<String> {
 #[ignore]
 fn euro_orch_song_report() {
     println!(
-        "| seed | 層 | <200 | 200–500 | 500–2k | 2k–8k | >8k | 頭−胴 dB | -20 dB ms | -40 dB ms | S/M dB | 対その他 | 対その他 <200 | 対その他 200–500 | 頭 4–10k | リバーブ |"
+        "| seed | 層 | <200 | 200–500 | 500–2k | 2k–8k | >8k | 頭−胴 dB | -20 dB ms | -40 dB ms | 尾 200–600 | S/M dB | 対その他 | 対その他 <200 | 対その他 200–500 | 頭 4–10k | リバーブ |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let is_orch = |n: &str| n == "orch" || n.starts_with("orch_");
     for seed in SEEDS {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
@@ -1563,6 +1567,7 @@ fn euro_orch_song_report() {
         let part_at = |keep: &dyn Fn(&str) -> bool, bar: u32, len: usize| {
             let mut x = s.clone();
             x.tracks.retain(|t| keep(&t.name));
+            x.prune_buses();
             // 相手のトラックが残っていないサイドチェイン・duck は外す (orch 側はキック、それ以外は orch を見るものがある)
             let names: Vec<String> = x.tracks.iter().map(|t| t.name.clone()).collect();
             for t in &mut x.tracks {
@@ -1626,7 +1631,7 @@ fn euro_orch_song_report() {
             .filter(|f| matches!(f, crate::fx::FxSpec::Reverb(_)))
             .count();
         println!(
-            "| {seed} | {layers} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.0} | {:.0} | {:.1} | {:.1} | {:.1} | {:.1} | {metal:.1} | {reverbs} |",
+            "| {seed} | {layers} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.0} | {:.0} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {metal:.1} | {reverbs} |",
             bands[0],
             bands[1],
             bands[2],
@@ -1635,6 +1640,7 @@ fn euro_orch_song_report() {
             db(ms(0, 30), ms(30, 300)),
             h.t20_ms,
             h.t40_ms,
+            db(ms(200, 600), ms(0, 30)),
             db(side, mid),
             db(e(&ow), e(&rw)),
             db(lo(&ow, 200.0), lo(&rw, 200.0)),
@@ -2422,6 +2428,7 @@ fn kick_report() {
                         .unwrap();
                     let mut k = s.clone();
                     k.tracks.retain(|t| t.name == "kick");
+                    k.prune_buses();
                     let r = crate::render(&k).unwrap();
                     let (a, e) = (
                         r.meta.bars[sec.at as usize - 1] as usize,

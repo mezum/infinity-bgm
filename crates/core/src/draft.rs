@@ -152,6 +152,26 @@ const MASTER_CLIPS: &str = "master/clips";
 const OUT: &str = "out";
 
 impl Draft {
+    /// トラックを除いた後に、残っていないトラックへの経路を外し、入力の無くなったバスを除き、残っていないトラックを
+    /// 検出元にするバスのエフェクトを外す (検査・計測でトラックを絞って描くとき)
+    pub fn prune_buses(&mut self) {
+        let has = |ts: &[Track], t: &str| ts.iter().any(|x| x.name == t);
+        for b in &mut self.buses {
+            b.from.retain(|t| has(&self.tracks, t));
+            b.sends.retain(|x| has(&self.tracks, &x.track));
+        }
+        self.buses
+            .retain(|b| !b.from.is_empty() || !b.sends.is_empty());
+        let names: Vec<String> = self.buses.iter().map(|b| b.name.clone()).collect();
+        for b in &mut self.buses {
+            b.fx.retain(|f| {
+                f.source().is_none_or(|x| {
+                    x.is_empty() || has(&self.tracks, x) || names.iter().any(|n| n == x)
+                })
+            });
+        }
+    }
+
     /// YAML (配線にする前の形) を読み、構造の検証まで行う
     pub fn from_yaml(s: &str) -> Result<Draft, String> {
         crate::score::check_lost_accidentals(s)?;
