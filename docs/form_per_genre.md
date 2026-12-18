@@ -839,3 +839,9 @@ deep-house・tech-house・french-house・nu-disco・acid-house の「最後で�
 - 曲全体の RMS の下限は、`setup_follow` のジャンルだけ -18 dBFS (静かな導入・アウトロが長い。ドロップの音量は変えていない)。
 - 検査: `lead_in_not_four_floor`・`lead_in_bass_steady`・`proghouse_arp_rows`・`setup_percussion_and_bass` (抜いた役が鳴らない)。
   区間ごとの音量は `cargo test --release -p ibgm-compose --features reports -- --ignored section_levels_report --nocapture`。
+
+## 20. チップの系統の B メロのプリコーラス (2026-12-19、issue #16)
+
+- `Trick::PreChorus`: チップの系統のブリッジの行 (歌もの型の B メロ) を、ハーフタイムでなくビートを保った上昇型のプリコーラスの
+  編曲 (`chip_section`) にし、セクションの種類をビルドとして数える (`Sec::kind`)。宣言は chiptune の型 2 の B メロだけ。
+  詳細は docs/genres/chiptune.md 13.3。

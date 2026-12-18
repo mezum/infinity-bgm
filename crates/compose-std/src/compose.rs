@@ -792,6 +792,7 @@ impl Sec {
             // 最後のサビの後の引き算のリフ (コーダ) は山に数えない (最後のサビを最も厚い山にする)
             Riff if self.var == form::Var::Strip => SectionKind::Verse,
             Drop | Riff => SectionKind::Drop,
+            Bridge if self.tpl.is_some_and(|t| t.has(form::Trick::PreChorus)) => SectionKind::Build,
             Break | Bridge => SectionKind::Break,
             Outro => SectionKind::Outro,
             // 1 回目と、前半でドラムを抜いた 2 回目以降 (引き算) は山に数えない
@@ -1419,7 +1420,7 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     // 上げる転調は明るく聞こえるので、明るさの設定でダンス系の転調の確率を変える (とても暗いでは上げない)
     let up = |p: f64| lean.map_or(p, |l| (p * (1.0 + 0.5 * l)).clamp(0.0, 0.6));
 
-    // 上げる転調 (`HarmonyDef::lift`): チップチューンは最後の主題 A で必ず上げる。他 (ユーロビートを含む) は時々 (docs 1.3 / 2.3 / 3.3)
+    // 上げる転調 (`HarmonyDef::lift`): チップチューンは最後の主題 A で時々上げる。他 (ユーロビートを含む) は時々 (docs 1.3 / 2.3 / 3.3)
     let drops = secs.iter().filter(|s| s.part == Drop).count();
     let peak = if genre.family == Family::Chip {
         ThemeA
@@ -1433,6 +1434,11 @@ fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan {
     let target = match genre.harmony.lift {
         _ if tpl_lift.is_some() => tpl_lift,
         harmony::Lift::Last => secs.iter().rposition(|s| s.part == peak),
+        // チップの系統は主題 A が山 (ドロップが無い)。共有の系列の回数を変えないよう専用の系列で引く
+        harmony::Lift::Chance(p) if genre.family == Family::Chip => Rng::new(seed, "chip-lift")
+            .chance(up(p))
+            .then(|| secs.iter().rposition(|s| s.part == peak))
+            .flatten(),
         harmony::Lift::Chance(p) if drops > 1 && rng.chance(up(p)) => {
             secs.iter().rposition(|s| s.part == peak)
         }
@@ -4786,7 +4792,8 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
             if last && n > 8 {
                 b.put("crash", "hit", a + 8, 1);
             }
-            b.put("kick", "four", a, n);
+            let kick = chip_kick(b, p);
+            b.put("kick", &kick, a, n);
             b.put("snare", "backbeat", a, n);
             b.put(
                 "hat",
@@ -4836,6 +4843,18 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
             }
             fills(b, s, next, rng, 0.6);
         }
+        // 歌もの型の B メロ (docs/genres/chiptune.md 13.3): ビートを保ち、後半でハットを 16 分・アルペジオを足し、最後の小節を
+        // スネアのフィルにしてサビへ上がる
+        Bridge if s.tpl.is_some_and(|t| t.has(form::Trick::PreChorus)) => {
+            let kick = chip_kick(b, p);
+            b.put("kick", &kick, a, n);
+            b.put("snare", "backbeat", a, n - 1);
+            b.put("snare", "fill_bar", e - 1, 1);
+            b.put("hat", "eighths", a, half);
+            b.put("hat", "sixteenths", a + half, n - half);
+            rhythm::put_bass(b, p, s, "tri", a, n);
+            b.put("arp", k.arp, a + half, n - half);
+        }
         Bridge => {
             // ハーフタイムのドラム + アルペジオ (docs 5.8)
             b.put("kick", "downbeat", a, n);
@@ -4846,6 +4865,16 @@ fn chip_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mu
         }
         Outro => ending::chip_outro(b, p, s),
         _ => unreachable!(),
+    }
+}
+
+/// チップの主題のキックの型 (曲ごとに 1 つ。専用の乱数の系列 `chip-kick`。docs/genres/chiptune.md 13.2): 4 つ打ち・
+/// 1・3 拍 (ロック / ポップ。スネアの 2・4 拍と交互)・8 ビート (1・3 拍 + 3 拍の裏)
+fn chip_kick(b: &mut Builder, p: &Plan) -> String {
+    match *Rng::new(p.seed, "chip-kick").weighted(&[(0, 0.4), (1, 0.35), (2, 0.25)]) {
+        0 => "four".into(),
+        1 => b.notes("chip_kick13", "x . x ."),
+        _ => b.notes("chip_kick8", "x:8 . . . x x . ."),
     }
 }
 

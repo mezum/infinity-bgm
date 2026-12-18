@@ -566,7 +566,8 @@ pub fn accents(b: &mut Builder, p: &Plan) -> usize {
             }
             let (_, kick, chord) = ACCENTS.iter().find(|a| a.0 == kind).unwrap();
             let kname = b.notes(&format!("acc_{kind}"), kick);
-            if !b.replace_bar("kick", bar, &kname, &["four"]) {
+            // チップの主題の 4 つ打ちでないキック (`chip_kick`) も変える
+            if !b.replace_bar("kick", bar, &kname, &["four", "chip_kick13", "chip_kick8"]) {
                 continue;
             }
             done += 1;

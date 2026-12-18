@@ -219,7 +219,7 @@ fn chiptune_source() {
         gap[0], gap[1], gap[2]
     );
     // パルスは 2 声まで (例外は曲の最後の和音のヒットだけ。直す前は 45 % の格子で 3〜4 声)、三角波は単音、
-    // アルペジオはパルス 2 本目の空いた所に残る、テンポ 140〜160、主旋律の休む隙間の 4 割以上でアルペジオ、5 割以上で 2 本目が鳴る
+    // アルペジオはパルス 2 本目の空いた所に残る、テンポ 140〜160、主旋律の休む隙間の 4 割以上でアルペジオ・2 本目が鳴る
     let checks = [
         ("パルス 2 声まで", m.pulse_over2 < 0.005),
         ("三角波は単音", m.tri_poly == 0.0),
@@ -228,8 +228,119 @@ fn chiptune_source() {
         ("テンポ", (140.0..=160.0).contains(&m.bpm)),
         // 主旋律が休む隙間は 2 本目が埋める (ユーザーの仕様: 隙間でアルペジオに切り替える。いまは半分がアルペジオ)
         ("隙間のアルペジオ", gap[1] * 5 >= gap[0] * 2),
-        ("隙間の 2 本目", (gap[1] + gap[2]) * 2 >= gap[0]),
+        // 4 割以上: 上げる転調を 3 割の曲にした (docs/genres/chiptune.md 13 章) ので、転調の前のブリッジの終わりで主旋律が
+        // 休みアルペジオが鳴る隙間が減った (5 割 → 4 割台)
+        ("隙間の 2 本目", (gap[1] + gap[2]) * 5 >= gap[0] * 2),
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {m:?}");
+}
+
+/// 主題 (A・B) のキックの型 (docs/genres/chiptune.md 13.2): 曲ごとに 4 つ打ち・1・3 拍・8 ビートのどれか 1 つで、4 つ打ち以外も
+/// 出る (以前は全曲 4 つ打ち)。`--nocapture` で型ごとの曲の割合を出す
+#[test]
+fn chiptune_beats() {
+    let n = 200;
+    let mut kicks: std::collections::BTreeMap<String, usize> = Default::default();
+    let mut bad = vec![];
+    // 4 つ打ちでない曲のうち、展開の直前の小節のキックの変化 (`rhythm::accents`) がある曲
+    let (mut other, mut accented) = (0, 0);
+    for seed in 1..=n {
+        let p = plan_for(Genre::Chiptune.def(), seed, &Options::default());
+        let s = generate(Genre::Chiptune, seed, &Options::default());
+        let kick = s.tracks.iter().find(|t| t.name == "kick").unwrap();
+        let theme: std::collections::BTreeSet<&str> = p
+            .secs
+            .iter()
+            .filter(|x| matches!(x.part, Part::ThemeA | Part::ThemeB))
+            .flat_map(|x| {
+                kick.clips
+                    .iter()
+                    // 展開の直前の小節の変化 (`rhythm::accents` の acc_*・転調の前の four_stop) は除く
+                    .filter(move |pl| {
+                        pl.param.is_none()
+                            && (x.at..x.end()).contains(&pl.at.bar)
+                            && !pl.clip.starts_with("acc_")
+                            && pl.clip != "four_stop"
+                    })
+                    .map(|pl| pl.clip.as_str())
+            })
+            .collect();
+        if !theme.contains("four") {
+            other += 1;
+            accented += kick.clips.iter().any(|pl| pl.clip.starts_with("acc_")) as usize;
+        }
+        if theme.len() != 1 {
+            bad.push(format!("{seed}: 主題のキック {theme:?}"));
+        }
+        for c in theme {
+            *kicks.entry(c.to_string()).or_default() += 1;
+        }
+    }
+    println!(
+        "主題のキックの型 ({n} 曲): {kicks:?} / 4 つ打ちでない {other} 曲のうちキックの変化のある曲 {accented}"
+    );
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    assert!(accented * 3 >= other, "{accented} / {other}");
+    for k in ["four", "chip_kick13", "chip_kick8"] {
+        let r = kicks.get(k).copied().unwrap_or(0) as f64 / n as f64;
+        assert!((0.15..=0.55).contains(&r), "{k}: {r:.2} {kicks:?}");
+    }
+}
+
+/// 歌もの型 (型 2) の B メロ (docs/genres/chiptune.md 13.3): ハーフタイム (キックが 1 拍目だけ・スネアが 3 拍目だけ) でなく、
+/// ビートを保つ (キックが小節に 2 つ以上・スネアの 2・4 拍・ハット) プリコーラスで、ビルドとして数える
+#[test]
+fn chiptune_bmelo_keeps_beat() {
+    let mut bad = vec![];
+    let mut songs = 0;
+    for seed in 1..=200 {
+        let p = plan_for(Genre::Chiptune.def(), seed, &Options::default());
+        let pre: Vec<_> = p
+            .secs
+            .iter()
+            .filter(|x| x.tpl.is_some_and(|t| t.has(form::Trick::PreChorus)))
+            .collect();
+        if pre.is_empty() {
+            continue;
+        }
+        songs += 1;
+        let s = generate(Genre::Chiptune, seed, &Options::default());
+        let clips = |track: &str, x: &Sec| -> Vec<String> {
+            s.tracks
+                .iter()
+                .filter(|t| t.name == track)
+                .flat_map(|t| &t.clips)
+                .filter(|pl| pl.param.is_none() && (x.at..x.end()).contains(&pl.at.bar))
+                .map(|pl| pl.clip.clone())
+                .collect()
+        };
+        for x in pre {
+            let (kick, snare, hat) = (clips("kick", x), clips("snare", x), clips("hat", x));
+            let kicks_per_bar = kick.iter().all(|c| {
+                s.clips[c].notes.as_ref().is_some_and(|n| {
+                    n.0.iter()
+                        .filter(|t| matches!(t, crate::score::Token::Note { .. }))
+                        .count() as f64
+                        / (s.clips[c].body_len() / 4.0)
+                        >= 2.0
+                })
+            });
+            if x.part != Part::Bridge
+                || x.kind() != crate::score::SectionKind::Build
+                || kick.is_empty()
+                || !kicks_per_bar
+                || !snare.iter().any(|c| c == "backbeat")
+                || hat.is_empty()
+            {
+                bad.push(format!(
+                    "{seed} bar {}: kick {kick:?} snare {snare:?} hat {hat:?}",
+                    x.at
+                ));
+            }
+        }
+    }
+    println!("B メロのある曲 (200 曲): {songs}");
+    assert!(songs >= 20, "{songs}");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
