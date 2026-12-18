@@ -112,8 +112,6 @@ fn euro_wide() -> Instrument {
     synth(Some(Preset::Supersaw), |s| {
         (s.unison, s.detune, s.detune_shape) = (9, 0.25, 1.6);
         (s.spread, s.uni_mix, s.uni_taper, s.voices) = (1.0, 0.6, 1.0, 4);
-        // 薄い持続のノイズ (倍音の間を埋める。芯が細い系統でもサビがリフより厚い。docs/genres/eurobeat.md 8 章)
-        (s.noise, s.noise_decay, s.noise_floor) = (0.2, 0.03, 0.5);
         adsr(s, 0.002, 0.1, 0.5, 0.1);
         s.filter.cutoff = 7000.0;
     })
@@ -137,12 +135,11 @@ fn euro_up() -> Instrument {
     })
 }
 
-/// ユーロビート: 1 オクターブ下の胴 (saw × 9・片側 18 セント、中央寄り、24 dB/oct のローパス 6 kHz、薄い持続のノイズ)。1 オクターブ下は
+/// ユーロビート: 1 オクターブ下の胴 (saw × 9・片側 18 セント、中央寄り、24 dB/oct のローパス 6 kHz)。1 オクターブ下は
 /// 8 kHz までの倍音の数が倍になり、デチューンで 1 本ずつが太る (リフの厚いリードの 1 オクターブ下の saw と同じ考え)
 fn euro_low() -> Instrument {
     synth(None, |s| {
         (s.unison, s.detune, s.spread, s.voices) = (9, 0.18, 0.3, 4);
-        (s.noise, s.noise_decay, s.noise_floor) = (0.3, 0.03, 0.5);
         adsr(s, 0.002, 0.15, 0.7, 0.08);
         (s.filter.mode, s.filter.cutoff, s.filter.reso) = (FilterMode::Lp24, 6000.0, 0.1);
     })
@@ -194,7 +191,7 @@ static HOUSE_CLICK: Layer = Layer {
 static EURO_WIDE: Layer = Layer {
     track: "lead_wide",
     oct: 0,
-    db: -1.5,
+    db: -3.0,
     gain: 1.11,
     inst: euro_wide,
     later: false,
@@ -215,12 +212,12 @@ static EURO_UP: Layer = Layer {
     inst: euro_up,
     later: true,
 };
-/// 1 オクターブ下の胴 (サビだけ。docs/genres/eurobeat.md 8 章): 芯の下で重さと倍音の密度を足す。芯と同じ大きさ (0 dB) で、
-/// サビを B メロの二重より厚くする (8.5)
+/// 1 オクターブ下の胴 (サビだけ。docs/genres/eurobeat.md 8 章): 芯の下で重さと中低域を足し、サビを B メロより重くする。
+/// 芯 −2 dB (0 dB では `norm` で芯が下がり、伴奏に埋もれた。8.6)
 static EURO_LOW: Layer = Layer {
     track: "lead_sub",
     oct: -1,
-    db: 0.0,
+    db: -2.0,
     // 歪みとノイズで大きくなる分の補正 (サビの曲の中の大きさを層を足す前と揃える。`euro_melody_report`)
     gain: 0.7,
     inst: euro_low,
@@ -507,17 +504,28 @@ static SYNTH_CORES: [Core; 1] = [Core {
 
 /// ユーロビートのサビの芯 (`euro_split_riff` が使う今までの芯): 厚いリード (euro_thick_lead) のユニゾンを狭く寄せ
 /// (5 声・広がり 0.4)、1 オクターブ上の矩形波 (薄い輝きの層) と 1 オクターブ下の saw (胴) はそのまま。頭は 1 ms で
-/// 立ち上げ、フィルタのエンベロープを速く深く (+3 oct、40 ms)、ピッチの落ち (1 オクターブ・30 ms) とノイズのクリック
-/// (20 ms) で 1 音ずつ粒を立てる。持続はリフ (`punch` の 0.35) より残す (サビの長い音が痩せない)
+/// 立ち上げ、フィルタのエンベロープを速く深く (+3 oct、40 ms)、ピッチの落ち (1 オクターブ・30 ms) と息のノイズ
+/// (`EURO_BREATH`) で 1 音ずつ粒を立てる。持続はリフ (`punch` の 0.35) より残す (サビの長い音が痩せない)
 pub fn euro_thick_core() -> Instrument {
     synth(Some(Preset::EuroThickLead), |s| {
         (s.unison, s.detune, s.spread) = (5, 0.15, 0.4);
-        (s.osc2_level, s.noise, s.noise_decay) = (0.3, 0.3, 0.02);
+        s.osc2_level = 0.3;
+        euro_breath(s);
         adsr(s, 0.001, 0.05, 0.35, 0.06);
         let f = &mut s.filter;
         (f.cutoff, f.env, f.decay) = (9000.0, 3.0, 0.04);
         route(s, ModSrc::Velocity, ModDst::Cutoff, 0.5);
     })
+}
+
+/// ユーロビートの主旋律の息のノイズ (量, 減衰の秒, 持続の割合): 頭で鳴ってすぐ小さくなり、伸ばしている間はごく小さく残る。
+/// A・B メロの歌メロ (`vox`・`vox_dbl`) とサビの芯の全系統で同じ (区間をまたいでも質感がつながる。サビの層には入れない。
+/// docs/genres/eurobeat.md 8.6)
+pub const EURO_BREATH: (f32, f32, f32) = (0.1, 0.02, 0.1);
+
+/// 音源に `EURO_BREATH` を入れる (音源のプリセットのノイズを置き換える)
+pub fn euro_breath(s: &mut SynthParams) {
+    (s.noise, s.noise_decay, s.noise_floor) = EURO_BREATH;
 }
 
 /// ユーロビートのサビの主旋律の音量 (`euro_sabi_report` の LEAD_PHRASE の RMS をリフの厚いリードに揃える)
@@ -534,7 +542,7 @@ fn euro_brass_core() -> Instrument {
         (s.unison, s.detune, s.detune_shape, s.spread) = (6, 0.12, 1.6, 0.3);
         (s.uni_mix, s.uni_taper, s.osc2_level) = (0.6, 1.0, 0.3);
         (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.035, 0.25, 0.85, 0.08);
-        (s.noise, s.noise_decay, s.noise_floor) = (0.1, 0.03, 0.5);
+        euro_breath(s);
         let f = &mut s.filter;
         (f.mode, f.cutoff, f.env) = (FilterMode::Lp24, 2500.0, 1.8);
         (f.attack, f.decay, f.sustain) = (0.03, 0.25, 0.4);
@@ -545,7 +553,7 @@ fn euro_brass_core() -> Instrument {
 fn euro_fm_core() -> Instrument {
     layer_inst(Preset::EuroPiano, |s| {
         (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.14, 0.1, 0.06);
-        (s.noise, s.noise_decay, s.noise_floor) = (0.1, 0.03, 0.5);
+        euro_breath(s);
         let f = &mut s.filter;
         (f.mode, f.cutoff, f.env, f.decay) = (FilterMode::Lp24, 5000.0, 2.5, 0.08);
     })
@@ -556,7 +564,7 @@ fn euro_solo_core() -> Instrument {
     layer_inst(Preset::SynthLead, |s| {
         (s.unison, s.detune, s.spread) = (4, 0.1, 0.3);
         (s.glide, s.attack, s.release) = (0.06, 0.01, 0.12);
-        (s.noise, s.noise_decay, s.noise_floor) = (0.3, 0.03, 0.5);
+        euro_breath(s);
         (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 3500.0);
         super::vibrato(s, 5.0, 0.25, 0.2);
     })
@@ -566,6 +574,7 @@ fn euro_stac_core() -> Instrument {
     layer_inst(Preset::EuroLead, |s| {
         (s.unison, s.detune, s.spread, s.osc2_level) = (3, 0.08, 0.3, 0.45);
         (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.09, 0.0, 0.04);
+        euro_breath(s);
         let f = &mut s.filter;
         (f.mode, f.cutoff, f.env, f.decay) = (FilterMode::Lp24, 4000.0, 1.0, 0.06);
     })
@@ -577,6 +586,7 @@ fn euro_stab_core() -> Instrument {
         (s.unison, s.detune, s.spread) = (5, 0.1, 0.3);
         (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.6, 7.0);
         (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.001, 0.18, 0.2, 0.06);
+        euro_breath(s);
         (s.filter.mode, s.filter.env) = (FilterMode::Lp24, 1.5);
     })
 }

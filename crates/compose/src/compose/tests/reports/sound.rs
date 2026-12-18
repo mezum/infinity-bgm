@@ -2651,7 +2651,8 @@ fn melodicdubstep_bass_report() {
 /// B メロ `vox` + B メロだけの層、サビ `lead` + 層) を比べる。(1) `LEAD_PHRASE` のソロ (seed 1〜8): RMS・胴 (200 Hz〜1 kHz)・
 /// 輝き (2〜8 kHz)・倍音の密度・音の埋まり (`fill_db`。ディレイ・リバーブを外して `euro_dry`)・持続の 200–500 / 500–2k の割合 (dB)・
 /// 持続の 6 kHz より上のノイズの割合 (`noise_share`)・L/R 相関・層の数。(2) 曲の中 (seed 1〜3、`lead2` もリフ・サビに数える): 区間での曲との差 (K)・
-/// 帯域 <200 / 200–500 / 500–1k / 1k–5k / >5k・Side − Mid、サビのオケヒの頭 250 ms での主旋律 − オケヒ (200–500 / 全体)。
+/// 帯域 <200 / 200–500 / 500–1k / 1k–5k / >5k・Side − Mid、フレーズの 5 kHz より上のノイズの割合 (`noise_in_secs`)、
+/// サビのオケヒの頭 250 ms での主旋律 − オケヒ (200–500 / 全体)。
 /// `cargo test --release -p ibgm-compose --features reports -- --ignored euro_melody_report --nocapture`
 #[test]
 #[ignore]
@@ -2718,6 +2719,18 @@ fn euro_melody_report() {
                 b[0], b[1], b[2], b[3], b[4]
             );
         }
+        // 曲の中のフレーズでの 5 kHz より上のノイズの割合 (8 分・16 分の連打の頭の息を含む)
+        let g = vec![
+            (vec!["riff"], "synth riff"),
+            (vec!["vox"], "A melo"),
+            (vec!["vox", "vox_dbl"], "B melo"),
+            (lead_stack(&s), "sabi"),
+        ];
+        let ns = noise_in_secs(&s, &g);
+        println!(
+            "seed {seed}: フレーズのノイズ >5k % リフ {:.2} / A メロ {:.2} / B メロ {:.2} / サビ {:.2}",
+            ns[0], ns[1], ns[2], ns[3]
+        );
         // サビのオケヒの頭 250 ms: 主旋律 (lead + 層) − オケヒ (orch + 層)
         let idx = |f: &dyn Fn(&str) -> bool| -> Vec<usize> {
             (0..st.names.len()).filter(|&i| f(&st.names[i])).collect()
