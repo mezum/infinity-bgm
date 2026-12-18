@@ -827,12 +827,12 @@ type Keep = fn(usize, i32) -> bool;
 /// 1 低域の押し出し (`orch_low`)、2 中域の核 (`orch` と `orch_tp`)、3 高域のきらびやかさ (`orch_hi`)、4 頭の金属的な打撃 (`orch_air`)
 const ORCH_LAYERS: [(lead_layers::Layer, Keep); 4] = [
     // 1 低域: 根音と 5 度を 1 オクターブ下に (C2・G2。C1 は 60 Hz より下で切れ、ピッチの落ちのあとに音が抜けて短く聞こえる)。
-    // 軽くデチューンした鋸波 + 同じ高さのサイン、ピッチが上から一瞬で落ちる
+    // 軽くデチューンした鋸波 + 同じ高さのサイン + 半分の量のサブ (C1・G1)、ピッチが上から一瞬で落ちる
     (
         lead_layers::Layer {
             track: "orch_low",
             oct: -1,
-            db: 1.5,
+            db: 2.0,
             gain: 1.0,
             inst: orch_low,
             later: false,
@@ -868,7 +868,7 @@ const ORCH_LAYERS: [(lead_layers::Layer, Keep); 4] = [
         lead_layers::Layer {
             track: "orch_air",
             oct: 2,
-            db: 8.0,
+            db: 10.0,
             gain: 1.0,
             inst: orch_air,
             later: false,
@@ -879,14 +879,16 @@ const ORCH_LAYERS: [(lead_layers::Layer, Keep); 4] = [
 
 fn orch_low() -> Instrument {
     synth(Some(Preset::EuroBrass), |s| {
-        // 鋸波 × 3 を ±10 セント + 同じ高さのサイン (胴。1 オクターブ下のサブだと 60 Hz より下で切れる)。頭の開きは控えめ
-        // (開きすぎると頭だけが大きく、胴が短く聞こえる)
+        // 鋸波 × 3 を ±10 セント + 同じ高さのサイン (胴)。1 オクターブ下のサインのサブは半分だけ (重さを足す。主にすると
+        // 60 Hz より下で切れて、ピッチの落ちのあとに音が抜ける)。頭の開きは控えめ (開きすぎると頭だけが大きく、胴が短く聞こえる)
         (s.detune, s.spread) = (0.1, 0.3);
         (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, 1.0, 0.0);
-        (s.voices, s.attack, s.decay, s.sustain, s.release) = (8, 0.003, 0.7, 0.0, 0.1);
+        (s.sub, s.sub_wave) = (0.5, Wave::Sine);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) =
+            (8, 0.003, 0.8 + ORCH_TAIL, 0.0, 0.1 + ORCH_TAIL);
         let f = &mut s.filter;
         (f.cutoff, f.env, f.attack, f.decay, f.sustain) = (500.0, 1.2, 0.005, 0.25, 0.0);
-        // 頭の打撃: ピッチが 1 オクターブ上から 20 ms ほどで落ちる (長くするとタムに聞こえる)
+        // 頭の打撃: ピッチが 19 半音 (1 オクターブ + 5 度) 上から 20 ms ほどで落ちる (長くするとタムに聞こえる)
         s.env2 = crate::synth::EnvParams {
             attack: 0.0005,
             decay: 0.02,
@@ -896,7 +898,7 @@ fn orch_low() -> Instrument {
         s.mods.push(crate::synth::ModRoute {
             src: crate::synth::ModSrc::Env2,
             dst: crate::synth::ModDst::Pitch,
-            depth: 12.0,
+            depth: 19.0,
         });
     })
 }
@@ -906,16 +908,18 @@ fn orch_tp() -> Instrument {
         // 芯のある音: デチューンなし・中央。ずらした鋸波の代わりに薄いパルスを同じ高さで (鼻にかかった金管の倍音)
         (s.unison, s.spread) = (1, 0.0);
         (s.osc2, s.osc2_level, s.osc2_pitch, s.duty) = (Wave::Pulse, 0.3, 0.0, 0.3);
-        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.003, 0.3, 0.0, 0.1);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) =
+            (4, 0.003, 0.3 + ORCH_TAIL, 0.0, 0.1 + ORCH_TAIL);
         let f = &mut s.filter;
-        (f.cutoff, f.env, f.attack, f.decay, f.sustain) = (2800.0, 2.0, 0.005, 0.2, 0.0);
+        (f.cutoff, f.env, f.attack, f.decay, f.sustain) = (2800.0, 2.5, 0.002, 0.2, 0.0);
     })
 }
 
 fn orch_hi() -> Instrument {
     synth(None, |s| {
         (s.unison, s.detune, s.spread, s.uni_taper, s.uni_mix) = (8, 0.3, 1.0, 0.5, 0.7);
-        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.002, 0.25, 0.0, 0.08);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) =
+            (4, 0.002, 0.25 + ORCH_TAIL, 0.0, 0.08 + ORCH_TAIL);
         (s.filter.mode, s.filter.cutoff, s.filter.reso) = (FilterMode::Lp, 9000.0, 0.1);
     })
 }
@@ -929,8 +933,11 @@ fn orch_air() -> Instrument {
     })
 }
 
+/// オケヒの余韻を伸ばす量 (秒)。芯と、頭の打撃以外の層の減衰・リリースに足す
+const ORCH_TAIL: f32 = 0.15;
+
 /// オケヒのコンプ (閾値 dB, 比, アタック ms, リリース ms, メイクアップ dB)。層ごとに同じ設定でかかる
-const ORCH_COMP: (f32, f32, f32, f32, f32) = (-18.0, 6.0, 15.0, 100.0, 8.0);
+const ORCH_COMP: (f32, f32, f32, f32, f32) = (-18.0, 6.0, 20.0, 100.0, 8.0);
 
 /// `orch` の打を層のトラックに写す (譜面にした後。半音のぶつかりを抜いた後の和音から選ぶ)
 fn orch_layers(s: &mut Draft) {
@@ -958,7 +965,7 @@ fn orch_layers(s: &mut Draft) {
             if let FxSpec::Eq(e) = f {
                 match l.track {
                     // 低域: 40 Hz より上 (1 オクターブ下げた C1 の基音を残す)、厚みは 100 Hz のベルで足す (マスターでは足さない)
-                    "orch_low" => (e.hp, e.mid2, e.mid, e.mid_freq) = (40.0, 0.0, 4.0, 100.0),
+                    "orch_low" => (e.hp, e.mid2, e.mid, e.mid_freq) = (40.0, 0.0, 5.0, 100.0),
                     // 高域: 500 Hz より下を切り、3〜6 kHz を持ち上げ、芯のローパス (7 kHz) を外して 12 kHz まで
                     "orch_hi" => {
                         (e.hp, e.mid, e.mid2_freq, e.mid2, e.lp) =
@@ -1014,8 +1021,10 @@ fn orch(b: &mut Builder) {
         "orch",
         synth(Some(Preset::OrchHit), |s| {
             (s.attack, s.noise, s.noise_decay, s.env2.decay) = (0.003, 0.2, 0.018, 0.035);
+            // 余韻: 減衰・リリースを共通の音色 (0.3 / 0.08 秒) より 0.15 秒長く (層も同じだけ伸ばす)
+            (s.decay, s.release) = (0.3 + ORCH_TAIL, 0.08 + ORCH_TAIL);
             let f = &mut s.filter;
-            (f.cutoff, f.env, f.attack, f.decay) = (1200.0, 2.0, 0.005, 0.11);
+            (f.cutoff, f.env, f.attack, f.decay) = (1200.0, 2.0, 0.002, 0.11);
             for m in &mut s.mods {
                 if m.dst == crate::synth::ModDst::Pitch {
                     m.depth = 0.3;
