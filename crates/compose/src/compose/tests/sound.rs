@@ -2019,21 +2019,17 @@ pub(super) fn lead_feats(pcm: &[f32]) -> LeadFeats {
     // 全音符 (2 小節目) の頭から 0.4 秒後
     let at = (4.0 * 60.0 / 145.0 * 48000.0 + 0.4 * 48000.0) as usize;
     let n = 8192;
-    let seg = &mono[at..at + n];
     let df = 48000.0 / n as f64;
     let tau = std::f64::consts::TAU;
+    let mut re: Vec<f64> = mono[at..at + n]
+        .iter()
+        .enumerate()
+        .map(|(i, &x)| x as f64 * (0.5 - 0.5 * (tau * i as f64 / n as f64).cos()))
+        .collect();
+    let mut im = vec![0.0; n];
+    fft(&mut re, &mut im);
     let mags: Vec<f64> = ((100.0 / df) as usize..(8000.0 / df) as usize)
-        .map(|k| {
-            let w = tau * k as f64 / n as f64;
-            let (mut re, mut im) = (0f64, 0f64);
-            for (i, &x) in seg.iter().enumerate() {
-                let h = 0.5 - 0.5 * (tau * i as f64 / n as f64).cos();
-                let (s, c) = (w * i as f64).sin_cos();
-                re += x as f64 * h * c;
-                im -= x as f64 * h * s;
-            }
-            re * re + im * im
-        })
+        .map(|k| re[k] * re[k] + im[k] * im[k])
         .collect();
     let mx = mags.iter().cloned().fold(0.0, f64::max);
     let density = mags.iter().filter(|&&p| p > mx * 1e-4).count() as f64 * df;
@@ -2463,19 +2459,15 @@ pub(super) fn sustain_power(pcm: &[f32], lo: f64, hi: f64) -> Vec<Vec<f64>> {
     let tau = std::f64::consts::TAU;
     (0..4)
         .map(|w| {
-            let seg = &mono[at + w * n..at + (w + 1) * n];
+            let mut re: Vec<f64> = mono[at + w * n..at + (w + 1) * n]
+                .iter()
+                .enumerate()
+                .map(|(i, &x)| x as f64 * (0.5 - 0.5 * (tau * i as f64 / n as f64).cos()))
+                .collect();
+            let mut im = vec![0.0; n];
+            fft(&mut re, &mut im);
             ((lo / df) as usize..(hi / df) as usize)
-                .map(|k| {
-                    let om = tau * k as f64 / n as f64;
-                    let (mut re, mut im) = (0f64, 0f64);
-                    for (i, &x) in seg.iter().enumerate() {
-                        let h = 0.5 - 0.5 * (tau * i as f64 / n as f64).cos();
-                        let (sn, c) = (om * i as f64).sin_cos();
-                        re += x as f64 * h * c;
-                        im -= x as f64 * h * sn;
-                    }
-                    (re * re + im * im).max(1e-30)
-                })
+                .map(|k| (re[k] * re[k] + im[k] * im[k]).max(1e-30))
                 .collect()
         })
         .collect()

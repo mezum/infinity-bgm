@@ -214,6 +214,34 @@ pub(super) fn measure(pcm: &[f32]) -> Mix {
     }
 }
 
+/// 基数 2 の FFT (その場で。長さは 2 の冪)。窓を掛けたパワースペクトルの計測用
+pub(super) fn fft(re: &mut [f64], im: &mut [f64]) {
+    let n = re.len();
+    let tau = std::f64::consts::TAU;
+    let bits = n.trailing_zeros();
+    for i in 0..n {
+        let j = i.reverse_bits() >> (usize::BITS - bits);
+        if j > i {
+            re.swap(i, j);
+            im.swap(i, j);
+        }
+    }
+    let mut len = 2;
+    while len <= n {
+        for st in (0..n).step_by(len) {
+            for k in 0..len / 2 {
+                let (s, c) = (-tau * k as f64 / len as f64).sin_cos();
+                let (a, b) = (st + k, st + k + len / 2);
+                let (tr, ti) = (re[b] * c - im[b] * s, re[b] * s + im[b] * c);
+                (re[b], im[b]) = (re[a] - tr, im[a] - ti);
+                re[a] += tr;
+                im[a] += ti;
+            }
+        }
+        len <<= 1;
+    }
+}
+
 /// 1 トラックだけの短い譜面を描画する (master は素通し・音量 1)。`clip` は clips の 1 行 (`{ notes: ... }`)
 pub(super) fn render_one(
     inst: &str,
