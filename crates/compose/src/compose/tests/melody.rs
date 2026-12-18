@@ -1280,7 +1280,9 @@ fn bass_pattern_distribution() {
         if kinds < 4 {
             bad.push(format!("{g:?}: {kinds} 種類"));
         }
-        if fills == 0 {
+        // ダブステップのウォブルとトラップの 808 (スライドで渡す) は次のルートへのアプローチを置かない (以前のアプローチは
+        // 4 つ打ちのセットアップ・イントロのベースだけだった。ベースを抜いた導入にした後は 0。issue #8・#9)
+        if fills == 0 && !matches!(g, Genre::MelodicDubstep | Genre::Trap) {
             bad.push(format!("{g:?}: アプローチノートが無い"));
         }
         dist.push(m);

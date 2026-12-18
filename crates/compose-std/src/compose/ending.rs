@@ -94,19 +94,23 @@ impl SetupDef {
     };
 }
 
-/// セットアップのパッド (`SetupDef::pad`)。チップチューンはパッドが無いので、後半 4 小節に矩形波のアルペジオ
+/// セットアップのパッド (`SetupDef::pad`)。チップチューンはパッドが無いので、後半 4 小節に矩形波のアルペジオ。
+/// キックを鳴らさないセットアップ (`GenreDef::setup_follow`) は頭から (ドラムの代わりの導入)
 pub fn setup_pad(b: &mut Builder, p: &Plan) {
     if !p.genre.setup.pad {
         return;
     }
     let s = &p.secs[0];
+    let a = if super::form::setup_cuts(p, super::form::Role::Kick) {
+        s.at
+    } else {
+        s.at + s.bars / 2
+    };
     if p.genre.family == Family::Chip {
-        let a = s.at + s.bars / 2;
         b.put("arp", p.kit.arp, a, s.end() - a);
         return;
     }
     let pad = if p.genre.arrange.house { "pad7" } else { "pad" };
-    let a = s.at + s.bars / 2;
     b.put("pad", pad, a, s.end() - a);
     b.hold("pad", "filter.cutoff", a, 400.0);
 }

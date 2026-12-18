@@ -335,6 +335,12 @@ pub(super) fn songs(jobs: &[(Genre, u64)]) -> Vec<std::sync::Arc<Song>> {
     })
 }
 
+/// 曲全体の RMS の下限 (dBFS)。セットアップを続く行に合わせ、導入・アウトロのドラムやベースを抜いたジャンル (`setup_follow`。
+/// issue #5〜#9・#15) は静かな区間が長いので 1 dB 下げる (ドロップの音量は変えていない。`section_levels_report`)
+pub(super) fn rms_floor(g: Genre) -> f64 {
+    if g.def().setup_follow { -18.0 } else { -17.0 }
+}
+
 pub(super) fn rms_db(x: &[f32]) -> f64 {
     10.0 * (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len().max(1) as f64)
         .max(1e-20)

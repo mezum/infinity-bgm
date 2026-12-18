@@ -29,7 +29,7 @@ fn kick_bars(s: &crate::score::Score) -> Vec<(u32, String)> {
 }
 
 /// フューチャーベースの形 (20 曲、docs/genres/future-bass.md): 140〜152 BPM、2:00〜5:00。ドロップとヴァースはハーフタイム
-/// (4 つ打ちのキック `four` が無い)、ビルド・セットアップ・イントロは 4 つ打ちのまま。和音のトラックはスーパーソーで、
+/// (4 つ打ちのキック `four` が無い)、ビルドは 4 つ打ちのまま、セットアップ・イントロ・アウトロにキックは無い (issue #7・#9)。和音のトラックはスーパーソーで、
 /// ステップ型 LFO → 音量の深さがドロップで 0.5 以上・ヴァースで 0。ドロップに和音があり、パッドは無い。
 /// ハーフタイムの区間にハットのロールがある。同じ seed で同じ譜面
 #[test]
@@ -56,7 +56,10 @@ fn future_bass_shape() {
         for (bar, clip) in kick_bars(&s) {
             let Some(x) = sec_of(&s, bar) else { continue };
             let half = matches!(x.kind, K::Drop | K::Verse);
-            let four = matches!(x.kind, K::Build | K::Setup | K::Intro);
+            let four = x.kind == K::Build;
+            if matches!(x.kind, K::Setup | K::Intro | K::Outro) {
+                bad.push(format!("{seed}: {} の {bar} 小節にキック {clip}", x.name));
+            }
             if half && clip == "four" {
                 bad.push(format!("{seed}: {} の {bar} 小節が 4 つ打ち", x.name));
             }

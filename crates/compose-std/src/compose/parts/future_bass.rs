@@ -125,11 +125,15 @@ pub fn four_floor_part(part: Part) -> bool {
     )
 }
 
-/// 4 つ打ちのまま残すセクション (ビルドと、前後の曲と重ねるセットアップ・イントロ・アウトロ) の (開始, 終了) 小節
+/// 4 つ打ちのまま残すセクション (ビルドと、前後の曲と重ねるセットアップ・イントロ・アウトロ) の (開始, 終了) 小節。
+/// セットアップを続く行に合わせるジャンル (`GenreDef::setup_follow`) はビルドだけ (セットアップ・イントロ・アウトロの
+/// 行の `plays` で残した役もハーフタイムに。ロールを置く小節 ([`four_floor_part`]) は変えない)
 fn four_floor(p: &Plan) -> Vec<(u32, u32)> {
+    let edge =
+        |x: Part| p.genre.setup_follow && matches!(x, Part::Setup | Part::Intro | Part::Outro);
     p.secs
         .iter()
-        .filter(|s| four_floor_part(s.part))
+        .filter(|s| four_floor_part(s.part) && !edge(s.part))
         .map(|s| (s.at, s.end()))
         .collect()
 }

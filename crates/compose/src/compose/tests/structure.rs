@@ -62,9 +62,15 @@ fn generate_roundtrip_and_structure() {
             for w in s.sections.windows(2) {
                 assert_eq!(w[0].at + w[0].bars, w[1].at);
             }
-            // intro の頭からキックが鳴る (ビートが明確)
+            // intro の頭からキックが鳴る (ビートが明確)。セットアップを続く行に合わせてキックを抜くジャンル (`setup_follow`。
+            // issue #7〜#9・#15) は除く
             let kick = s.tracks.iter().find(|t| t.name == "kick").unwrap();
-            assert_eq!(kick.clips[0].at, Pos::START);
+            if !form::setup_cuts(
+                &plan_for(g.def(), seed, &Options::default()),
+                form::Role::Kick,
+            ) {
+                assert_eq!(kick.clips[0].at, Pos::START);
+            }
             // clip の使い回し: 配置数に比べて clip が少なく、巨大な clip が無い
             let placements: usize = s.tracks.iter().map(|t| t.clips.len()).sum();
             assert!(s.clips.len() < placements, "{g:?} {seed}");
@@ -566,13 +572,19 @@ fn intro_outro_kinds() {
                 .collect();
             for sec in &s.sections {
                 // 構成の雛形で 4 つ打ちでない行 (`Trick::Breaks`。breakbeat-hardcore のイントロ・アウトロ。ユーザーの決定
-                // 2026-12-17) は毎拍を見ない (DJ の繋ぎはセットアップの 4 つ打ちで)
-                if p.secs
-                    .iter()
-                    .find(|x| x.at == sec.at)
-                    .and_then(|x| x.tpl)
-                    .is_some_and(|t| t.has(form::Trick::Breaks))
-                {
+                // 2026-12-17) と、キックを抜く行 (`plays`) は毎拍を見ない。セットアップは続く行に合わせるとき
+                // (`setup_follow` でキックを抜く・続く行が `Breaks`。issue #7〜#9・#11・#15、ユーザーの決定 2026-12-19) は見ない
+                let Some(i) = p.secs.iter().position(|x| x.at == sec.at) else {
+                    continue;
+                };
+                let breaks = |i: usize| {
+                    p.secs
+                        .get(i)
+                        .and_then(|x| x.tpl)
+                        .is_some_and(|t| t.has(form::Trick::Breaks))
+                };
+                let setup_free = i == 0 && (form::setup_cuts(&p, form::Role::Kick) || breaks(1));
+                if breaks(i) || tpl_cuts(&p, i, form::Role::Kick) || setup_free {
                     continue;
                 }
                 let a = (sec.at as i64 - 1) * 4;
@@ -605,6 +617,99 @@ fn intro_outro_kinds() {
     }
     for (g, (_, o)) in &kinds {
         assert!(o.len() >= 3, "{g}: {o:?}");
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 4 つ打ちでない導入のジャンル (issue #7〜#9・#11・#15、ユーザーの決定 2026-12-19): セットアップ・イントロ (synthwave
+/// 以外はアウトロも) に、4 拍とも拍頭にキックのある小節が無い。`cargo test --release lead_in_not_four_floor -- --nocapture`
+/// で区間ごとのキックのある小節の数を出す
+#[test]
+fn lead_in_not_four_floor() {
+    use Genre::*;
+    let mut bad = vec![];
+    for g in [
+        FutureBass,
+        MelodicDubstep,
+        Trap,
+        BreakbeatHardcore,
+        Synthwave,
+    ] {
+        if !heavy_genres().contains(&g) {
+            continue;
+        }
+        // (区間の小節, キックのある小節, 4 つ打ちの小節) をセットアップ・イントロ・アウトロごとに
+        let mut n = [(0, 0, 0); 3];
+        for seed in 1..=30 {
+            let s = generate(g, seed, &Options::default());
+            let kicks: BTreeSet<i64> = stats::expand(&s, "kick")
+                .iter()
+                .map(|e| (e.beat * 4.0).round() as i64)
+                .collect();
+            for sec in &s.sections {
+                let k = match sec.kind {
+                    SectionKind::Setup => 0,
+                    SectionKind::Intro => 1,
+                    SectionKind::Outro if g != Synthwave => 2,
+                    _ => continue,
+                };
+                for bar in sec.at..sec.at + sec.bars {
+                    let a = (bar as i64 - 1) * 16;
+                    let any = kicks.range(a..a + 16).next().is_some();
+                    let four = (0..4).all(|b| kicks.contains(&(a + b * 4)));
+                    n[k].0 += 1;
+                    n[k].1 += any as u32;
+                    n[k].2 += four as u32;
+                    if four {
+                        bad.push(format!(
+                            "{g:?} {seed}: {} の {bar} 小節が 4 つ打ち",
+                            sec.name
+                        ));
+                    }
+                }
+            }
+        }
+        println!(
+            "{g:?}: (小節, キックのある小節, 4 つ打ち) セットアップ {:?} / イントロ {:?} / アウトロ {:?}",
+            n[0], n[1], n[2]
+        );
+    }
+    assert!(bad.is_empty(), "{}", bad[..bad.len().min(20)].join("\n"));
+}
+
+/// 導入のベースが出たり消えたりしない (issue #5・#6): セットアップを続く行に合わせるジャンル (`setup_follow`) で、
+/// セットアップ → 次のセクション → その次のセクションのベースの有無が「有 → 無 → 有」にならない
+#[test]
+fn lead_in_bass_steady() {
+    let mut bad = vec![];
+    for g in heavy_genres().into_iter().filter(|g| g.def().setup_follow) {
+        let mut seen = [0usize; 2];
+        for seed in 1..=60 {
+            let s = generate(g, seed, &Options::default());
+            let ev: Vec<f64> = ["bass", "sub", "tri"]
+                .iter()
+                .flat_map(|t| stats::expand(&s, t))
+                .map(|e| e.beat)
+                .collect();
+            let has = |i: usize| {
+                let x = &s.sections[i];
+                let a = (x.at - 1) as f64 * 4.0;
+                ev.iter()
+                    .any(|&b| (a..a + x.bars as f64 * 4.0).contains(&b))
+            };
+            let v = [has(0), has(1), has(2)];
+            seen[v[0] as usize] += 1;
+            if v == [true, false, true] {
+                bad.push(format!(
+                    "{g:?} {seed}: ベースが セットアップ → {} で消え、{} で戻る",
+                    s.sections[1].name, s.sections[2].name
+                ));
+            }
+        }
+        println!(
+            "{g:?}: セットアップのベース 無 {} / 有 {}",
+            seen[0], seen[1]
+        );
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
@@ -987,13 +1092,17 @@ fn tail_link_avoids_semitone_clash() {
 #[test]
 fn setup_percussion_and_bass() {
     const PERC: &[&str] = &[
-        "kick", "kick_sc", "hat", "ohat", "clap", "snare", "perc", "shaker", "crash",
+        // brk: ブレイクビーツの層 (breakbeat-hardcore のセットアップ。issue #11)
+        "kick", "kick_sc", "hat", "ohat", "clap", "snare", "perc", "shaker", "crash", "brk",
     ];
     let mut bad = vec![];
-    let (mut pickups, mut basses, mut seconds) = (0, 0, 0);
+    let (mut pickups, mut basses, mut seconds, mut cut) = (0, 0, 0, 0);
     for g in heavy_genres() {
         for seed in 1..=60 {
             let s = generate(g, seed, &Options::default());
+            // 続く行に合わせて抜く役 (`setup_follow`。issue #5〜#9・#15)
+            let plan = plan_for(g.def(), seed, &Options::default());
+            let cuts = |r: form::Role| form::setup_cuts(&plan, r);
             let first = &s.sections[0];
             assert_eq!(
                 (first.kind, first.at, first.bars, first.name.as_str()),
@@ -1039,6 +1148,10 @@ fn setup_percussion_and_bass() {
                     continue;
                 }
                 let name = t.name.as_str();
+                // 抜いた役のトラックは鳴らない
+                if form::Role::of(name).is_some_and(cuts) {
+                    bad.push(format!("{g:?} {seed}: 抜いた役の {name} が鳴る"));
+                }
                 if matches!(name, "bass" | "sub" | "tri") {
                     has_bass = true;
                     // 根音が動かない曲だけ 4・8 小節目 (13〜16・29〜32 拍目) に続く区間のベースに出てくる 2 つ目の音、
@@ -1083,11 +1196,11 @@ fn setup_percussion_and_bass() {
                     continue;
                 }
                 // セットアップの中身をジャンルが決める (docs/form_per_genre.md 0 章の決定 1): パッドは後半 4 小節だけ
-                // (パッドの無いチップチューンの系統は矩形波のアルペジオ)
+                // (パッドの無いチップチューンの系統は矩形波のアルペジオ)。キックを抜いたセットアップは頭から
                 let pad = g.def().setup.pad
                     && (matches!(name, "pad" | "pad7")
                         || name == "arp" && g.def().family == Family::Chip)
-                    && ev.iter().all(|&b| b >= 16.0);
+                    && (cuts(form::Role::Kick) || ev.iter().all(|&b| b >= 16.0));
                 let ok = pad
                     || PERC.contains(&name)
                     || name.starts_with("rev_")
@@ -1107,7 +1220,9 @@ fn setup_percussion_and_bass() {
                     pickups += 1;
                 }
             }
-            basses += has_bass as usize;
+            // ベースは鳴る (続く行がベースを抜くセットアップは鳴らないので、その曲も数に入れる)
+            basses += (has_bass || cuts(form::Role::Bass)) as usize;
+            cut += cuts(form::Role::Bass) as usize;
         }
     }
     let n = heavy_genres().len() * 60;
@@ -1115,9 +1230,10 @@ fn setup_percussion_and_bass() {
         "セットアップの最後の小節のアウフタクト: {pickups} / {n} 曲、ベース {basses} / {n} 曲、2 種類以上の音 {seconds} / {n} 曲"
     );
     assert_eq!(basses, n);
-    // 全ジャンルを合わせた割合の判定は、IBGM_GENRES で絞ったときは飛ばす
+    // 全ジャンルを合わせた割合の判定は、IBGM_GENRES で絞ったときは飛ばす。ベースを抜いたセットアップ (`setup_cuts`) は数えない
     if all_heavy() {
-        assert!(seconds * 10 >= n * 9, "2 種類以上の音 {seconds} / {n}");
+        let m = n - cut;
+        assert!(seconds * 10 >= m * 9, "2 種類以上の音 {seconds} / {m}");
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

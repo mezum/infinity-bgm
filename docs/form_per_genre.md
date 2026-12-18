@@ -822,3 +822,20 @@ deep-house・tech-house・french-house・nu-disco・acid-house の「最後で�
   detroit-techno 32 / 32 は入る)。
 - 同じ issue の残りの点 (acid-house のブレイクの編成、deep-house のセットアップのクラップ、nu-disco のギターの役) は各ジャンルの文書。
   `form::Role::of` に `gtr`・`gtr2` (和音の役) を足した (nu-disco.md 14 章)。
+
+## 19. セットアップを続く行に合わせる (2026-12-19、issue #5〜#9・#11・#15)
+
+- 決定 (ユーザー、2026-12-19): セットアップは 8 小節のまま中身を変える (長さとプレイヤーのクロスフェードは変えない)。future-bass・
+  melodic-dubstep・trap・breakbeat-hardcore・synthwave の導入を 4 つ打ちにしない (ジャンルごとに表から決める)。イントロ・アウトロも
+  issue の修正方針の範囲で 4 つ打ちをやめる (synthwave はセットアップとイントロだけ)。
+- 共通の下地 `GenreDef::setup_follow` (既定 false、出力不変): 立てたジャンルは
+  - セットアップで、続くセクションの雛形の行の `plays` に無いキック・ハット・クラップ・ベース・和音の役を鳴らさない
+    (`form::setup_cuts`。キックを抜くときはセットアップのパッドを頭から)。
+  - キックを抜いたアウトロの行では、曲尾の締めの一打 (`final_hit`) のキックも置かない。
+  - ビルドのベースは、直前の行がベースを抜いていれば続けない (`prev_bass`)。
+  - ドラムを抜いた行では左に振った鍵盤を中央に寄せる (ブレイクと同じ)。
+- 立てたジャンル: future-bass (#7)・melodic-dubstep (#8)・trap (#9)・synthwave (#15)・prog-house (#5)・minimal-techno (#6)。
+  breakbeat-hardcore (#11) はセットアップを自前でブレイクビーツにした (行の `plays` は変えない)。
+- 曲全体の RMS の下限は、`setup_follow` のジャンルだけ -18 dBFS (静かな導入・アウトロが長い。ドロップの音量は変えていない)。
+- 検査: `lead_in_not_four_floor`・`lead_in_bass_steady`・`proghouse_arp_rows`・`setup_percussion_and_bass` (抜いた役が鳴らない)。
+  区間ごとの音量は `cargo test --release -p ibgm-compose --features reports -- --ignored section_levels_report --nocapture`。

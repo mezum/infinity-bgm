@@ -37,6 +37,52 @@ fn climax_report() {
     }
 }
 
+/// 曲頭の導入・イントロとドロップの音量と低域 (`cargo test --release -- --ignored section_levels_report --nocapture`。
+/// issue #5〜#9・#11・#15 の計測の追試)。seed 42 で、セットアップ・最初のイントロ・最初のドロップ・アウトロの区間全体の
+/// RMS と 120 Hz 以下 (2 段の Butterworth) の RMS (dBFS)。`IBGM_GENRES` で絞れる (既定は issue の 7 ジャンル)
+#[test]
+#[ignore]
+fn section_levels_report() {
+    use super::super::common::{heavy_genres, lowpass, rms_db};
+    use crate::score::SectionKind as K;
+    let gs: Vec<Genre> = if std::env::var("IBGM_GENRES").is_ok() {
+        heavy_genres()
+    } else {
+        use Genre::*;
+        vec![
+            ProgHouse,
+            MinimalTechno,
+            FutureBass,
+            MelodicDubstep,
+            Trap,
+            BreakbeatHardcore,
+            Synthwave,
+        ]
+    };
+    println!("| ジャンル | 区間 | 小節 | RMS | 低域 |");
+    println!("|---|---|---|---|---|");
+    for g in gs {
+        let r = crate::render(&generate(g, 42, &Options::default())).unwrap();
+        for kind in [K::Setup, K::Intro, K::Drop, K::Outro] {
+            let Some(s) = r.meta.sections.iter().find(|s| s.kind == kind) else {
+                continue;
+            };
+            let (a, e) = (
+                r.meta.bars[s.bar as usize - 1] as usize,
+                r.meta.bars[(s.bar + s.bars) as usize - 1] as usize,
+            );
+            let pcm = &r.pcm[2 * a..2 * e];
+            let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
+            println!(
+                "| {g:?} | {kind:?} | {} | {:.1} | {:.1} |",
+                s.bar,
+                rms_db(pcm),
+                rms_db(&lowpass(&mono, 120.0))
+            );
+        }
+    }
+}
+
 /// DJ の繋ぎ目の比較 (`cargo test --release -- --ignored dj_pairs_report --nocapture`): 前の曲に合わせて作った 201 曲の
 /// 連なり (200 組) と、独立に作った 201 曲の連なりで、テンポ差・音程のずれ (セント)・キーの関係・重なる区間の
 /// コードの半音の衝突、キーとテンポのばらつきを比べる

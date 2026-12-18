@@ -18,8 +18,8 @@ docs/new_genres.md N3.9 の案を出発点に、実装の値で直したもの (
 
 - `Family::Dance`、drop_break。ビルド 8 小節が主 (`build16` 0.1)、ダブルドロップ 0.25、落ちサビ 0.15、ドロップ直前の無音 (1〜2 拍) 0.6。
   フェイクドロップ (`fake`) は 0 (谷の FakeBuild からは出る)。谷はブレイク 8 / 16・グルーヴ 8・フェイクビルド。
-- **ハーフタイムはドロップとヴァース (とブレイク・落ちサビ) の両方** (ユーザーの決定)。ビルドと、前後の曲と重ねるセットアップ・イントロ・
-  アウトロは 4 つ打ちのまま (`half_time` が 4 つ打ちで組んだ編曲を差し替える。melodicdubstep と同じ形)。
+- **ハーフタイムはドロップとヴァース (とブレイク・落ちサビ) の両方** (ユーザーの決定)。ビルドは 4 つ打ちのまま (`half_time` が 4 つ打ちで組んだ編曲を差し替える。melodicdubstep と同じ形)。
+  セットアップ・イントロ・アウトロは 2026-12-19 からキック無し (11 章)。
 - アウトロに他ジャンル用のハーフタイムの型は使わない (melodicdubstep と同じ表)。
 
 ## 3. コード進行
@@ -81,8 +81,8 @@ docs/new_genres.md N3.9 の案を出発点に、実装の値で直したもの (
 
 - 作曲だけ: `IBGM_TEST_JOBS=8 scripts/heavy.sh cargo test --release -p ibgm-compose -- --test-threads=8 --skip tests::render`。
   描画: `IBGM_GENRES=future-bass ... tests::render`。
-- `future_bass_shape` (20 曲): 140〜152 BPM、2:00〜5:00、和音が Supersaw、ドロップ・ヴァースに 4 つ打ちのキックが無く、ビルド・セットアップ・
-  イントロは 4 つ打ち、ドロップ (フェイクを除く) に和音がありパッドが無い、うねりの深さがドロップ 0.5 以上・ヴァース 0、ハットのロールがある、同じ seed で同じ譜面。
+- `future_bass_shape` (20 曲): 140〜152 BPM、2:00〜5:00、和音が Supersaw、ドロップ・ヴァースに 4 つ打ちのキックが無く、ビルドは 4 つ打ち、
+  セットアップ・イントロ・アウトロにキックが無い (11 章)、ドロップ (フェイクを除く) に和音がありパッドが無い、うねりの深さがドロップ 0.5 以上・ヴァース 0、ハットのロールがある、同じ seed で同じ譜面。
 - `future_bass_character` (30 曲、同じ seed の melodicdubstep と比べる): 9.3 の決め手 (和音が旋律を担う割合は 11.6)。
 - `future_bass_drop_rhythm` (30 曲、trap・melodic-dubstep と比べる): ドロップの和音のリズムと旋律 (11 章)。
 - `future_bass_loudness` (seed 1〜12 と 42・20261210)。
@@ -727,3 +727,18 @@ future-bass 2) で underrun 0・xrun 0。
 - [S13] SoundBridge「Make future bass chords from scratch」 https://soundbridge.io/en/make-future-bass-chords-from-scratch
 - [S14] Splice「How to make drum patterns for different genres」 (Jersey club のトレシージョ、検索の抜粋) https://splice.com/blog/drum-patterns-different-genres/
 - [S15] Rolling Stone「Future bass: get familiar with EDM's sound of 2017」 (検索の抜粋のみ) https://www.rollingstone.com/music/features/future-bass-get-familiar-with-edms-sound-of-2017-w466963
+
+## 11. セットアップ・イントロ・アウトロを 4 つ打ちから外す (2026-12-19、issue #7)
+
+- 以前はセットアップ・イントロ・アウトロが共通の 4 つ打ち (`dance_setup`・`dance_intro`・`dance_outro` と `four_floor_part`) で、
+  ハーフタイムのドロップより低域が大きかった (seed 42 の低域: セットアップ -15.2・イントロ -15.3・ドロップ -17.7 dB)。
+- 雛形の行に `plays` を付けた (構成の回答 5 回目の表): 型 1 のイントロは和音・主旋律・アルペジオ・FX (キック抜きの豊かなコード)、
+  アウトロは和音と FX (コードの残響)。型 2 のイントロはハット・クラップ・和音・主旋律・アルペジオ・FX (明るいプラックと薄いビート)、
+  アウトロは和音・主旋律・アルペジオ・FX (プラックと和音)。宣言のエネルギーは表の 2 (型 2 のイントロは上限 3)。
+- `GenreDef::setup_follow` で、セットアップ 8 小節も続くイントロの行に合わせる (キック・ベースを鳴らさず、パッドを頭から。長さと
+  プレイヤーのクロスフェードは変えない。docs/form_per_genre.md 17 章)。
+- ドラムから始めるイントロ (`DrumsFirst`。パッドが後半だけ) と、ドラムだけのアウトロ (`BeatOnly`) は行の `plays` と合わないので外した。
+- 4 つ打ちのキックの区間 (`four_floor`) はビルドだけになった。
+- 結果 (seed 42、`section_levels_report`): RMS / 低域 はセットアップ -33.0 / -63.2、イントロ -20.8 / -35.4、ドロップ -15.1 / -17.8、
+  アウトロ -23.9 / -39.3 dB。曲全体の RMS の下限は -18 dBFS にした (静かな導入が長い。`rms_floor`)。
+- 検査: `lead_in_not_four_floor` (セットアップ・イントロ・アウトロに 4 拍ともキックのある小節が無い)、`future_bass_shape`。

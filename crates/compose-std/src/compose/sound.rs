@@ -2698,8 +2698,13 @@ pub fn stereo(b: &mut Builder, p: &Plan) {
             t.pan = x;
         }
     }
-    // ブレイク・落ちサビ (鍵盤が主題で、左右の相手がいない) は鍵盤を中央に寄せる
+    // ブレイク・落ちサビ (鍵盤が主題で、左右の相手がいない) は鍵盤を中央に寄せる。導入・アウトロのドラムを抜いた行
+    // (`GenreDef::setup_follow`。issue #8) も同じ
     let end = p.secs.last().map_or(0, |x| x.end());
+    let drumless = |x: &super::Sec| {
+        p.genre.setup_follow
+            && super::form::plays_of(p, x).is_some_and(|r| !r.contains(&super::form::Role::Kick))
+    };
     // ノートの無い keys (finish で消える) にオートメーションを置くと残ってしまう
     let keys = b
         .tracks
@@ -2708,7 +2713,7 @@ pub fn stereo(b: &mut Builder, p: &Plan) {
     for sec in p
         .secs
         .iter()
-        .filter(|x| matches!(x.part, super::Part::Quiet | super::Part::Break))
+        .filter(|x| matches!(x.part, super::Part::Quiet | super::Part::Break) || drumless(x))
     {
         if keys {
             b.hold("keys", "pan", sec.at, 0.0);
