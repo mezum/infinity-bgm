@@ -375,6 +375,7 @@ fn synthwave_source() {
 ///   鳴り、最後のサビの直前 (ビルドを挟む) にブレイクがある。器楽型の 5 割以上の曲で後半にサックスのソロ
 /// - 器楽型の 2〜5 割 (回答 6: 3〜4 割) はリフが主役: どのドロップにも主題 (lead) が無く、全小節でリフ (`stab_loop`) が
 ///   鳴り、和音 (`chords`) はブラス
+/// - issue #15: 器楽型のビルドにスネアロール (`roll*`・ピッチのランプ) が無くタムがある
 ///
 /// `--nocapture` で値を出す
 #[test]
@@ -387,6 +388,7 @@ fn synthwave_spec() {
     let (mut modulated, mut toms, mut sax) = (0, 0, 0);
     let (mut inst, mut inst_sax, mut outro_sax, mut inst_riff) = (0, 0, 0, 0);
     let (mut outro_notes, mut accents) = ((0, 0), (0u32, 0u32));
+    let mut builds = (0u32, 0u32);
     let mut where_: BTreeMap<String, usize> = BTreeMap::new();
     let mut bad = vec![];
     for seed in 1..=n {
@@ -411,6 +413,31 @@ fn synthwave_spec() {
                 .map(|t| t.name.as_str())
                 .collect();
             bad.push(format!("{seed}: リバーブ {reverbs} 本 {names:?}"));
+        }
+        // issue #15: 器楽型のビルドはスネアロール (32 分・ピッチ上昇) でなくタムロール
+        let on = |track: &str, lo: u32, hi: u32, f: &dyn Fn(&crate::score::Placement) -> bool| {
+            s.tracks
+                .iter()
+                .filter(|t| t.name == track)
+                .flat_map(|t| &t.clips)
+                .any(|c| (lo..hi).contains(&c.at.bar) && f(c))
+        };
+        for w in s.sections.windows(2) {
+            let (x, e) = (&w[0], w[0].at + w[0].bars);
+            if x.name.starts_with("build") {
+                builds.0 += 1;
+                let snare_roll = on("snare", x.at, e, &|c| {
+                    c.clip.starts_with("roll") || c.param.as_deref() == Some("tune")
+                });
+                let toms = on("toms", x.at, e, &|c| c.param.is_none());
+                builds.1 += (!snare_roll && toms) as u32;
+                if snare_roll || !toms {
+                    bad.push(format!(
+                        "{seed}: ビルド {} (スネアロール {snare_roll}・タム {toms})",
+                        x.at
+                    ));
+                }
+            }
         }
         let has_sax = s.tracks.iter().any(|t| t.name == "sax");
         if !s.sections.iter().any(|x| x.name.starts_with("A melo")) {
@@ -546,6 +573,13 @@ fn synthwave_spec() {
         "アウトロでサックスが鳴る曲 {:.2} (前半 / 後半の発音 {outro_notes:?})・器楽型のうちリフが主役 {inst_riff} / {inst}・3 度のアクセントの 4 小節 {accents:?}",
         f(outro_sax)
     );
+    println!(
+        "タムロールのビルド (スネアロール無し) {} / {}",
+        builds.1, builds.0
+    );
+    if builds.0 == 0 {
+        bad.push("器楽型のビルドが無い".into());
+    }
     // 3 度は 4 小節に 1 回の目安 (和音がスケールの中の三和音の小節だけなので、半分以上)
     if accents.0 * 2 < accents.1 {
         bad.push(format!("リフの 3 度のアクセント {accents:?}"));
