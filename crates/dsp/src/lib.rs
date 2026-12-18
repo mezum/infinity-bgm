@@ -19,19 +19,30 @@ pub enum FilterMode {
     Bp,
     /// 24 dB/oct のローパス (`lp` の後に Butterworth の 2 段目を重ねる。レゾナンスは 1 段目だけ)
     Lp24,
+    /// ノッチ (カットオフの谷。`lp` + `hp`。谷の幅は reso で狭まる)
+    Notch,
+    /// コム (シンセだけ。カットオフの整数倍に山。[`Svf`] では素通し)
+    Comb,
+    /// フォルマント (シンセだけ。母音の並列のバンドパス。[`Svf`] では素通し)
+    Formant,
 }
 
 impl FilterMode {
     /// 全種類 (譜面の名前は `NAMES`)
-    pub const ALL: [FilterMode; 5] = [
+    pub const ALL: [FilterMode; 8] = [
         FilterMode::Off,
         FilterMode::Lp,
         FilterMode::Hp,
         FilterMode::Bp,
         FilterMode::Lp24,
+        FilterMode::Notch,
+        FilterMode::Comb,
+        FilterMode::Formant,
     ];
-    /// 譜面の名前 (`ALL` の順)。エフェクトのパラメータの選択肢 (`Param::Choice`) に使う
-    pub const NAMES: &[&str] = &["off", "lp", "hp", "bp", "lp24"];
+    /// 譜面の名前 (`ALL` の順)。シンセの `filter.mode` の選択肢
+    pub const NAMES: &[&str] = &["off", "lp", "hp", "bp", "lp24", "notch", "comb", "formant"];
+    /// [`Svf`] だけで作れるもの (`NAMES` の頭。エフェクト `filter` の選択肢)
+    pub const SVF_NAMES: &[&str] = Self::NAMES.split_at(6).0;
 
     pub fn from_name(s: &str) -> Option<FilterMode> {
         Self::NAMES
@@ -51,18 +62,21 @@ pub enum LfoWave {
     /// 上昇ランプ
     Saw,
     Square,
+    /// サンプル & ホールド: 1 周期ごとに -1〜1 の乱数で一定 (周期の番号と種から決まる。[`Lfo::at`] は種と周期の通し番号を使う)
+    Random,
 }
 
 impl LfoWave {
     /// 全種類 (譜面の名前は `name`)
-    pub const ALL: [LfoWave; 4] = [
+    pub const ALL: [LfoWave; 5] = [
         LfoWave::Sine,
         LfoWave::Triangle,
         LfoWave::Saw,
         LfoWave::Square,
+        LfoWave::Random,
     ];
     /// 譜面の名前 (`ALL` の順)。エフェクトのパラメータの選択肢 (`Param::Choice`) に使う
-    pub const NAMES: &[&str] = &["sine", "triangle", "saw", "square"];
+    pub const NAMES: &[&str] = &["sine", "triangle", "saw", "square", "random"];
 
     pub fn from_name(s: &str) -> Option<LfoWave> {
         Self::NAMES
@@ -85,8 +99,21 @@ impl LfoWave {
                     -1.0
                 }
             }
+            LfoWave::Random => hash_unit(x.floor() as i64 as u32),
         }
     }
+}
+
+/// 整数 n → -1〜1 の値 (決定的なハッシュ。S&H の LFO の 1 周期の値)
+#[inline]
+pub fn hash_unit(n: u32) -> f32 {
+    let mut h = n.wrapping_mul(0x9E37_79B9) ^ 0x7F4A_7C15;
+    h ^= h >> 16;
+    h = h.wrapping_mul(0x85EB_CA6B);
+    h ^= h >> 13;
+    h = h.wrapping_mul(0xC2B2_AE35);
+    h ^= h >> 16;
+    (h as f32 / u32::MAX as f32) * 2.0 - 1.0
 }
 
 /// 状態変数フィルタ (Simper の TPT SVF)。`Lp24` のときだけ 2 段目 (`jc*`・`b*`、k = √2) も通す。
@@ -127,10 +154,12 @@ impl Svf {
         self.ic1 = 2.0 * v1 - self.ic1;
         self.ic2 = 2.0 * v2 - self.ic2;
         match mode {
-            FilterMode::Off => x,
+            // コム・フォルマントはシンセが別の部品で処理する
+            FilterMode::Off | FilterMode::Comb | FilterMode::Formant => x,
             FilterMode::Lp => v2,
             FilterMode::Bp => v1,
             FilterMode::Hp => x - self.k * v1 - v2,
+            FilterMode::Notch => x - self.k * v1,
             FilterMode::Lp24 => {
                 let w3 = v2 - self.jc2;
                 let w1 = self.b1 * self.jc1 + self.b2 * w3;
@@ -161,6 +190,10 @@ pub struct Lfo {
     pub ph0: f32,
     /// 1 サンプルあたりの位相増分
     pub inc: f32,
+    /// `ph0` の周期の通し番号 (自走は曲頭から数え、テンポ同期は拍位置から決める。S&H が使う)
+    pub cyc: u32,
+    /// S&H の乱数の種 (既定 0)
+    pub seed: u32,
 }
 
 impl Lfo {
@@ -168,17 +201,25 @@ impl Lfo {
     #[inline]
     pub fn control(&mut self, rate: f32, sync: f32, ctx: &Ctx) {
         if sync > 0.0 {
-            self.ph0 = (ctx.beat / sync as f64).fract() as f32;
+            let q = ctx.beat / sync as f64;
+            self.ph0 = q.fract() as f32;
+            self.cyc = q.floor() as i64 as u32;
             self.inc = 1.0 / (sync * ctx.spb.max(1.0));
         } else {
-            self.ph0 = (self.ph0 + self.inc * CTRL as f32).fract();
+            let q = self.ph0 + self.inc * CTRL as f32;
+            self.cyc = self.cyc.wrapping_add(q.floor() as i64 as u32);
+            self.ph0 = q.fract();
             self.inc = rate / ctx.sr;
         }
     }
     /// 制御ブロック先頭から k サンプル目、位相オフセット off (周期 1) の値
     #[inline]
     pub fn at(&self, w: LfoWave, k: f32, off: f32) -> f32 {
-        w.at(self.ph0 + self.inc * k + off)
+        let x = self.ph0 + self.inc * k + off;
+        if w == LfoWave::Random {
+            return hash_unit(self.cyc.wrapping_add(x.floor() as i64 as u32) ^ self.seed);
+        }
+        w.at(x)
     }
 }
 

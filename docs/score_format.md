@@ -393,6 +393,8 @@ inst:
 | `osc2` | `saw` | | 2 つめのオシレータの波形 (`sine` / `saw` / `square` / `pulse` / `triangle`)。中央定位・ユニゾンなし |
 | `osc2_level` | 0 | 倍率 | osc2 の音量。0 で無効 |
 | `osc2_pitch` | 0 | 半音 | osc2 の音程 (例 `12` = 1 オクターブ上、`7` = 5 度上、`0.1` = わずかにデチューン) |
+| `osc2_pan` / `sub_pan` | 0 | -1〜1 | osc2 / サブのパン (ユニゾンと同じ掛け方: 左 `min(1 − pan, 1)`・右 `min(1 + pan, 1)` 倍)。フィルタ・音量はその後ろで声ごと (左右別) に掛かる。0 は今までどおり中央 |
+| `osc2_decay` / `sub_decay` | 0 | 秒 | osc2 / サブの音量の減衰 (発音ごとに 1 から、この秒数で約 -35 dB。`noise_decay` と同じ)。0 なら一定 (今までどおり)。`osc2_decay` を短く (10〜30 ms) すると、osc2 を発音の頭だけのクリック・アタックの層にできる |
 | `noise` | 0 | 倍率 | ホワイトノイズの音量 (ボイスごと、シード由来で決定的) |
 | `noise_decay` | 0 | 秒 | ノイズの減衰 (発音ごとに 1 から、この秒数で約 -35 dB)。0 なら一定 (従来)。ピアノのハンマー・ギターのピックの打撃音に |
 | `noise_floor` | 0 | 0〜1 | `noise_decay` で減衰したあとに残るノイズの割合。アタックの息と持続音の薄いざらつきを 1 つのノイズで出す |
@@ -419,13 +421,33 @@ inst:
 
 | プロパティ | 既定 | 単位・範囲 | 説明 |
 |---|---|---|---|
-| `mode` | `off` | | `off` / `lp` / `hp` / `bp` / `lp24`。`lp` / `hp` / `bp` は 12 dB/oct。`lp24` は 24 dB/oct のローパス (`lp` の後ろに Butterworth の 2 段目を重ねる。`reso` が効くのは 1 段目、`reso` 0 でカットオフの 1 オクターブ上が約 -26 dB) |
+| `mode` | `off` | | `off` / `lp` / `hp` / `bp` / `lp24` / `notch` / `comb` / `formant`。`lp` / `hp` / `bp` は 12 dB/oct。`lp24` は 24 dB/oct のローパス (`lp` の後ろに Butterworth の 2 段目を重ねる。`reso` が効くのは 1 段目、`reso` 0 でカットオフの 1 オクターブ上が約 -26 dB)。`notch` はカットオフに谷 (`reso` が高いほど谷が狭い)。`comb` と `formant` は下記 |
 | `cutoff` | 8000 | Hz | |
 | `reso` | 0.2 | 0〜1 | レゾナンス |
 | `env` | 0 | オクターブ | フィルタエンベロープの深さ (負数も可) |
 | `attack` / `decay` / `sustain` / `release` | 0.002 / 0.3 / 0 / 0.2 | 秒 / 0〜1 | フィルタエンベロープ。ノートごとに 0 から立ち上がる |
 | `lfo_depth` | 0 | オクターブ | フィルタ専用 LFO (サイン) の深さ |
 | `lfo_period` | 1 | 拍 | フィルタ専用 LFO の周期 (テンポ同期、曲頭に位相を揃える。0.5 で 8 分のワブル) |
+| `drive` | 0 | 倍率 | フィルタの前の歪み (声ごと・左右別): `tanh(drive · x) / tanh(drive)` (振幅 1 の入力は 1 のまま)。0 は掛けない。1〜2 で軽く、4〜8 で強く歪む。`mode: off` でも掛かる。0 より大きいと、声を `oversample: true` と同じ 4 倍のレートで回す (歪みの倍音の折り返しを防ぐ。出力は 32 サンプル遅れ、描画が揃える)。4 倍にするかは譜面に書いた値 (描き始めの値) で決まるので、0 からオートメーションで上げるときは `oversample: true` も書く |
+| `vowel` | 0 | 0〜4 | `mode: formant` の母音の位置。0 = A・1 = E・2 = I・3 = O・4 = U、間は隣の 2 つの母音を直線で混ぜる (連続に動く)。`mods` の `dst: vowel` で動かせる |
+
+`mode: comb`: 帰還のコム (`y = x + fb · y[n − d]`、遅れ d = 1 / カットオフ、出力は `(1 − fb)` 倍で山の高さ 1)。山はカットオフの整数倍に並ぶ
+(カットオフ 880 Hz で 880・1760・2640 Hz …、山と谷の差は `reso` 0.9 で約 24 dB)。`reso` (0〜1) が帰還 `fb = 0.98 · reso` で、高いほど山が鋭く金属的に鳴る。
+カットオフの変調 (`env`・`lfo_depth`・`dst: cutoff`) で山の並びが動く (フランジャー風)。カットオフは 20 Hz より下にできない。
+
+`mode: formant`: 母音のフォルマント (第 1〜5) を並列のバンドパス 5 本で作る (表は Csound のマニュアルのテナーの値、母音ごとに周波数・帯域幅・音量)。
+saw・pulse・`fm` のような倍音の多い音を通すと「アー」「イー」のような声の色になる。トーキングベース・ボーカルチョップ風のリード向き。
+- 母音の位置は `vowel` + `dst: vowel` の変調 (0〜4 に制限)。`step` で 16 分ごとに母音を切り替える、`env2` で発音ごとに「ウ → ア」と開く、`lfo1` で揺らす、などができる。
+- カットオフの値は使わない。カットオフの変調 (`env`・`lfo_depth`・`dst: cutoff`、オクターブ) は全部のフォルマントを同じ割合でずらす (+0.3 で声が細く・子供っぽく、−0.3 で太く)。
+- `reso` は帯域幅: 表の帯域幅 × (1.5 − reso) (0.5 で表のまま、1 で半分の鋭い山、0 で 1.5 倍)。
+- 音量は saw を通して `lp` (開いたまま) とほぼ同じになるように持ち上げてある (`reso` 0.2 の A3 で、母音 A が +1.6 dB、I が +0.3 dB 前後)。
+
+```yaml
+# トーキングベース: 16 分ごとに母音を A → O → I → U、歪ませてから通す
+inst: {type: synth, osc: saw, unison: 3, detune: 0.1, voices: 1, sustain: 1,
+       filter: {mode: formant, drive: 3, reso: 0.7},
+       step: {len: 4, values: [0, 0.75, 0.5, 1]}, mods: [{src: step, dst: vowel, depth: 4}]}
+```
 
 `env2` (モジュレーション用 ADSR、ノートごとに 0 から): `attack` 0.002 秒、`decay` 0.3 秒、`sustain` 0 (0〜1)、`release` 0.2 秒。
 
@@ -435,7 +457,7 @@ inst:
 |---|---|---|---|
 | `rate` | 5 | Hz | 周波数 (`sync` が 0 のとき) |
 | `sync` | 0 | 拍 | 0 より大きいとテンポ同期。周期 = sync 拍 (0.25 = 16 分、1 = 4 分、4 = 1 小節)。曲頭に位相を揃える |
-| `wave` | `sine` | | `sine` / `triangle` / `saw` (上昇) / `square` |
+| `wave` | `sine` | | `sine` / `triangle` / `saw` (上昇) / `square` / `random`。`random` はサンプル & ホールド: 1 周期 (`rate` か `sync`) ごとに -1〜1 の乱数を選んで持つ。乱数はトラックの種と周期の番号から決まる (同じ譜面なら同じ音。`sync` のときは曲の拍の位置だけで決まる)。値は制御ブロック (0.67 ms) の頭で切り替わる |
 | `delay` | 0 | 秒 | ノートオンからこの秒数かけて効きを 0 → 1 にする (ディレイビブラート) |
 
 ### モジュレーション (`mods`)
@@ -463,6 +485,7 @@ inst:
 | `decay` | オクターブ | 音量エンベロープの decay の長さを 2^(depth × 入力) 倍 (`keytrack` と組んで低音ほど長く、`depth: -0.6` で 1 オクターブ上がるごとに 0.66 倍) |
 | `detune` | 倍率 | ユニゾンのデチューン幅を (1 + depth × 入力) 倍 (0 未満は 0)。`env2` と組んで発音の頭だけ広げる |
 | `reso` | レゾナンス | `filter.reso` に加算 (0〜1 に制限) |
+| `vowel` | 母音 | `filter.vowel` に加算 (`mode: formant`。1 で母音 1 つ分、0〜4 に制限) |
 
 例:
 
@@ -830,7 +853,7 @@ inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_
 - 1 ノード 1 行のフロー形式で書き、既定値のプロパティは省略する (書き出しも既定値は省く)
 - `mix` はドライ / ウェットの比率 (0〜1)。`delay` / `reverb` だけはドライを残したままウェットを `mix` 倍で足す (センド的)
 - 書いていないエフェクトは処理しない (負荷ゼロ)。EQ の追加バンド (`mid2` / `hp` / `lp`)、リバーブの `predelay` / `lowcut` / `highcut` / `modulation` / `duck` / `freeze`、ディレイの `lowcut` も 0 のときは処理しない
-- LFO を持つエフェクト (`chorus` / `flanger` / `phaser` / `tremolo`) は共通で `rate` (Hz) / `sync` (拍、0 より大きいとテンポ同期で rate より優先、曲頭に位相を揃える) / `wave` (`sine` / `triangle` / `saw` / `square`) / `phase` (左右の位相差、周期 = 1。0.25 = 90°、0.5 = 逆相) を持つ
+- LFO を持つエフェクト (`chorus` / `flanger` / `phaser` / `tremolo`) は共通で `rate` (Hz) / `sync` (拍、0 より大きいとテンポ同期で rate より優先、曲頭に位相を揃える) / `wave` (`sine` / `triangle` / `saw` / `square` / `random`。`random` はシンセの LFO と同じサンプル & ホールド、エフェクトでは種を使わず周期の番号だけで決まる) / `phase` (左右の位相差、周期 = 1。0.25 = 90°、0.5 = 逆相) を持つ
 - 他のトラックを見るエフェクト (`comp`・`duck`・`notepan`) は `source:` を書かず、入力でつなぐ (下記のサイドチェイン)。`source:` を書くとエラー
 
 ### EQ・ダイナミクス・歪み
@@ -838,7 +861,7 @@ inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_
 | type | プロパティ (既定) | 説明 |
 |---|---|---|
 | `eq` | `low` `mid` `high` `mid2` (0 dB)、`low_freq` (150 Hz)、`mid_freq` (1000 Hz)、`mid_q` (0.8)、`high_freq` (6000 Hz)、`mid2_freq` (2500 Hz)、`mid2_q` (1.0)、`hp` (0 Hz = 無効)、`lp` (0 Hz = 無効) | パラメトリック EQ (RBJ biquad)。low / high はシェルフ (傾き 1)、mid / mid2 はピーキング、hp / lp は 12 dB/oct (Butterworth)。周波数は 20 Hz〜21.6 kHz に制限。それ以上のバンドが要るときは eq を 2 つ挿す |
-| `filter` | `mode` (lp)、`cutoff` (20000 Hz)、`reso` (0.1、0〜1) | 状態変数フィルタ (lp / hp / bp / lp24。lp24 は 24 dB/oct、シンセの `filter.mode` と同じ)。レゾナンス付きの DJ 風スイープ向き |
+| `filter` | `mode` (lp)、`cutoff` (20000 Hz)、`reso` (0.1、0〜1) | 状態変数フィルタ (lp / hp / bp / lp24 / notch。lp24 は 24 dB/oct、シンセの `filter.mode` と同じ。`comb`・`formant` はシンセだけ)。レゾナンス付きの DJ 風スイープ向き |
 | `comp` | `threshold` (-18 dB)、`ratio` (4、1 以上)、`attack` (5 ms)、`release` (120 ms)、`knee` (6 dB)、`makeup` (0 dB)、`mix` (1) | コンプレッサー。ピーク検出・左右リンク・ソフトニー。attack / release はゲインリダクションの時定数。`mix` < 1 でパラレルコンプ。`sidechain` の入力をつなぐとサイドチェイン (下記) |
 | `duck` | `depth` (0.6、0〜1)、`release` (0.5 拍) | ノート同期ダッキング。`triggers` につないだ track の **ノート頭** で音量を `depth` 分下げ、`release` 拍かけて (2 次カーブで) 戻す |
 | `drive` | `amount` (2、入力ゲイン倍率)、`mix` (1)、`oversample` (false) | tanh サチュレーション / オーバードライブ。出力は amount に関係なくほぼ同じ音量に正規化。`oversample: true` で 4 倍のレートで歪ませる (下記) |

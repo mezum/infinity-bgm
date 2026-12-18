@@ -1893,7 +1893,12 @@ mod tests {
                 };
                 assert_eq!(i, j, "{}", d.name);
                 names.push(d.name);
-                let mut a = crate::synth::new_instrument(spec, 1, 48000.0).unwrap();
+                // filter.drive は作る時の値が 0 より大きいかで声の内側のレート (4 倍) が決まるので、0 でない値から動かす
+                let mut from = spec.clone();
+                if let (Instrument::Synth(p), "filter.drive") = (&mut from, d.name) {
+                    p.filter.drive = 1.0;
+                }
+                let mut a = crate::synth::new_instrument(&from, 1, 48000.0).unwrap();
                 a.set(j, 0.37);
                 let mut m = match spec {
                     Instrument::Synth(p) => crate::synth::synth_map(p).unwrap(),
@@ -1905,8 +1910,9 @@ mod tests {
                 assert_eq!(play(&mut *a), play(&mut *b), "{}", d.name);
             }
         }
-        // シンセの数値のプロパティ 40 (末尾の uni_taper を含む)・使っている mods の depth 3・ステップ型 LFO 19、ドラムの PARAMS
-        assert_eq!(names.len(), 40 + 3 + 19 + DrumParams::PARAMS.len());
+        // シンセの数値のプロパティ 46 (末尾の uni_taper・filter.drive・filter.vowel・osc2 / サブのパンと減衰を含む)・
+        // 使っている mods の depth 3・ステップ型 LFO 19、ドラムの PARAMS
+        assert_eq!(names.len(), 46 + 3 + 19 + DrumParams::PARAMS.len());
         for n in [
             "mods.3.depth",
             "step.v16",
@@ -1920,6 +1926,41 @@ mod tests {
         }
         for n in ["swell", "kick.f", "kind", "var_gain"] {
             assert_eq!(param_index(&drum, n), None, "{n}");
+        }
+    }
+
+    /// 声の質感の項目 (issue #26 の 5 番) の譜面の書式: 書いたものだけ読み書きし、平らなパラメータに写る。書かない音の書き出しには出ない
+    #[test]
+    fn synth_voice_params_yaml() {
+        use crate::synth::{FilterMode, LfoWave, ModDst, SynthParams};
+        use ibgm_sdk::Value;
+        let y = "{osc: saw, filter: {mode: formant, drive: 3, reso: 0.7, vowel: 1.5}, \
+                 lfo1: {wave: random, sync: 0.25}, osc2_pan: -0.5, osc2_decay: 0.02, sub_pan: 0.3, sub_decay: 0.4, \
+                 step: {len: 4, values: [0, 0.75, 0.5, 1]}, mods: [{src: step, dst: vowel, depth: 4}]}";
+        let p: SynthParams = serde_saphyr::from_str(y).unwrap();
+        assert_eq!(p.filter.mode, FilterMode::Formant);
+        assert_eq!(p.lfo1.wave, LfoWave::Random);
+        assert_eq!(p.mods[0].dst, ModDst::Vowel);
+        let m = crate::synth::synth_map(&p).unwrap();
+        for (n, v) in [
+            ("filter.drive", 3.0),
+            ("filter.vowel", 1.5),
+            ("osc2_pan", -0.5),
+            ("osc2_decay", 0.02),
+            ("sub_pan", 0.3),
+            ("sub_decay", 0.4),
+        ] {
+            assert_eq!(m.get(n), Some(&Value::Num(v)), "{n}");
+        }
+        assert_eq!(m.get("filter.mode"), Some(&Value::Text("formant".into())));
+        assert_eq!(m.get("mods.0.dst"), Some(&Value::Text("vowel".into())));
+        let back: SynthParams =
+            serde_saphyr::from_str(&serde_saphyr::to_string(&p).unwrap()).unwrap();
+        assert_eq!(back, p);
+        crate::wasm::synth().create(&m, 48_000.0, 1).unwrap();
+        let plain = serde_saphyr::to_string(&SynthParams::default()).unwrap();
+        for n in ["drive", "vowel", "_pan", "_decay"] {
+            assert!(!plain.contains(n), "{n}: {plain}");
         }
     }
 
