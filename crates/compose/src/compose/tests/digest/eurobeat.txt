@@ -21,11 +21,11 @@ lead_sub 0e88d2eb42e223a2
 lead_wide 63c06a87c8522044
 master afb5da1450f3c234
 ohat 0dbdf9854ef44edc
-orch e7383eea49e86480
-orch_air 41d1d936421bd7ea
-orch_hi f4f9d9000a17dd8c
-orch_low 9e0b8aefc5617508
-orch_tp 8f95fd89d8087df8
+orch 74f00e4b256dba46
+orch_air a889820629a81b53
+orch_hi f67bd8239cbeecac
+orch_low 46df652e34ee46ce
+orch_tp 113615cc7650f80e
 pad 48877ac84777313a
 pad2 e01eff97df51fc38
 perc 13f5faba3ccfb99c

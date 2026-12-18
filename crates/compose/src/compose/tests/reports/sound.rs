@@ -1536,7 +1536,7 @@ fn bell_rows(g: Genre, seed: u64, names: &[&str]) -> Vec<String> {
 
 /// ユーロビートのオーケストラヒットを曲の中で測る (docs/genres/eurobeat.md 7 章): 曲の最初のドロップ頭の
 /// 1 発 (`fx_orch_hit`) の小節を、orch の層 (`orch` と `orch_*`) だけ / それ以外だけでマスター無しに描画し、層の 1 発の帯域
-/// (<200 / 200–500 / 500–2k / 2k–8k / >8k、dB)・頭 (発音から 30 ms) と胴 (30〜300 ms) の差・-20 dB までの時間・幅 (Side / Mid)
+/// (<200 / 200–500 / 500–2k / 2k–8k / >8k、dB)・頭 (発音から 30 ms) と胴 (30〜300 ms) の差・-20 / -40 dB までの時間・幅 (Side / Mid)
 /// と、頭 250 ms のそれ以外のトラックとの差 (全体 / <200 / 200–500)、頭 30 ms の 4〜10 kHz の割合 (頭 30 ms の全体比、金属的な
 /// アタック)、曲のリバーブの本数 (`sound_chains` が数えるもの) を出す。
 /// `cargo test --release -p ibgm-compose -- --ignored euro_orch_song_report --nocapture`
@@ -1544,9 +1544,9 @@ fn bell_rows(g: Genre, seed: u64, names: &[&str]) -> Vec<String> {
 #[ignore]
 fn euro_orch_song_report() {
     println!(
-        "| seed | 層 | <200 | 200–500 | 500–2k | 2k–8k | >8k | 頭−胴 dB | -20 dB ms | S/M dB | 対その他 | 対その他 <200 | 対その他 200–500 | 頭 4–10k | リバーブ |"
+        "| seed | 層 | <200 | 200–500 | 500–2k | 2k–8k | >8k | 頭−胴 dB | -20 dB ms | -40 dB ms | S/M dB | 対その他 | 対その他 <200 | 対その他 200–500 | 頭 4–10k | リバーブ |"
     );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let is_orch = |n: &str| n == "orch" || n.starts_with("orch_");
     for seed in SEEDS {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
@@ -1560,7 +1560,7 @@ fn euro_orch_song_report() {
         else {
             continue;
         };
-        let part = |keep: &dyn Fn(&str) -> bool| {
+        let part_at = |keep: &dyn Fn(&str) -> bool, bar: u32, len: usize| {
             let mut x = s.clone();
             x.tracks.retain(|t| keep(&t.name));
             // 相手のトラックが残っていないサイドチェイン・duck は外す (orch 側はキック、それ以外は orch を見るものがある)
@@ -1576,8 +1576,9 @@ fn euro_orch_song_report() {
             x.master.volume = 0.25;
             let pcm = crate::render(&x).unwrap().pcm;
             let st = ((bar - 1) as f64 * 4.0 * 60.0 / s.tempo[0].bpm * 48_000.0) as usize * 2;
-            pcm[st.min(pcm.len())..(st + 96_000).min(pcm.len())].to_vec()
+            pcm[st.min(pcm.len())..(st + len).min(pcm.len())].to_vec()
         };
+        let part = |keep: &dyn Fn(&str) -> bool| part_at(keep, bar, 96_000);
         let (o, r) = (part(&is_orch), part(&|n| !is_orch(n)));
         let mono = |p: &[f32]| -> Vec<f32> { p.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect() };
         let e = |x: &[f32]| {
@@ -1625,7 +1626,7 @@ fn euro_orch_song_report() {
             .filter(|f| matches!(f, crate::fx::FxSpec::Reverb(_)))
             .count();
         println!(
-            "| {seed} | {layers} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.0} | {:.1} | {:.1} | {:.1} | {:.1} | {metal:.1} | {reverbs} |",
+            "| {seed} | {layers} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.0} | {:.0} | {:.1} | {:.1} | {:.1} | {:.1} | {metal:.1} | {reverbs} |",
             bands[0],
             bands[1],
             bands[2],
@@ -1633,6 +1634,7 @@ fn euro_orch_song_report() {
             bands[4],
             db(ms(0, 30), ms(30, 300)),
             h.t20_ms,
+            h.t40_ms,
             db(side, mid),
             db(e(&ow), e(&rw)),
             db(lo(&ow, 200.0), lo(&rw, 200.0)),
@@ -1641,6 +1643,27 @@ fn euro_orch_song_report() {
                 lo(&rw, 500.0) - lo(&rw, 200.0)
             ),
         );
+        // 8 分の合いの手 (3・4 拍目に 8 分 × 4) の 2〜4 打目の直前 20 ms に残る前の音 (打の頭 30 ms との差、dB)。余韻が次の打に被る量
+        if let Some(c) = s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "orch")
+            .flat_map(|t| &t.clips)
+            .find(|p| p.clip.starts_with("fx_orch_call8") && p.at.beat == 1.0)
+        {
+            let m = mono(&part_at(&is_orch, c.at.bar, 4 * 96_000));
+            let beat = 60.0 / s.tempo[0].bpm * 48_000.0;
+            let res: Vec<String> = [3.5f64, 4.0, 4.5]
+                .iter()
+                .map(|b| {
+                    let at = ((b - 1.0) * beat) as usize;
+                    let pre = &m[(at - 960).min(m.len())..at.min(m.len())];
+                    let post = &m[at.min(m.len())..(at + 1440).min(m.len())];
+                    format!("{:.1}", db(e(pre) / 960.0, e(post) / 1440.0))
+                })
+                .collect();
+            println!("|   | 8 分の合いの手の前の音の残り | {} |", res.join(" / "));
+        }
         // IBGM_ORCH_LAYERS=1 で層ごと (その層だけを描いた 1 発の帯域と、層全体に対する大きさ・-20 dB までの時間)
         if std::env::var("IBGM_ORCH_LAYERS").is_ok() {
             for t in s.tracks.iter().filter(|t| is_orch(&t.name)) {
