@@ -1861,3 +1861,58 @@ fn song_build_roll() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 漸進型・グルーヴ型の、ビルドを通らない山の前 (ヴァース / ブレイク → ドロップ) の最後 4 小節のスネアロール (4 分 → 32 分):
+/// ロールを使わないジャンル (`GenreDef::groove_roll` が false。acid-house・deep-house・french-house・nu-disco) は、どのドロップの
+/// 前にもスネアのロールが 0 件。ほかの漸進型・グルーヴ型は今まで通り入る (行の `plays` がクラップの役を抜く所を除き、境界の全部)
+#[test]
+fn groove_roll_into_drop() {
+    let mut bad = vec![];
+    for g in heavy_genres() {
+        let d = g.def();
+        if !matches!(d.form.shape, form::Shape::Progressive | form::Shape::Groove) {
+            continue;
+        }
+        let (mut want, mut got) = (0, 0);
+        for seed in 1..=20 {
+            let p = plan_for(d, seed, &Options::default());
+            let s = generate(g, seed, &Options::default());
+            let rolls: Vec<u32> = s
+                .tracks
+                .iter()
+                .filter(|t| t.name == "snare")
+                .flat_map(|t| &t.clips)
+                .filter(|c| c.param.is_none() && c.clip.starts_with("roll"))
+                .map(|c| c.at.bar)
+                .collect();
+            for w in p.secs.windows(2) {
+                let (x, y) = (&w[0], &w[1]);
+                if y.part != Part::Drop {
+                    continue;
+                }
+                let before = rolls.iter().filter(|&&r| x.at <= r && r < x.end()).count();
+                if !d.groove_roll {
+                    if before > 0 {
+                        bad.push(format!("{g:?} {seed}: {} 小節の前にスネアのロール", y.at));
+                    }
+                    continue;
+                }
+                let clap = x
+                    .tpl
+                    .is_none_or(|t| t.plays.is_none_or(|r| r.contains(&form::Role::Clap)));
+                if matches!(x.part, Part::Verse | Part::Break) && x.bars >= 8 && clap {
+                    want += 1;
+                    got += rolls.contains(&(x.end() - 4)) as usize;
+                }
+            }
+        }
+        println!(
+            "{g:?}: 4 小節のロール {got} / {want} (groove_roll {})",
+            d.groove_roll
+        );
+        if d.groove_roll && got != want {
+            bad.push(format!("{g:?}: ロール {got} / {want}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

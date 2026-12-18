@@ -265,6 +265,9 @@ pub const DEF: GenreDef = GenreDef {
     },
     // 構成は表の雛形 (構成の回答 1 回目「4. French House」。docs/genres/french-house.md 13 章)。ドロップ前の無音は使わない
     form_templates: FORMS,
+    // フィルター・オープン A → グルーヴ B の 4 小節のスネアロールを置かない (ビルド〜リエントリーと同じく、表に「激しいスネアロールの
+    // 連打」は無い。最後の 1 小節のフィルとフィルタの開きだけ。issue #3)
+    groove_roll: false,
     // セットアップの後半に閉じた薄いパッド (表のフィルタード・イントロの「LPF のかかった和音」。ユーザーの決定 1)
     setup: crate::compose::ending::SetupDef {
         pad: true,

@@ -26,5 +26,5 @@ rev_kick 7e384b4eece59da4
 riser 9f9a9880b59dd5b6
 riser_short e5e4af47133360de
 shaker 002efb56ae033e54
-snare d55e995a6cac79e6
+snare b524670bf1727593
 subdrop 4847589b536eadca

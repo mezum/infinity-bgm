@@ -271,6 +271,8 @@ pub const DEF: GenreDef = GenreDef {
     // (表にある明確なビルドアップは無い)
     form_templates: FORMS,
     space: Some(&SPACE),
+    // ヴァース / ブレイク → ドロップの 4 小節のスネアロールを置かない (表に明確なビルドアップは無い。最後の 1 小節のフィルだけ。issue #1)
+    groove_roll: false,
     ..GenreDef::DEFAULT
 };
 
@@ -921,6 +923,7 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
 /// 終わり) のままにして、ステップ型 LFO の深さだけ合わせる
 fn mixed(b: &mut Builder, p: &Plan) {
     thin_drops(b, p);
+    break_echo(b, p);
     // キット 808 の長い尾を縮める (303 の低域とぶつからない。サイドチェインの検出元も同じ音)
     for t in b
         .tracks
@@ -973,6 +976,70 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// ストリップ・ブレイクの 303 の返し (issue #1): 表どおりパッド・主旋律を抜いたブレイク (`FORMS`) の左右の広がりを、
+/// 303 のディレイ / リバーブの返しのトラック `acid_echo` で作る (表の「アシッドベースと薄いノイズ / ディレイ FX のみが暴れる」)。
+/// 303 (`bass`) は低域なので中央・ドライのまま (`sound_chains`)、返しは 250 Hz より上だけ。ブレイクの 303 の配置を写し、カットオフは
+/// 同じ開閉。トラックは並びの最後に足す (描画の乱数を変えない)。音量・ディレイ・リバーブの値は憶測 (パッドを抜く前の
+/// `stereo_width_and_mono` の S/M に戻す値)
+fn break_echo(b: &mut Builder, p: &Plan) {
+    let breaks: Vec<(u32, u32)> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Break)
+        .map(|s| (s.at, s.end()))
+        .collect();
+    let Some(t) = b.tracks.iter().find(|t| t.name == "bass") else {
+        return;
+    };
+    if breaks.is_empty() {
+        return;
+    }
+    let inst = t.inst.clone();
+    let clips: Vec<_> = t
+        .clips
+        .iter()
+        .filter(|c| c.param.is_none())
+        .filter(|c| breaks.iter().any(|&(a, e)| (a..e).contains(&c.at.bar)))
+        .cloned()
+        .collect();
+    b.track(
+        "acid_echo",
+        inst,
+        ECHO_VOL,
+        0.0,
+        vec![
+            fx!(Eq { hp: 250.0 }),
+            delay(0.75, 0.5, 0.6, 300.0),
+            // 返しなので残響だけ (ドライの 303 は `bass` が鳴らす)
+            fx!(Reverb {
+                size: 0.8,
+                mix: 1.0,
+                dry: 0.0,
+                predelay: 20.0,
+                lowcut: 300.0,
+                highcut: 6000.0
+            }),
+        ],
+        (Follow::Root, -2),
+    );
+    b.tracks.last_mut().unwrap().clips = clips;
+    for (a, e) in breaks {
+        let n = e - a;
+        b.sweep("acid_echo", "filter.cutoff", a, n / 2, 300.0, OPEN_JAM);
+        b.sweep(
+            "acid_echo",
+            "filter.cutoff",
+            a + n / 2,
+            n - n / 2,
+            OPEN_JAM,
+            300.0,
+        );
+    }
+}
+
+/// 303 の返しの音量 (`break_echo`。憶測。seed 2 の S/M: 0.2 で −10.95 dB、0.45 で −10.36 dB。パッドのあった以前は −10.44 dB)
+const ECHO_VOL: f32 = 0.45;
+
 /// ヴァース・ブレイクの 303 の開閉で開き切るカットオフ (Hz。憶測)
 const OPEN_JAM: f32 = 1100.0;
 
@@ -1017,12 +1084,14 @@ const FORMS: &[FormTemplate] = &[FormTemplate {
             energy: (4, 5),
             ..S
         },
-        // キック抜け。303 が開閉して暴れる (`drop_line` が 303 を置く)
+        // キック抜け。303 が開閉して暴れる (`drop_line` が 303 を置く)。表どおりパッド・主旋律を抜き、303 と FX
+        // (+ 後半のハットと最後の 1 小節のフィル) だけ (issue #1)
         FormSec {
             part: Part::Break,
             name: "ストリップ・ブレイク",
             bars: &[(8, 0.5), (16, 0.5)],
             energy: (2, 2),
+            plays: Some(&[Bass, Hat, Clap, Fx]),
             ..S
         },
         FormSec {

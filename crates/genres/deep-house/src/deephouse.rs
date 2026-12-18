@@ -266,7 +266,9 @@ pub const DEF: GenreDef = GenreDef {
             hat_tone: 0.45,
             hat_vol: 0.3,
             hat_lp: 11000.0,
-            ohat_vol: 0.2,
+            // 0.2 → 0.22: 4 小節のスネアロール (HPF を開いていく高域) を外して `master_highs` の 4〜22 kHz が seed 2 で基準 −15.9 dB を
+            // わずかに下回ったので、裏拍のオープンハットで戻す (issue #2。マスターでは持ち上げない)
+            ohat_vol: 0.22,
             notch: false,
         },
         // ディープハウス: 強め (59.4 / 60.9 %)。ベース・パーカッション (リム・コンガ)・スタブにも同じグルーヴを掛ける
@@ -297,7 +299,9 @@ pub const DEF: GenreDef = GenreDef {
         build_lead: true,
         verse_tease: Tease::None,
         climax_shaker: false,
-        intro_backbeat: true,
+        // イントロ (グルーヴ・イン) は表どおりクラップ無し (`FORMS` の plays)。フィルタを開く入りのセットアップの後半にもクラップを
+        // 置かない (以前はセットアップの後半で鳴り始めたクラップがイントロの 16 小節で消え、ヴァースで戻っていた。issue #2)
+        intro_backbeat: false,
         lead_loops: false,
         climax_grid: crate::compose::grid::Grid::Straight,
     },
@@ -341,6 +345,9 @@ pub const DEF: GenreDef = GenreDef {
     // 構成は表の雛形 (構成の回答 1 回目「1. Deep House」。docs/genres/deep-house.md 13 章)。ドロップ前の無音は使わない
     // (表では全休止も基本は使わない)
     form_templates: FORMS,
+    // ベース・イン → ドロップの 4 小節のスネアロールを置かない (表に「スネアロールによる急激なビルドアップ」は無い。最後の 1 小節の
+    // フィルだけ。issue #2)
+    groove_roll: false,
     // セットアップの後半に薄いパッド (表のグルーヴ・インの「薄いパッド」。ユーザーの決定 1)
     setup: crate::compose::ending::SetupDef {
         pad: true,

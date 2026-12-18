@@ -1382,7 +1382,11 @@ impl Role {
             Some(Hat)
         } else if pre(&["clap", "snare"]) {
             Some(Clap)
-        } else if pre(&["chords", "pad", "pad2", "pad7", "stab", "wall"]) {
+        } else if pre(&["chords", "pad", "pad2", "pad7", "stab", "wall"])
+            // ギターのカッティング (nu-disco・french-house の `gtr`、eurobeat の `gtr`・`gtr2`)。主旋律の `gtr_lead` は含めない
+            || track == "gtr"
+            || track == "gtr2"
+        {
             Some(Chords)
         } else if pre(&["lead", "lead2", "keys", "vox", "riff"]) {
             Some(Lead)
