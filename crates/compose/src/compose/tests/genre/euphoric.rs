@@ -264,8 +264,8 @@ fn euphoric_source() {
     let checks = [
         (
             "メロディのあるクライマックス",
-            // 1 回目のドロップは全曲アンチクライマックス (構成の雛形。14 章)。2 回目のクライマックスは 32 小節 (16 + 16) が 8 割なので、
-            // 本当のドロップのセクションの 5 割強 (以前の「3/4 以上」は 3〜4 割の曲だけがアンチクライマックスのときの値)
+            // 1 回目のドロップは 3 曲に 1 曲がアンチクライマックス (構成の雛形。16 章。30 曲で 81/98)。基準は全曲がアンチクライマックスだった
+            // 時 (14 章) の 5 割のまま
             e.mel_drops / e.drops >= 0.5 && e.mel_drops / e.drops > r.mel_drops / r.drops,
         ),
         ("ブレイクの旋律", e.mel_breaks / e.breaks >= 0.9),
@@ -331,6 +331,11 @@ struct Spec {
     anti_scr: u32,
     anti_mel: u32,
     anti_harm: u32,
+    /// (2) 最初の連なりがクライマックス (主旋律のある本当のドロップ) の曲と、その連なりの小節・うち主旋律 (lead)・supersaw の和音 (chords) の鳴る小節
+    climax_first: u32,
+    c1_bars: u32,
+    c1_lead: u32,
+    c1_harm: u32,
     /// (3) ヴァースのスクリーチの音の数と、うちキックの拍 (4 分の頭) の音
     scr_notes: u32,
     scr_on_kick: u32,
@@ -379,6 +384,7 @@ fn spec_count(s: &crate::score::Score) -> Spec {
     let scr_bars = bars_of(&|n| n == "screech");
     let mel_bars = bars_of(&|n| n.starts_with("lead") || ["arp", "keys", "vox"].contains(&n));
     let harm_bars = bars_of(&|n| n == "chords");
+    let lead_bars = bars_of(&|n| n == "lead");
     let lead = expand(s, "lead");
     let drops: Vec<&crate::score::Section> = s
         .sections
@@ -496,6 +502,22 @@ fn spec_count(s: &crate::score::Score) -> Spec {
             .iter()
             .any(|x| end >= (x.at + x.bars - 1) as f64 * 4.0 - 4.0) as u32;
     }
+    // 最初の連なりの小節
+    if chains.first().is_some_and(|ch| ch.iter().all(|&a| !a)) {
+        c.climax_first = 1;
+        let mut end = 0;
+        for x in &drops {
+            if end != 0 && x.at != end {
+                break;
+            }
+            end = x.at + x.bars;
+            for b in x.at..end {
+                c.c1_bars += 1;
+                c.c1_lead += lead_bars.contains(&b) as u32;
+                c.c1_harm += harm_bars.contains(&b) as u32;
+            }
+        }
+    }
     c.multi = (chains.len() >= 2) as u32;
     c.anti_song = chains.iter().flatten().any(|&a| a) as u32;
     c.anti_first = (c.anti_song == 1
@@ -544,8 +566,9 @@ fn spec_count(s: &crate::score::Score) -> Spec {
 /// 尾の長さは `euphoric_kick_tail`)、ヴァース (ミッドイントロ) の 9 割以上でリバースベースが鳴る。(3) 最初のドロップの前のヴァース
 /// (ミッドイントロ) は全部、ヴァース全体の 8 割以上で、後半にだけ短いスクリーチが鳴り、キックの拍に音が無い
 /// (ブレイクの後の 8 小節のヴァースは、スクリーチを置く最後の小節がドロップの前のギャップ (無音) になることがある)。
-/// (2) 全曲で 1 回目 (最初の連なり) のドロップがアンチクライマックス (旋律・和音が無く、全小節でスクリーチ)、ほかは
-/// クライマックス (最後は必ずクライマックス)。以前の「全曲の 3〜4 割」は構成の雛形 (14 章) で上書き (300 曲で見る)。
+/// (2) アンチクライマックスは 1 回目 (最初の連なり) のドロップだけ (旋律・和音が無く、全小節でスクリーチ)、ほかは
+/// クライマックス (最後は必ずクライマックス)。型の割合は 300 曲で、ドロップ 1 からクライマックスの曲 0.62〜0.73 (ユーザーの決定 65〜70 %。
+/// 16 章)、その曲のドロップ 1 は全小節で supersaw の和音・9 割以上の小節で主旋律。
 /// 回答 6 通目 (12 章): (6-1) アンチクライマックスの全小節にパッドが残り、主音と 5 度のドローン (follow: none の 1・5 度) で、
 /// カットオフは 1500 Hz 以下。(6-3) ヴァースの後半の 4 小節の区切りの 9 割以上で、スクリーチが 2 小節以上で鳴る (2 小節ごと /
 /// 3・4 小節目。最後の小節がギャップになる区切りは 1 小節)。(6-4) ビルドにベースが無く、曲数の 9 割以上のイントロ・アウトロで
@@ -687,6 +710,11 @@ fn euphoric_spec() {
     for seed in 1..=many {
         let c = spec_count(&generate(Genre::Euphoric, seed, &Options::default()));
         m.anti_song += c.anti_song;
+        m.anti_first += c.anti_first;
+        m.climax_first += c.climax_first;
+        m.c1_bars += c.c1_bars;
+        m.c1_lead += c.c1_lead;
+        m.c1_harm += c.c1_harm;
         m.long_build += c.long_build;
         m.sub_song += c.sub_song;
         m.sub_notes += c.sub_notes;
@@ -694,13 +722,35 @@ fn euphoric_spec() {
         m.sub_to_end += c.sub_to_end;
     }
     println!(
-        "(2) アンチクライマックスのある曲 {}/{many}\n\
+        "(2) アンチクライマックスのある曲 {}/{many} (うち最初の連なりだけ {})、最初の連なりがクライマックスの曲 {}/{many}、\
+         その連なりの小節 {}: 主旋律 {}・和音 {}\n\
          (7-2) 16 小節以上のビルドのある曲 {}、うちサブの持続音のある曲 {}、サブの音 {} (最後の 8 小節の外・主音でない・ギャップに掛かる {}、ビルドの最後の小節まで {}) ({many} 曲)",
-        m.anti_song, m.long_build, m.sub_song, m.sub_notes, m.sub_bad, m.sub_to_end
+        m.anti_song,
+        m.anti_first,
+        m.climax_first,
+        m.c1_bars,
+        m.c1_lead,
+        m.c1_harm,
+        m.long_build,
+        m.sub_song,
+        m.sub_notes,
+        m.sub_bad,
+        m.sub_to_end
     );
     let late = [
-        // 構成の雛形 (docs/genres/euphoric.md 14 章): 全曲が「アンチクライマックス → クライマックス」(以前の 3〜4 割は上書き)
-        ("(2) アンチクライマックスの割合", m.anti_song == many as u32),
+        // 構成の雛形 (docs/genres/euphoric.md 16 章。ユーザーの決定 2026-12-19): ドロップ 1 からクライマックスの型 65〜70 %
+        // (300 曲で 0.62〜0.73)、残りは「アンチクライマックス → クライマックス」(最初の連なりだけ)。クライマックスから始まる曲の
+        // ドロップ 1 は全小節で supersaw の和音、9 割以上の小節で主旋律
+        (
+            "(2) 型の割合",
+            m.climax_first + m.anti_song == many as u32
+                && m.anti_first == m.anti_song
+                && (62..=73).contains(&(m.climax_first * 100 / many as u32)),
+        ),
+        (
+            "(2) クライマックスから始まる型のドロップ 1",
+            m.c1_bars > 0 && m.c1_harm == m.c1_bars && m.c1_lead * 10 >= m.c1_bars * 9,
+        ),
         // 回答 7 通目の 2: 長いビルドの曲の半分ほどで、最後の 4〜8 小節に薄いサブの持続音 (主音)。リバースベースは (6-4) で無いまま
         (
             "(7-2) ビルドのサブの持続音",
