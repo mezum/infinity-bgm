@@ -1918,72 +1918,86 @@ pub(super) fn chime_shape(s: &Score, track: &str) -> Option<ChimeShape> {
 #[test]
 fn wind_chime_is_smooth() {
     let mut bad = vec![];
-    for g in heavy_genres().into_iter().filter(|&g| g != Genre::Chiptune) {
-        for track in ["chime_up", "chime_down"] {
-            // ユーロビートはブレイクが無いので下降は出ない。上昇は落ちサビ・ブリッジの頭だけなので、漸進型 (どちらも
-            // 使わない) には無く、グルーヴ型 (2 割前後の落ちサビだけ) は 120 曲まで探す
-            let Some((seed, s)) = (1..=120u64)
-                .map(|seed| (seed, generate(g, seed, &Options::default())))
-                .find(|(_, s)| s.tracks.iter().any(|t| t.name == track))
-            else {
-                // 構成の雛形のジャンルは、宣言に落ちサビ・ブリッジの行が無ければ上昇は出ない (melodic-dubstep。docs/form_per_genre.md 8 章)
-                let d = g.def();
-                let no_up = if d.form_templates.is_empty() {
-                    d.form.shape == form::Shape::Progressive
-                } else {
-                    !d.form_templates
-                        .iter()
-                        .flat_map(|t| t.secs)
-                        .any(|x| matches!(x.part, Part::Quiet | Part::Bridge))
-                };
-                // 下降はブレイクの頭だけなので、宣言にブレイクの行が無い雛形のジャンルにも無い (minimal-techno。
-                // docs/form_per_genre.md 13 章)
-                let no_down = !d.form_templates.is_empty()
-                    && !d
-                        .form_templates
-                        .iter()
-                        .flat_map(|t| t.secs)
-                        .any(|x| x.part == Part::Break);
-                assert!(
-                    (g == Genre::Eurobeat && track == "chime_down")
-                        || (track == "chime_down" && no_down)
-                        || (track == "chime_up" && no_up),
-                    "{g:?}: {track} が無い"
-                );
-                continue;
+    // 曲を探して測るのは (ジャンル, 上昇 / 下降) ごとに並列に、判定と表示は下でジャンルの順に
+    let jobs: Vec<(Genre, &str)> = heavy_genres()
+        .into_iter()
+        .filter(|&g| g != Genre::Chiptune)
+        .flat_map(|g| ["chime_up", "chime_down"].map(|t| (g, t)))
+        .collect();
+    let found: Vec<Option<(u64, ChimeShape)>> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, track)| {
+                crate::test_jobs::spawn(sc, move || {
+                    // ユーロビートはブレイクが無いので下降は出ない。上昇は落ちサビ・ブリッジの頭だけなので、漸進型 (どちらも
+                    // 使わない) には無く、グルーヴ型 (2 割前後の落ちサビだけ) は 120 曲まで探す
+                    let (seed, s) = (1..=120u64)
+                        .map(|seed| (seed, generate(g, seed, &Options::default())))
+                        .find(|(_, s)| s.tracks.iter().any(|t| t.name == track))?;
+                    Some((seed, chime_shape(&s, track).unwrap()))
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for (&(g, track), x) in jobs.iter().zip(found) {
+        let Some((seed, c)) = x else {
+            // 構成の雛形のジャンルは、宣言に落ちサビ・ブリッジの行が無ければ上昇は出ない (melodic-dubstep。docs/form_per_genre.md 8 章)
+            let d = g.def();
+            let no_up = if d.form_templates.is_empty() {
+                d.form.shape == form::Shape::Progressive
+            } else {
+                !d.form_templates
+                    .iter()
+                    .flat_map(|t| t.secs)
+                    .any(|x| matches!(x.part, Part::Quiet | Part::Bridge))
             };
-            let c = chime_shape(&s, track).unwrap();
-            println!(
-                "{g:?} {seed} {track} {:.0} BPM: -6 dB まで {:.2} 拍 / 最大 {:.2} 拍 / 粒の終わりから -20 dB {:.2} 小節・-40 dB {:.2} 小節",
-                c.bpm, c.on6_beats, c.peak_beats, c.tail20_bars, c.tail40_bars
+            // 下降はブレイクの頭だけなので、宣言にブレイクの行が無い雛形のジャンルにも無い (minimal-techno。
+            // docs/form_per_genre.md 13 章)
+            let no_down = !d.form_templates.is_empty()
+                && !d
+                    .form_templates
+                    .iter()
+                    .flat_map(|t| t.secs)
+                    .any(|x| x.part == Part::Break);
+            assert!(
+                (g == Genre::Eurobeat && track == "chime_down")
+                    || (track == "chime_down" && no_down)
+                    || (track == "chime_up" && no_up),
+                "{g:?}: {track} が無い"
             );
-            println!(
-                "{g:?} {seed} {track}: 粒の頭 {:.0} ms / 最初の粒 {:.1} dB / -6 dB まで {:.2} 拍 / 最後の粒 {:.1} dB / 終わりから -20 dB {:.2} 秒・-60 dB {:.2} 秒 (残響なしで {:.2} 秒、0.3〜1.5 秒後の残響の寄与 {:+.1} dB) / 次の頭 {:.1} dB / 4 kHz 以上 {:.1} dB・3〜8 kHz {:.1} dB (RMS {:.1} dBFS)",
-                c.grain_ms,
-                c.first_db,
-                c.rise_beats,
-                c.last_db,
-                c.t20,
-                c.t60,
-                c.dry_t60,
-                c.wet_db,
-                c.next_db,
-                c.hi4,
-                c.mid38,
-                c.rms
-            );
-            // 以前 (粒を 4〜8 拍に広げていたとき) は -6 dB まで 0.95〜3.34 拍、-40 dB まで 0.54〜1.33 小節
-            if c.grain_ms < 4.0
-                || c.first_db > -10.0
-                || c.on6_beats > 0.5
-                || !(0.75..=1.5).contains(&c.tail40_bars)
-                || c.wet_db < 0.5
-                || c.t60 < c.dry_t60 - 0.1
-                || (track == "chime_up" && c.next_db > -8.0)
-                || c.hi4 > -4.0
-            {
-                bad.push(format!("{g:?} {seed} {track}: {c:?}"));
-            }
+            continue;
+        };
+        println!(
+            "{g:?} {seed} {track} {:.0} BPM: -6 dB まで {:.2} 拍 / 最大 {:.2} 拍 / 粒の終わりから -20 dB {:.2} 小節・-40 dB {:.2} 小節",
+            c.bpm, c.on6_beats, c.peak_beats, c.tail20_bars, c.tail40_bars
+        );
+        println!(
+            "{g:?} {seed} {track}: 粒の頭 {:.0} ms / 最初の粒 {:.1} dB / -6 dB まで {:.2} 拍 / 最後の粒 {:.1} dB / 終わりから -20 dB {:.2} 秒・-60 dB {:.2} 秒 (残響なしで {:.2} 秒、0.3〜1.5 秒後の残響の寄与 {:+.1} dB) / 次の頭 {:.1} dB / 4 kHz 以上 {:.1} dB・3〜8 kHz {:.1} dB (RMS {:.1} dBFS)",
+            c.grain_ms,
+            c.first_db,
+            c.rise_beats,
+            c.last_db,
+            c.t20,
+            c.t60,
+            c.dry_t60,
+            c.wet_db,
+            c.next_db,
+            c.hi4,
+            c.mid38,
+            c.rms
+        );
+        // 以前 (粒を 4〜8 拍に広げていたとき) は -6 dB まで 0.95〜3.34 拍、-40 dB まで 0.54〜1.33 小節
+        if c.grain_ms < 4.0
+            || c.first_db > -10.0
+            || c.on6_beats > 0.5
+            || !(0.75..=1.5).contains(&c.tail40_bars)
+            || c.wet_db < 0.5
+            || c.t60 < c.dry_t60 - 0.1
+            || (track == "chime_up" && c.next_db > -8.0)
+            || c.hi4 > -4.0
+        {
+            bad.push(format!("{g:?} {seed} {track}: {c:?}"));
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
