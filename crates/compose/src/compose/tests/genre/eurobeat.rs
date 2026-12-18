@@ -4,7 +4,7 @@ use super::super::common::*;
 use super::super::sound::*;
 use super::Limits;
 use crate::compose::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub(super) const LIMITS: Limits = Limits {
     minor_max: 0.8,
@@ -81,7 +81,8 @@ fn eurobeat_shape() {
             "リフの 16 分",
             r.riff_len.get("16 分").copied().unwrap_or(0.0) >= 0.75,
         ),
-        ("サビの 16 分", r.sabi16 >= 0.8),
+        // 刻むのは 2 小節ごとの前の小節の 8 分だけ (docs/genres/eurobeat.md 8.8。前は全部を刻んで 0.8 以上)
+        ("サビの 16 分", r.sabi16 >= 0.6),
         (
             "厚いリードの使用率",
             thick * 2 > seeds.len() && hyper >= 2 && others >= 5,
@@ -658,6 +659,134 @@ fn eurobeat_sound_families() {
         }
         if fams.len() < 6 {
             bad.push(format!("{name}の系統 {}", fams.len()));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// B メロのアルペジオ (docs/genres/eurobeat.md 8.8): どの B メロにも `arp` があり、16 分の密度 (1 小節 12 音以上) で、
+/// 中央値が B メロの主旋律 (`vox`) の中央値より 5 半音以上上
+#[test]
+fn eurobeat_b_arp() {
+    use crate::compose::internals::stats::expand_hits;
+    let med = |mut v: Vec<i32>| {
+        v.sort();
+        v.get(v.len() / 2).copied()
+    };
+    let mut bad = vec![];
+    for seed in 1..=10u64 {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let (arp, vox) = (expand_hits(&s, "arp"), expand_hits(&s, "vox"));
+        for x in s.sections.iter().filter(|x| sec_label(&x.name) == "B melo") {
+            let r = (x.at - 1) as f64 * 4.0..(x.at + x.bars - 1) as f64 * 4.0;
+            let inside = |e: &[crate::compose::internals::stats::Ev]| -> Vec<i32> {
+                e.iter()
+                    .filter(|e| r.contains(&e.beat))
+                    .map(|e| e.midi)
+                    .collect()
+            };
+            let a = inside(&arp);
+            let per_bar = a.len() as f64 / x.bars as f64;
+            match (med(a), med(inside(&vox))) {
+                (Some(ma), Some(mv)) if per_bar >= 12.0 && ma >= mv + 5 => {}
+                (ma, mv) => bad.push(format!(
+                    "seed {seed} {}: {per_bar:.1} 音/小節、中央値 アルペジオ {ma:?} / 主旋律 {mv:?}",
+                    x.name
+                )),
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 主旋律のリズムのメリハリ (docs/genres/eurobeat.md 8.8。全部 16 分に刻むと聞き取りにくく鼻歌にしにくい): A メロ・B メロ
+/// (`vox`)・サビ (`lead`) の 10 曲で、同じ高さの 16 分の連打が鳴っている粒の `MAX_REPEAT` 以下、4 分以上の音 (連打・タイを
+/// まとめた線) が区間ごとの下限以上、2 小節ごとの発音の位置の型が同じ区間の前の 2 小節のどれかと同じ割合 (動機の繰り返し) が
+/// サビで `MIN_MOTIF` 以上。直す前 (全部を刻んでいた) はサビの連打 0.51・A・B メロの粒の 98% が 16 分。
+/// 下限・上限は直した後の 10 曲 (連打 0.19〜0.41、サビの 4 分以上 0.08〜0.44、A メロ 0.16〜0.30、B メロ 0.91〜1.00、
+/// サビの動機 0.57〜0.76) に少し余裕を持たせた
+#[test]
+fn eurobeat_melody_rhythm() {
+    use crate::compose::internals::stats::{Ev, expand, expand_hits};
+    const MAX_REPEAT: f64 = 0.45;
+    const MIN_MOTIF: f64 = 0.3;
+    let long_min = |lab: &str| match lab {
+        "A melo" => 0.15,
+        "B melo" => 0.5,
+        _ => 0.05,
+    };
+    let mut bad = vec![];
+    for seed in 1..=10u64 {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        for (lab, track) in [("A melo", "vox"), ("B melo", "vox"), ("sabi", "lead")] {
+            let (hits, line) = (expand_hits(&s, track), expand(&s, track));
+            let (mut n, mut rep, mut ln, mut long, mut units, mut same) = (0, 0, 0, 0, 0, 0);
+            for x in s.sections.iter().filter(|x| sec_label(&x.name) == lab) {
+                let a = (x.at - 1) as f64 * 4.0;
+                let r = a..a + x.bars as f64 * 4.0;
+                let h: Vec<&Ev> = hits.iter().filter(|e| r.contains(&e.beat)).collect();
+                n += h.len();
+                rep += h
+                    .windows(2)
+                    .filter(|w| {
+                        w[0].midi == w[1].midi && w[1].beat - w[0].beat < 0.26 && w[0].dur < 0.26
+                    })
+                    .count();
+                let l: Vec<&Ev> = line.iter().filter(|e| r.contains(&e.beat)).collect();
+                ln += l.len();
+                long += l.iter().filter(|e| e.dur >= 1.0 - 1e-9).count();
+                let mut seen: Vec<BTreeSet<i64>> = vec![];
+                for k in 0..x.bars / 2 {
+                    let b = a + k as f64 * 8.0;
+                    let on: BTreeSet<i64> = h
+                        .iter()
+                        .filter(|e| e.beat >= b && e.beat < b + 8.0)
+                        .map(|e| ((e.beat - b) * 4.0).round() as i64)
+                        .collect();
+                    if k > 0 {
+                        units += 1;
+                        same += seen.contains(&on) as usize;
+                    }
+                    seen.push(on);
+                }
+            }
+            let (rep, long, motif) = (
+                rep as f64 / n.max(1) as f64,
+                long as f64 / ln.max(1) as f64,
+                same as f64 / units.max(1) as f64,
+            );
+            println!(
+                "seed {seed} {lab}: 16 分の連打 {rep:.2} / 4 分以上 {long:.2} / 動機の繰り返し {motif:.2}"
+            );
+            if rep > MAX_REPEAT || long < long_min(lab) || (lab == "sabi" && motif < MIN_MOTIF) {
+                bad.push(format!(
+                    "seed {seed} {lab}: 16 分の連打 {rep:.2} / 4 分以上 {long:.2} / 動機の繰り返し {motif:.2}"
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 上げる転調の前のキメの小節 (準備の和音。docs/genres/eurobeat.md 8.8) で主旋律 (`lead`) が鳴る: 40 曲の転調のどれも、
+/// その小節に 4 打以上 (直す前は 0〜3 打で、ほとんど旋律が無かった)
+#[test]
+fn eurobeat_lift_pickup() {
+    use crate::compose::internals::stats::expand_hits;
+    let mut bad = vec![];
+    for seed in 1..=40u64 {
+        let p = plan_for(Genre::Eurobeat.def(), seed, &Options::default());
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let lead = expand_hits(&s, "lead");
+        for m in p.mods.iter().filter(|m| p.kime == Some(m.bar - 1)) {
+            let a = (m.bar - 2) as f64 * 4.0;
+            let n = lead
+                .iter()
+                .filter(|e| (a..a + 4.0).contains(&e.beat))
+                .count();
+            if n < 4 {
+                bad.push(format!("seed {seed} 小節 {}: {n} 打", m.bar - 1));
+            }
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

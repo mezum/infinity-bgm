@@ -1400,53 +1400,18 @@ pub(super) fn is_sabi(x: &crate::score::Section) -> bool {
     x.name.starts_with("sabi")
 }
 
-/// ユーロビートのサビの主旋律はシンセリフのように 16 分で刻み、長い音は同じ高さの連打にする (docs/melody.md 6.12):
-/// 鳴っている粒の `MIN_16TH` 以上が 16 分、1 小節 `MIN_PER_BAR` 打以上、隣どうしが同じ高さの対が `MIN_SAME` 以上
-/// (連打を分散和音にした曲は `MIN_SAME_SPREAD` 以上)、
-/// 2 小節ごとの切れ目の直前 16 分が休符の割合 `MIN_BREATH` 以上 (連打が切れ目なく続かない)、連打の強弱が 3 種類以上。
+/// ユーロビートのサビの主旋律はシンセリフのように一部を 16 分の連打に刻む (docs/melody.md 6.12。刻む量は
+/// docs/genres/eurobeat.md 8.8 で減らし、`eurobeat_melody_rhythm` で見る):
+/// 連打の強弱が 3 種類以上。
 /// B メロ (vox) はサビより音数が少ない (対比を残す)。改善前 (6.7 の 8 分主体) は 16 分 0.18・1 小節 7.4 音・同じ高さ 0.19
 #[test]
 fn eurobeat_chorus_chops() {
-    const MIN_16TH: f64 = 0.8;
-    const MIN_PER_BAR: f64 = 10.0;
-    const MIN_SAME: f64 = 0.4;
-    const MIN_SAME_SPREAD: f64 = 0.25;
-    const MIN_BREATH: f64 = 0.7;
     let mut bad = vec![];
     for seed in SEEDS.iter().copied().chain(100..120) {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
         let mut r = LeadRhythm::default();
         r.add(&s, is_sabi);
         let id = format!("seed {seed}");
-        let same = r.same.0 as f64 / r.same.1.max(1) as f64;
-        // 2 回目以降のサビの連打を分散和音にした曲 (docs/melody.md 6.15) は同じ高さの対が減る
-        let spread = !stats::expand_spread(&s, "lead").is_empty();
-        let min_same = if spread { MIN_SAME_SPREAD } else { MIN_SAME };
-        if r.share(0) < MIN_16TH || r.per_bar() < MIN_PER_BAR || same < min_same {
-            bad.push(format!(
-                "{id}: 16 分 {:.2} / 1 小節 {:.1} 打 / 同じ高さの連打 {same:.2}",
-                r.share(0),
-                r.per_bar()
-            ));
-        }
-        // 2 小節ごとの切れ目の直前 16 分に鳴っている粒が無い割合
-        let hits = stats::expand_hits(&s, "lead");
-        let (mut cuts, mut rests) = (0, 0);
-        for x in s.sections.iter().filter(|x| is_sabi(x)) {
-            let a = (x.at - 1) as f64 * 4.0;
-            for k in 1..=x.bars / 2 {
-                let b = a + k as f64 * 8.0;
-                cuts += 1;
-                rests += !hits
-                    .iter()
-                    .any(|e| e.beat < b - 1e-9 && e.beat + e.dur > b - 0.25 + 1e-9)
-                    as usize;
-            }
-        }
-        let breath = rests as f64 / cuts.max(1) as f64;
-        if breath < MIN_BREATH {
-            bad.push(format!("{id}: 2 小節の切れ目の休符 {breath:.2}"));
-        }
         // 連打の強弱 (3+3+2 のアクセント): 刻んだ clip のベロシティが 3 種類以上
         let vels: BTreeSet<Option<u8>> = s
             .clips
@@ -1486,92 +1451,6 @@ fn eurobeat_chorus_chops() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// ユーロビートのボーカル相当の旋律 (A / B / C メロの vox) もサビと同じ 16 分の連打に刻む (docs/melody.md 6.15):
-/// 粒の `MIN_16TH` 以上が 16 分、1 小節 `MIN_PER_BAR` 打以上で、サビより疎 (対比を残す)。落ちサビ (keys) は刻まない
-#[test]
-fn eurobeat_verse_chops() {
-    const MIN_16TH: f64 = 0.8;
-    const MIN_PER_BAR: f64 = 8.0;
-    let mut bad = vec![];
-    for seed in SEEDS.iter().copied().chain(100..110) {
-        let s = generate(Genre::Eurobeat, seed, &Options::default());
-        let mut sabi = LeadRhythm::default();
-        sabi.add(&s, is_sabi);
-        for name in ["A melo", "B melo", "bridge"] {
-            let mut r = LeadRhythm::default();
-            r.add_track(&s, "vox", |x| x.name.starts_with(name));
-            if r.bars == 0 {
-                continue;
-            }
-            if r.share(0) < MIN_16TH || r.per_bar() < MIN_PER_BAR || r.per_bar() >= sabi.per_bar() {
-                bad.push(format!(
-                    "seed {seed} {name}: 16 分 {:.2} / 1 小節 {:.1} 打 (サビ {:.1})",
-                    r.share(0),
-                    r.per_bar(),
-                    sabi.per_bar()
-                ));
-            }
-        }
-        let mut q = LeadRhythm::default();
-        q.add_track(&s, "keys", |x| x.name.starts_with("quiet sabi"));
-        if q.bars > 0 && q.share(0) > 0.5 {
-            bad.push(format!("seed {seed} 落ちサビ: 16 分 {:.2}", q.share(0)));
-        }
-    }
-    assert!(bad.is_empty(), "{}", bad.join("\n"));
-}
-
-/// ユーロビートのボーカル相当の旋律 (vox) の刻み (A / B / C メロ) は同じ高さの連打だけでなく 16 分で動く (docs/melody.md 6.17):
-/// セクションの種類ごとに、続く 16 分の打の対のうち同じ高さは `MAX_SAME` 以下 (連打も残す: `MIN_SAME` 以上)、動きは 7 半音以内
-#[test]
-fn eurobeat_vox_moves() {
-    const MAX_SAME: f64 = 0.6;
-    const MIN_SAME: f64 = 0.2;
-    let names = ["A melo", "B melo", "bridge"];
-    let mut cnt = [(0usize, 0usize); 3];
-    let mut bad = vec![];
-    for seed in SEEDS.iter().copied().chain(100..110) {
-        let s = generate(Genre::Eurobeat, seed, &Options::default());
-        // 分散和音 (spread_euro) の曲は連打を分散和音にするので除く
-        if !stats::expand_spread(&s, "vox").is_empty() {
-            continue;
-        }
-        let kind = |beat: f64| {
-            let sec = s.sections.iter().find(|x| {
-                ((x.at - 1) as f64 * 4.0..(x.at + x.bars - 1) as f64 * 4.0).contains(&beat)
-            })?;
-            names.iter().position(|n| sec.name.starts_with(n))
-        };
-        let v = stats::expand_hits(&s, "vox");
-        for w in v.windows(2) {
-            let Some(k) = kind(w[0].beat) else { continue };
-            if (w[1].beat - w[0].beat - 0.25).abs() > 1e-6 || w[0].dur > 0.25 + 1e-6 {
-                continue;
-            }
-            cnt[k].1 += 1;
-            cnt[k].0 += (w[0].midi == w[1].midi) as usize;
-            if (w[0].midi - w[1].midi).abs() > 7 {
-                bad.push(format!(
-                    "seed {seed}: {:.2} 拍 {} → {}",
-                    w[0].beat, w[0].midi, w[1].midi
-                ));
-            }
-        }
-    }
-    for (n, (same, pairs)) in names.iter().zip(cnt) {
-        let r = same as f64 / pairs.max(1) as f64;
-        println!("{n}: vox の 16 分の対 {pairs}、同じ高さ {r:.2}");
-        if pairs > 0 && !(MIN_SAME..=MAX_SAME).contains(&r) {
-            bad.push(format!("{n}: 同じ高さ {r:.2}"));
-        }
-    }
-    assert!(bad.is_empty(), "{}", bad.join("\n"));
-}
-
-/// ユーロビートの各主旋律 (シンセリフ・サビ・A / B / C メロ) に下支えの音が付き、旋律が最上声 (docs/melody.md 6.15):
-/// 下支えの音は同じトラックの主旋律の打と同時に始まり、主旋律の 15〜21 半音下 (1 オクターブ下へ移した音。増 4 度 + 1 オクターブを除く)、コードの構成音、
-/// MIDI 40 以上 (6.18)、主旋律より弱い。主旋律の打のうち下支えかハモリで和音になる割合が、ボーカル相当・サビは
-/// `MIN_VERSE`、シンセリフ (3+3+2 の頭だけ) は `MIN_RIFF` 以上
 #[test]
 fn eurobeat_underpin() {
     const MIN_VERSE: f64 = 0.6;

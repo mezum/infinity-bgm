@@ -528,8 +528,9 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     backing::apply(&mut b, &plan);
     layer_low(&mut b, &plan);
     peak_tensions(&plan, &harm, &mut mel);
+    fold_euro(&plan, &mut mel);
     harmonize(&b, &plan, &harm, &mut mel);
-    chop_euro(&plan, &harm, &mut mel);
+    chop_euro(&plan, &mut mel);
     spread_euro(&plan, &harm, &mut mel);
     underpin(&plan, &harm, &mut mel);
     emit_melody(&mut b, &plan, &harm, mel);
@@ -2022,6 +2023,33 @@ impl Mel {
     }
 }
 
+/// ユーロビートの上げる転調の前のキメの小節 (準備の和音が鳴る。docs/genres/eurobeat.md 8.8) に、サビの最初の音 (今の
+/// アウフタクトがあればその最初の音) へ 8 分で順に上がるアウフタクトを足す。3 拍前 (アウフタクトの長さの上限) から埋める。
+/// アウフタクトなので、高さは新しいキーに書き直され、準備の和音の構成音に寄せられる (`emit_melody`)
+fn euro_lift_run(line: &[Note]) -> Vec<Note> {
+    let Some(first) = line.iter().min_by_key(|n| n.start) else {
+        return line.to_vec();
+    };
+    let (from, to) = (-12 * S16, first.start.min(0));
+    let n = (to - from) / (2 * S16);
+    (0..n)
+        .map(|k| Note {
+            start: from + k * 2 * S16,
+            len: 2 * S16,
+            step: first.step - (n - k),
+            acc: 0,
+            role: melody::Role::Pickup,
+            ..*first
+        })
+        .chain(line.iter().copied())
+        .collect()
+}
+
+/// ユーロビートの 1 オクターブ上げた A メロ・サビの最高音 (C7。全ジャンルの旋律の音域の上限 `melody_quality` と同じ)
+const EURO_CEIL: i32 = 96;
+/// ユーロビートのサビを 1 オクターブ上げる曲の、上げた後のサビの中央値の上限 (E6。上げると G6 より上が 3〜4 割になる曲は上げない)
+const EURO_MID: i32 = 88;
+
 pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
     use melody::*;
     let mut mel = Mel {
@@ -2244,12 +2272,57 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             let b_sec = first(BMelo).unwrap();
             let bmelo = pre_chorus(rng, &EURO_B, h, b_sec.t(), 8, first_step(&sabi), false);
             let bmelo = shift(&bmelo, -b_sec.t(), 0);
+            // A メロとサビは 1 オクターブ上 (docs/genres/eurobeat.md 8.8。低くて地味だった)。上げたサビの中央値が `EURO_MID` を
+            // 超える曲 (もとから高いキー) はどちらも上げない。上げると C7 (`EURO_CEIL`) を超える音 (サビの山の数音) だけ
+            // 1 オクターブ下へ折り返す。高さは区間のうち最も高いキー (上げる転調の後) で見る
+            let key = |part: Part| {
+                p.secs
+                    .iter()
+                    .filter(|s| s.part == part)
+                    .map(|s| {
+                        p.root
+                            + p.mods
+                                .iter()
+                                .filter(|m| m.bar <= s.at)
+                                .map(|m| m.semis)
+                                .sum::<i32>()
+                    })
+                    .max()
+                    .unwrap_or(p.root)
+            };
+            let pitch =
+                |n: &Note, part: Part, o: i32| key(part) + 12 * o + h.scale.semis(n.step) + n.acc;
+            let mut sv: Vec<i32> = sabi.iter().map(|n| pitch(n, Drop, oct + 1)).collect();
+            sv.sort();
+            let up = oct + sv.get(sv.len() / 2).is_some_and(|&m| m <= EURO_MID) as i32;
+            let fold = |line: &[Note], part: Part| -> Vec<Note> {
+                let deg = h.scale.intervals().len() as i32;
+                line.iter()
+                    .map(|n| Note {
+                        step: n.step - deg * (pitch(n, part, up) > EURO_CEIL) as i32,
+                        ..*n
+                    })
+                    .collect()
+            };
+            let (amelo_up, sabi_up) = (fold(&amelo, AMelo), fold(&sabi, Drop));
             for s in &p.secs {
                 match s.part {
                     Riff => mel.add("lead", "riff", &riff, s.t(), s.bars, BAR, oct),
-                    AMelo => mel.add("vox", "amelo", &amelo, s.t(), s.bars, 2 * BAR, oct),
+                    AMelo => mel.add("vox", "amelo", &amelo_up, s.t(), s.bars, 2 * BAR, up),
                     BMelo => mel.add("vox", "bmelo", &bmelo, s.t(), s.bars, 2 * BAR, oct),
-                    Drop => mel.add("lead", "sabi", &sabi, s.t(), s.bars, 2 * BAR, oct),
+                    Drop => {
+                        // 上げる転調の前のキメの小節 (準備の和音) は、サビの最初の音へ駆け上がって繋ぐ
+                        let lift = p.kime == Some(s.at - 1)
+                            && p.mods
+                                .iter()
+                                .any(|m| m.bar == s.at && m.kind == harmony::ModKind::Lift);
+                        let line = if lift {
+                            euro_lift_run(&sabi_up)
+                        } else {
+                            sabi_up.clone()
+                        };
+                        mel.add("lead", "sabi", &line, s.t(), s.bars, 2 * BAR, up)
+                    }
                     // 落ちサビ: サビを鍵盤で
                     Quiet => mel.add("keys", "sabi", &sabi, s.t(), s.bars, 2 * BAR, oct),
                     // C メロ: B メロと同じ作りで、別の進行の上をサビの最初の音へ上がる
@@ -3136,94 +3209,66 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
     }
 }
 
-/// ユーロビートの主旋律を、シンセリフのように 16 分の連打に刻む (docs/melody.md 6.12・6.15)。
-/// サビ (ドロップ) の主旋律とハモリ (lead・harm) と、ボーカル相当の A / B / C メロの主旋律 (vox) が対象。
-/// 音高の線 (骨格音・経過音・フレーズ末の長音) はそのままで、8 分以上の音を同じ高さの 16 分の連打にする。
-/// 付点 8 分以上の音は最後の 16 分を休符にしてリフのように区切り、セクション頭から 2 小節ごとの切れ目の前は 16 分、
-/// 4 小節ごとの切れ目の前は 8 分を休む (連打が切れ目なく続かない)。アウフタクトは 8 分のまま。
-/// A / B / C メロはサビより少し疎にする: 4 小節ごとの最後の小節で始まる 2 拍以上の音 (フレーズ末) は伸ばしたまま。
-/// 落ちサビ (keys) は静かに聴かせる所なので刻まない。
-/// 連打の 2 打目以降は `Role::Repeat` (強弱は `melody::to_seq`)。ハモリも同じ規則で刻むので、和音のまま連打になる
-fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
+/// ユーロビートの 1 オクターブ上げた A メロ・サビ (docs/genres/eurobeat.md 8.8) の仕上げ: 作曲の後の手直し (山の上げ・
+/// テンション) で `EURO_CEIL` を超えた音を 1 オクターブ下へ折り返す (ハモリ・刻み・下支えの前に呼ぶ)
+fn fold_euro(p: &Plan, mel: &mut Mel) {
     if p.genre.family != Family::Euro {
         return;
     }
-    let secs = |parts: &[Part]| -> Vec<(i32, i32)> {
-        p.secs
+    let deg = p.scale.intervals().len() as i32;
+    for name in ["lead", "vox"] {
+        let Some(mt) = mel.tracks.get(name) else {
+            continue;
+        };
+        let hi: Vec<bool> = mt
+            .notes
             .iter()
-            .filter(|s| parts.contains(&s.part))
-            .map(|s| (s.t(), s.t() + s.bars as i32 * BAR))
-            .collect()
-    };
-    let drops = secs(&[Drop]);
-    let verses = secs(&[AMelo, BMelo, Bridge]);
-    // vox の 16 分の動き方は別名の系列で選ぶ (ほかの系列を変えない)
-    let mut mr = Rng::new(mixed_seed(p.genre, p.seed), "euro-chop-motion");
-    // vox の連打を分散和音にする曲は、そちらが 16 分の動きになるので連打のまま渡す
-    let spread_vox = spread_plan(p).is_some_and(|x| x.1);
-    for (name, ranges, hold_end) in [
-        ("lead", &drops, false),
-        (HARM_TRACKS[0], &drops, false),
-        (HARM_TRACKS[1], &drops, false),
-        ("vox", &verses, true),
-    ] {
+            .map(|n| p.root + mel_pitch(p, mt, n) > EURO_CEIL)
+            .collect();
+        let mt = mel.tracks.get_mut(name).unwrap();
+        for (n, hi) in mt.notes.iter_mut().zip(hi) {
+            n.step -= deg * hi as i32;
+        }
+    }
+}
+
+/// ユーロビートのサビの主旋律を、シンセリフのように一部だけ 16 分の連打に刻む (docs/melody.md 6.12・6.15)。
+/// サビ (ドロップ) の主旋律とハモリ (lead・harm) が対象。音高の線はそのままで、2 小節ごとの前の小節の 8 分と付点 8 分の音
+/// だけを同じ高さの 16 分の連打にし、後ろの小節と 4 分以上の音はそのまま (前の小節で刻み、後ろの小節で歌う 2 小節の動機。
+/// 全部を刻むと聞き取りにくく、鼻歌にしにくかった。docs/genres/eurobeat.md 8.8)。付点 8 分は最後の 16 分を休符にして
+/// リフのように区切る。アウフタクトは 8 分のまま。
+/// A / B / C メロ (vox) と落ちサビ (keys) は刻まない (歌として長めの音で聴かせる。8.8)。
+/// 連打の 2 打目以降は `Role::Repeat` (強弱は `melody::to_seq`)。ハモリも同じ規則で刻むので、和音のまま連打になる
+fn chop_euro(p: &Plan, mel: &mut Mel) {
+    if p.genre.family != Family::Euro {
+        return;
+    }
+    let drops: Vec<(i32, i32)> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Drop)
+        .map(|s| (s.t(), s.t() + s.bars as i32 * BAR))
+        .collect();
+    for name in ["lead", HARM_TRACKS[0], HARM_TRACKS[1]] {
         let Some(mt) = mel.tracks.get_mut(name) else {
             continue;
         };
         let mut out = Vec::with_capacity(mt.notes.len() * 3);
-        for (i, n) in mt.notes.iter().enumerate() {
-            let sec = ranges.iter().find(|d| (d.0..d.1).contains(&n.start));
-            let Some(&(a, _)) = sec.filter(|&&(a, _)| {
+        for n in &mt.notes {
+            let sec = drops.iter().find(|d| (d.0..d.1).contains(&n.start));
+            if !sec.is_some_and(|&(a, _)| {
                 n.role != melody::Role::Pickup
-                    && n.len >= 2 * S16
-                    && !(hold_end && n.len >= 8 * S16 && (n.start - a) / BAR % 4 == 3)
-            }) else {
+                    && (2 * S16..4 * S16).contains(&n.len)
+                    && (n.start - a) / BAR % 2 == 0
+            }) {
                 out.push(*n);
                 continue;
             };
-            let mut end = n.end() - S16 * (n.len >= 3 * S16) as i32;
-            let cut = a + ((n.start - a) / (2 * BAR) + 1) * 2 * BAR;
-            if cut <= n.end() {
-                end = end.min(
-                    cut - if (cut - a) % (4 * BAR) == 0 {
-                        2 * S16
-                    } else {
-                        S16
-                    },
-                );
-            }
-            // ボーカル相当の旋律 (vox) は、刻んだ打を 16 分単位で動かす (音ごとに型を選ぶ。拍の頭は元の音)
-            let shape = if name == "vox" && !spread_vox {
-                *mr.weighted(&EURO_CHOP_SHAPES)
-            } else {
-                ChopShape::Repeat
-            };
-            // 次の音 (すぐ後に続くとき)。最後の打は次の音から元の音より離れない (動きが次の音への跳躍を広げない)
-            let next = mt
-                .notes
-                .get(i + 1)
-                .filter(|x| x.start <= n.end())
-                .map(|x| x.step);
-            let last = end.max(n.start + S16) - S16;
-            for t in (n.start..end.max(n.start + S16)).step_by(S16 as usize) {
-                let step = if t == n.start {
-                    n.step
-                } else {
-                    let s = chop_step(h, shape, n.step, t, (t - n.start) / S16);
-                    match next {
-                        Some(x) if t == last && (s - x).abs() > (n.step - x).abs() => n.step,
-                        _ => s,
-                    }
-                };
+            let end = n.end() - S16 * (n.len >= 3 * S16) as i32;
+            for t in (n.start..end).step_by(S16 as usize) {
                 out.push(Note {
                     start: t,
                     len: S16,
-                    step,
-                    acc: if step == n.step {
-                        n.acc
-                    } else {
-                        h.alt(t, step)
-                    },
                     role: if t == n.start {
                         n.role
                     } else {
@@ -3235,59 +3280,6 @@ fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
         }
         mt.notes = out;
     }
-}
-
-/// 刻んだ音の 16 分ごとの動き方 (ユーロビートの vox。docs/melody.md 6.16)
-#[derive(Clone, Copy, PartialEq)]
-enum ChopShape {
-    /// 同じ高さの連打 (従来)
-    Repeat,
-    /// 刺繍音: 元の音と 2 度上 (拍の後半は 2 度下) を往復する
-    Neighbor,
-    /// 隣のコードトーン: 元の音と、上の最寄りのコードトーンを往復する
-    Third,
-    /// 分散和音: 拍の中で下の構成音へ降りて戻る (元 → 下 1 → 下 2 → 下 1)
-    ArpDown,
-    /// 分散和音: 拍の中で上の構成音へ上がって戻る
-    ArpUp,
-}
-
-/// 刻んだ音の型の重み (同じ音の連打も一部に残す)
-const EURO_CHOP_SHAPES: [(ChopShape, f64); 5] = [
-    (ChopShape::Repeat, 0.15),
-    (ChopShape::Neighbor, 0.25),
-    (ChopShape::Third, 0.25),
-    (ChopShape::ArpDown, 0.2),
-    (ChopShape::ArpUp, 0.15),
-];
-
-/// 刻んだ音 (元の段 `base`) の `k` 打目 (時刻 `t`) の段。拍の頭は元の音 (輪郭を残す)。動いた先はスケールの音で、
-/// コードトーンか、前後を元の音に挟まれた 2 度の刺繍音 (構成音と半音でぶつかるなら刺繍音も使わず元の音)
-fn chop_step(h: &Harm, shape: ChopShape, base: i32, t: i32, k: i32) -> i32 {
-    let pos = t.rem_euclid(4 * S16) / S16;
-    if pos == 0 {
-        return base;
-    }
-    // base から向き d へ i 番目のコードトーン
-    let ct = |d: i32, i: usize| {
-        (1..=7)
-            .map(|x| base + d * x)
-            .filter(|&x| h.is_ct(t, x))
-            .nth(i)
-    };
-    let s = match shape {
-        ChopShape::Repeat => None,
-        ChopShape::Neighbor if k % 2 == 1 => {
-            let d = if pos < 2 { 1 } else { -1 };
-            Some(base + d).filter(|&x| h.is_ct(t, x) || !h.rubs(t, x))
-        }
-        ChopShape::Neighbor => None,
-        ChopShape::Third if k % 2 == 1 => ct(1, 0).filter(|&x| x - base <= 3),
-        ChopShape::Third => None,
-        ChopShape::ArpDown => ct(-1, if pos == 2 { 1 } else { 0 }).filter(|&x| base - x <= 4),
-        ChopShape::ArpUp => ct(1, if pos == 2 { 1 } else { 0 }).filter(|&x| x - base <= 5),
-    };
-    s.unwrap_or(base)
 }
 
 /// ハモリ (harm・harmb) の鳴る区間 ([頭, 終わり))
@@ -3338,11 +3330,11 @@ const SPREAD_SHAPES: [[usize; 3]; 3] = [[0, 1, 0], [0, 1, 2], [1, 0, 1]];
 /// 分散した音の強さ (連打の弱い打 70〜74 より弱い。旋律の音がいちばん強い)
 const SPREAD_VEL: u8 = 66;
 /// 分散した音を入れる Mel のトラックと、元の主旋律の Mel のトラック (鳴らすトラックも同じ)
-const SPREAD_TRACKS: [(&str, &str); 2] = [("spread", "lead"), ("spread_v", "vox")];
+const SPREAD_TRACKS: [(&str, &str); 1] = [("spread", "lead")];
 
 /// 分散和音にする曲の形と対象 (true = vox、false = サビの lead)。出ない曲は None。`spread_euro` と `chop_euro`
 /// (vox を分散和音にする曲は 16 分の動きを付けない) が同じ判定を使う
-fn spread_plan(p: &Plan) -> Option<([usize; 3], bool)> {
+fn spread_plan(p: &Plan) -> Option<[usize; 3]> {
     if p.genre.family != Family::Euro {
         return None;
     }
@@ -3350,28 +3342,24 @@ fn spread_plan(p: &Plan) -> Option<([usize; 3], bool)> {
     if !rng.chance(SPREAD_CHANCE) {
         return None;
     }
-    let shape = *rng.pick(&SPREAD_SHAPES);
-    Some((shape, rng.chance(0.5)))
+    Some(*rng.pick(&SPREAD_SHAPES))
 }
 
 /// ユーロビートの連打 (`chop_euro`) の一部を分散和音にする展開 (docs/melody.md 6.15)。曲ごとに専用の乱数で
-/// [`SPREAD_CHANCE`] の曲だけ、形 ([`SPREAD_SHAPES`]) と対象 (2 回目以降のサビの lead か、A / B / C メロの vox) を決める。
+/// [`SPREAD_CHANCE`] の曲だけ、形 ([`SPREAD_SHAPES`]) を決め、2 回目以降のサビの lead に使う (A / B / C メロの vox は
+/// 刻まない。docs/genres/eurobeat.md 8.8)。
 /// 拍の頭と元の音の頭は旋律の音のまま残し、拍の中の 2〜4 番目の連打だけを、旋律の下のコードの構成音
 /// ([`below_tone_ok`]。下支えと同じ選び方) に動かす。置ける構成音が 2 つ未満の拍・ハモリの鳴る所は連打のまま。
 /// 分散した音は別の clip (接頭辞 `spread`) に置き、元の clip のその打は休符になる (clip 名の末尾 `_arp_rep`)
 fn spread_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
-    let Some((shape, verse)) = spread_plan(p) else {
+    let Some(shape) = spread_plan(p) else {
         return;
     };
-    let ((name, src), parts): (_, &[Part]) = if verse {
-        (SPREAD_TRACKS[1], &[AMelo, BMelo, Bridge])
-    } else {
-        (SPREAD_TRACKS[0], &[Drop])
-    };
+    let (name, src) = SPREAD_TRACKS[0];
     let ranges: Vec<(i32, i32)> = p
         .secs
         .iter()
-        .filter(|s| parts.contains(&s.part) && (verse || s.idx > 0))
+        .filter(|s| s.part == Drop && s.idx > 0)
         .map(|s| (s.t(), s.t() + s.bars as i32 * BAR))
         .collect();
     let harm = harm_spans(mel);
@@ -3431,7 +3419,8 @@ const UNDER_TRACKS: [(&str, &str); 2] = [("under", "lead"), ("under_v", "vox")];
 
 /// ユーロビートの主旋律 (シンセリフ・サビの lead、A / B / C メロの vox) の下に、そのときのコードの構成音を 1 音足して
 /// 和音で厚くする (docs/melody.md 6.15。刻んだ後に呼ぶ)。
-/// - 付ける打: 半小節の 16 分の 3+3+2 の頭 (0・3・6 番目) で始まる音だけ (全打に付けると重い)。アウフタクトは除く。
+/// - 付ける打: 連打、4 分以上の音 (伸ばす音。docs/genres/eurobeat.md 8.8)、半小節の 16 分の 3+3+2 の頭と拍の頭 (0・3・4・6
+///   番目。拍の頭は 8.8 から) で始まる音だけ (全打に付けると重い)。アウフタクトは除く。
 ///   ハモリ (`harmonize`) が鳴っている所は既に和音なので足さない
 /// - 音: 主旋律の 3〜9 半音下 (短 3 度〜長 6 度。増 4 度は除く。オクターブ下はサビの芯の saw が受け持つので使わない) にある、
 ///   そのときのコードの根音・5 度・3 度 (この優先順。dim / sus はその構成音)。スケール外の音 (借用和音の構成音) は使わず、
@@ -3469,7 +3458,8 @@ fn underpin(p: &Plan, h: &Harm, mel: &mut Mel) {
                     .is_some_and(|x| x.role == melody::Role::Repeat && x.start == n.end());
             if n.role == melody::Role::Pickup
                 || !(run
-                    || [0, 3, 6]
+                    || n.len >= 4 * S16
+                    || [0, 3, 4, 6]
                         .map(|x| x * S16)
                         .contains(&n.start.rem_euclid(8 * S16)))
                 || !in_parts(n.start, parts)

@@ -282,7 +282,7 @@ pub const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: None,
         rework: None,
-        arranged: None,
+        arranged: Some(b_arp),
         mixed: None,
         finish: Some(finish),
         verse: None,
@@ -809,7 +809,8 @@ fn bass_slide() -> Instrument {
 /// 外す。主旋律のまとまりのシンセは内側 4 倍で回し (発振器の折り返しを減らす)、歪みの 4 倍は空気の層 (`lead_air`) だけに
 /// 残す (ほかの段は付けても外しても折り返しが変わらなかった。docs/sound_baseline.md「発振器の折り返し」)。マスターは先読みのリミッタにする
 /// (トゥルーピークを天井 −1 dBTP の下に。どの遅れも描画で揃える)
-fn finish(s: &mut Draft, _: &Plan) {
+fn finish(s: &mut Draft, p: &Plan) {
+    sabi_heights(s, p);
     crate::compose::transition::drop_orch_call_rubs(s);
     orch_layers(s);
     crate::compose::sound::oversample_leads(s);
@@ -842,6 +843,67 @@ fn finish(s: &mut Draft, _: &Plan) {
         }
     }
     s.master.lookahead = true;
+}
+
+/// サビの芯を 1 オクターブ上げた曲 (docs/genres/eurobeat.md 8.8。高いキーの曲は上げない) は、層を上げる前の高さに残す:
+/// 広がり (`lead_wide`) は芯の 1 オクターブ下、胴 (`lead_sub`) は 2 オクターブ下 (中低域の厚みを保つ)、上の層 (`lead_air`・
+/// `lead_oct`・`lead_pluck`・`lead2`) は芯と同じ高さ (さらに上は高すぎる)。上げたかどうかは、同じ lead から分けたリフ
+/// (上げない) との高さの差で見る
+fn sabi_heights(s: &mut Draft, p: &Plan) {
+    let in_part = |part: Part, bar: u32| {
+        p.secs
+            .iter()
+            .any(|x| x.part == part && (x.at..x.end()).contains(&bar))
+    };
+    let oct = |name: &str, part: Part| {
+        let t = s.tracks.iter().find(|t| t.name == name)?;
+        t.clips
+            .iter()
+            .find(|pl| pl.param.is_none() && in_part(part, pl.at.bar))
+            .map(|pl| pl.octave)
+    };
+    if oct("lead", Part::Drop) <= oct("riff", Part::Riff) {
+        return;
+    }
+    const KEEP: [&str; 6] = [
+        "lead_wide",
+        "lead_sub",
+        "lead_air",
+        "lead_oct",
+        "lead_pluck",
+        "lead2",
+    ];
+    for t in s
+        .tracks
+        .iter_mut()
+        .filter(|t| KEEP.contains(&t.name.as_str()))
+    {
+        for pl in t
+            .clips
+            .iter_mut()
+            .filter(|pl| pl.param.is_none() && in_part(Part::Drop, pl.at.bar))
+        {
+            pl.octave -= 1;
+        }
+    }
+}
+
+/// B メロのアルペジオ (`Hooks::arranged`。docs/genres/eurobeat.md 8.8): サビのアルペジオ (`arp`。明るいプラック・16 分・
+/// 音ごとに左右へ振る・ディレイ) を B メロ全体にも置き、サビより 1 オクターブ下 (主旋律の 1 オクターブ上あたり) で鳴らす。
+/// 型 (和音の構成音を上下する `harp`・2 オクターブをまたぐ `wide`) は曲ごとにバッキングが選ぶ
+fn b_arp(b: &mut Builder, p: &Plan) {
+    for s in p.secs.iter().filter(|s| s.part == Part::BMelo) {
+        b.put("arp", p.kit.arp, s.at, s.bars);
+        for t in b.tracks.iter_mut().filter(|t| t.name == "arp") {
+            for pl in t
+                .clips
+                .iter_mut()
+                .filter(|pl| pl.param.is_none() && (s.at..s.end()).contains(&pl.at.bar))
+            {
+                pl.octave -= 1;
+            }
+        }
+    }
 }
 
 /// B メロの二重・サビの 1 オクターブ下の胴の歪み (量, 混ぜる割合)。サビの太い芯には掛けない (頭が潰れる。8.7)
