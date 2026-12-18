@@ -2251,23 +2251,16 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         let v = tease(rng, st, h, &base, BAR, at, half as i32);
                         mel.add("keys", "tease", &shift(&v, -at, 0), at, half, 2 * BAR, oct);
                     }
-                    // 長いヴァースの後半 16 小節: 主題の頭の 1 小節を 4 小節ごとに (乱数は別系列)。clip は 2 小節 (音の無い単位は
-                    // 置かれない。鳴る小節がセクションの半分未満なので、主旋律の出ている間の伴奏の下げ (`sound::balance`) は掛からない)
+                    // 長いヴァースの後半 16 小節: 主題の頭の 1 小節を 4 小節ごとに (乱数は別系列)。clip は 4 小節ごとの頭から 3 小節
+                    // (4 小節の格子の 1 小節前で抜ける形)。鳴る小節がセクションの半分未満なので、主旋律の出ている間の伴奏の下げ
+                    // (`sound::balance`) は掛からない
                     Verse if p.genre.arrange.verse_tease == Tease::Long && s.bars >= 32 => {
-                        let at = s.t() + (s.bars - 16) as i32 * BAR;
                         let mut r = Rng::new(p.seed, "verse-tease");
-                        let v: Vec<Note> = (0..4)
-                            .flat_map(|k| tease(&mut r, st, h, &base, BAR, at + 4 * k * BAR, 1))
-                            .collect();
-                        mel.add(
-                            "keys",
-                            VERSE_TEASE,
-                            &shift(&v, -at, 0),
-                            at,
-                            16,
-                            2 * BAR,
-                            oct,
-                        );
+                        for k in 0..4 {
+                            let at = s.t() + (s.bars - 16 + 4 * k) as i32 * BAR;
+                            let v = tease(&mut r, st, h, &base, BAR, at, 1);
+                            mel.add("keys", VERSE_TEASE, &shift(&v, -at, 0), at, 3, 3 * BAR, oct);
+                        }
                     }
                     _ => {}
                 }
