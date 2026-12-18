@@ -2780,27 +2780,42 @@ pub(super) fn track_hf(s: &Score, names: &[&str]) -> (Vec<usize>, Vec<Hf>) {
     let block = BAL_FRAME * 20;
     let mut out = vec![0.0; block * 2];
     let mut st = vec![vec![0.0; block * 2]; idx.len()];
-    let mut hf = vec![Hf::new(); idx.len()];
-    let mut fr: Vec<Vec<f64>> = vec![vec![]; idx.len()];
-    let mut done = 0;
-    while done < total {
-        let k = r.render_stems(&mut out[..block.min(total - done) * 2], &group, &mut st);
-        if k == 0 {
-            break;
-        }
-        for (t, x) in st.iter().enumerate() {
-            hf[t].push_stereo(&x[..k * 2]);
-            for c in x[..k * 2].chunks(BAL_FRAME * 2) {
-                fr[t].push(c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>());
+    // 解析 (`Hf`) は描画より重いので、トラックごとのスレッドで描画と並べて回す (ブロックの順に足すので値は 1 本で回すのと同じ)。
+    // 呼ぶ側が test_jobs の枠を持っていることがあるので、枠は取らない
+    let hf = std::thread::scope(|sc| {
+        let (txs, hs): (Vec<_>, Vec<_>) = (0..idx.len())
+            .map(|_| {
+                let (tx, rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(8);
+                let h = sc.spawn(move || {
+                    let (mut h, mut fr) = (Hf::new(), vec![]);
+                    for x in rx {
+                        h.push_stereo(&x);
+                        for c in x.chunks(BAL_FRAME * 2) {
+                            fr.push(c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>());
+                        }
+                    }
+                    let mx = fr.iter().cloned().fold(0.0, f64::max);
+                    let a: Vec<f64> = fr.iter().cloned().filter(|x| *x > mx * 1e-4).collect();
+                    h.active = a.iter().sum::<f64>() / a.len().max(1) as f64;
+                    h
+                });
+                (tx, h)
+            })
+            .unzip();
+        let mut done = 0;
+        while done < total {
+            let k = r.render_stems(&mut out[..block.min(total - done) * 2], &group, &mut st);
+            if k == 0 {
+                break;
             }
+            for (tx, x) in txs.iter().zip(&st) {
+                tx.send(x[..k * 2].to_vec()).unwrap();
+            }
+            done += k;
         }
-        done += k;
-    }
-    for (h, v) in hf.iter_mut().zip(&fr) {
-        let mx = v.iter().cloned().fold(0.0, f64::max);
-        let a: Vec<f64> = v.iter().cloned().filter(|x| *x > mx * 1e-4).collect();
-        h.active = a.iter().sum::<f64>() / a.len().max(1) as f64;
-    }
+        drop(txs);
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
     (idx, hf)
 }
 
