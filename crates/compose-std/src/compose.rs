@@ -35,9 +35,9 @@ pub use stats::{
 
 use crate::fx::{FilterFx, FxSpec};
 use crate::score::{
-    Chord, ChordBars, ChordProg, Clip, Curve, Draft, Follow, Instrument, KeyChange, Master, Meter,
-    MeterChange, NoteSeq, Placement, Pos, Root, Scale, Score, Section, SectionKind, TempoChange,
-    Track,
+    Bus, Chord, ChordBars, ChordProg, Clip, Curve, Draft, Follow, Instrument, KeyChange, Master,
+    Meter, MeterChange, NoteSeq, Placement, Pos, Root, Scale, Score, Section, SectionKind,
+    TempoChange, Track,
 };
 use crate::synth::FilterMode;
 pub use fingerprint::{Fingerprint, TOO_SIMILAR};
@@ -162,6 +162,7 @@ impl Song for Score {
             sections: self.sections.clone(),
             clips: self.clips.clone(),
             tracks: vec![],
+            buses: vec![],
             master: Default::default(),
         }))
     }
@@ -4647,6 +4648,8 @@ pub struct Builder {
     starts: Vec<u32>,
     /// マスターのオートメーション (ドロップ前のギャップ)
     master: Vec<Placement>,
+    /// バス ([`Builder::bus`])
+    pub buses: Vec<Bus>,
 }
 
 impl Builder {
@@ -4658,6 +4661,7 @@ impl Builder {
             kime,
             starts,
             master: vec![],
+            buses: vec![],
         }
     }
 
@@ -4718,6 +4722,51 @@ impl Builder {
             clips: vec![],
         });
         self.defaults.insert(name.into(), def);
+    }
+
+    /// バスを作る (docs/node_graph.md 8.1)。入力を足して `fx` の列と音量を掛け、マスターへ送る。
+    /// 入力は [`Builder::route`] (トラックの出力を全部) と [`Builder::send`] (fader の後から量を分けて) で足す。
+    /// 同じ名前のバスが既にあれば `fx` と音量を置き換える
+    pub fn bus(&mut self, name: &str, fx: Vec<FxSpec>, volume: f32) {
+        match self.buses.iter_mut().find(|b| b.name == name) {
+            Some(b) => (b.fx, b.volume) = (fx, volume),
+            None => self.buses.push(Bus {
+                name: name.into(),
+                volume,
+                pan: 0.0,
+                fx,
+                from: vec![],
+                sends: vec![],
+            }),
+        }
+    }
+
+    /// バスの取り出し (無ければチェーン無し・音量 1 で作る)
+    fn bus_mut(&mut self, name: &str) -> &mut Bus {
+        if !self.buses.iter().any(|b| b.name == name) {
+            self.bus(name, vec![], 1.0);
+        }
+        self.buses.iter_mut().find(|b| b.name == name).unwrap()
+    }
+
+    /// トラックの出力 (fader の後) を全部バスへ送る (マスターへは直に行かなくなる)
+    pub fn route(&mut self, track: &str, bus: &str) {
+        let b = self.bus_mut(bus);
+        if !b.from.iter().any(|t| t == track) {
+            b.from.push(track.into());
+        }
+    }
+
+    /// トラックの fader の後から `amount` 倍をバスへ分けて送る (マスターへの出力はそのまま)。同じ組なら量を置き換える
+    pub fn send(&mut self, track: &str, bus: &str, amount: f32) {
+        let b = self.bus_mut(bus);
+        match b.sends.iter_mut().find(|x| x.track == track) {
+            Some(x) => x.amount = amount,
+            None => b.sends.push(crate::score::Send {
+                track: track.into(),
+                amount,
+            }),
+        }
     }
 
     /// `bar` から `bars` 小節を clip のループで埋める。キメの小節は飛ばす (スネア・クラッシュ・キメの clip 以外)
@@ -4889,6 +4938,14 @@ impl Builder {
             extend_holds(&mut self.clips, &mut t.clips);
         }
         extend_holds(&mut self.clips, &mut self.master);
+        // 除いたトラックへの経路を外し、入力の無くなったバスを除く
+        for b in &mut self.buses {
+            let has = |t: &str| self.tracks.iter().any(|x| x.name == t);
+            b.from.retain(|t| has(t));
+            b.sends.retain(|x| has(&x.track));
+        }
+        self.buses
+            .retain(|b| !b.from.is_empty() || !b.sends.is_empty());
         let used: std::collections::BTreeSet<&str> = self
             .tracks
             .iter()
@@ -4971,6 +5028,7 @@ impl Builder {
                 .collect(),
             clips: self.clips,
             tracks: self.tracks,
+            buses: self.buses,
             master: Master {
                 volume: p.genre.master_volume,
                 ceiling: -1.0,
@@ -5013,4 +5071,35 @@ pub mod internals {
         backing, ending, fingerprint, form, grid, harmony, melody, rhythm, sound, stats, title,
         transition,
     };
+}
+
+#[cfg(test)]
+mod bus_tests {
+    use super::Builder;
+
+    /// `bus`・`route`・`send`: 送り先のバスが無ければ作り、同じ組は重ねない (送りは量を置き換える)
+    #[test]
+    fn builder_buses() {
+        let mut b = Builder::new(None, vec![]);
+        b.bus("orch", vec![], 0.9);
+        b.route("hit1", "orch");
+        b.route("hit2", "orch");
+        b.route("hit1", "orch");
+        b.send("pad", "verb", 0.3);
+        b.send("pad", "verb", 0.2);
+        b.send("lead", "verb", 0.1);
+        let names: Vec<_> = b
+            .buses
+            .iter()
+            .map(|x| (x.name.as_str(), x.volume))
+            .collect();
+        assert_eq!(names, [("orch", 0.9), ("verb", 1.0)]);
+        assert_eq!(b.buses[0].from, ["hit1", "hit2"]);
+        let sends: Vec<_> = b.buses[1]
+            .sends
+            .iter()
+            .map(|x| (x.track.as_str(), x.amount))
+            .collect();
+        assert_eq!(sends, [("pad", 0.2), ("lead", 0.1)]);
+    }
 }

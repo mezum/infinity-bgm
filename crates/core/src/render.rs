@@ -2235,6 +2235,39 @@ nodes:
         );
     }
 
+    /// バス: 全トラックをチェーン無し・音量 1 のバスにまとめても PCM は同じ (足す順も同じ)。
+    /// チェーンと送りのあるバスも描ける
+    #[test]
+    fn bus_without_fx_keeps_pcm() {
+        use crate::draft::{Bus, Send};
+        let d = draft(EXAMPLE).unwrap();
+        let base = render(&d).unwrap().pcm;
+        let mut all = d.clone();
+        all.buses.push(Bus {
+            name: "all".into(),
+            volume: 1.0,
+            pan: 0.0,
+            fx: vec![],
+            from: d.tracks.iter().map(|t| t.name.clone()).collect(),
+            sends: vec![],
+        });
+        assert!(render(&all).unwrap().pcm == base);
+        let mut x = d.clone();
+        x.buses.push(Bus {
+            name: "verb".into(),
+            volume: 1.0,
+            pan: 0.0,
+            fx: vec![serde_saphyr::from_str("{ type: reverb, mix: 1 }").unwrap()],
+            from: vec![],
+            sends: vec![Send {
+                track: d.tracks[0].name.clone(),
+                amount: 0.5,
+            }],
+        });
+        let pcm = render(&x).unwrap().pcm;
+        assert!(pcm != base && pcm.iter().all(|v| v.is_finite()));
+    }
+
     /// ステムはトラックの数だけ (mixer の weight のポートは数えない)
     #[test]
     fn stems_follow_tracks() {

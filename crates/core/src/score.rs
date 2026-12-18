@@ -252,7 +252,7 @@ pub(crate) fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }
 
-pub use crate::draft::{Draft, Master, Track};
+pub use crate::draft::{Bus, Draft, Master, Send, Track};
 
 pub(crate) fn one() -> f32 {
     1.0

@@ -8,6 +8,10 @@
 //! マスターは `master` (mixer) → `master/fx0`〜 → `master/gain` → `master/band` → `master/limit` → `out` (renderer)。
 //! マスターの env の clip は音符の無い track `master/clips`。グループはトラック名 (マスターは `master`)。
 //! env の配置の出力の名前は、動かすパラメータから `volume`・`pan`・`input`・`fx<番号>_<名前>`・音源のパラメータ名。
+//!
+//! バス (`buses`、docs/node_graph.md 8.1 の `b.bus`): `verb` は `verb` (mixer) → `verb/fx0`〜 → `verb/fader` で、マスターの mixer へ。
+//! mixer の入力は `from` のトラックの fader (そのトラックはマスターへ行かない) の後に、`sends` のトラックの `<トラック>/send<k>`
+//! (fader の後の gain。k はトラックごとにバスの順・送りの順に 0 から)。グループはバスの名前。
 
 use crate::fx::{FxSpec, num_index};
 use crate::render::{Target, parse_target};
@@ -51,8 +55,46 @@ pub struct Draft {
     #[serde(default)]
     pub clips: BTreeMap<String, Clip>,
     pub tracks: Vec<Track>,
+    /// バス (トラックの音をまとめてチェーンを掛け、マスターへ)。無ければ書かない
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub buses: Vec<Bus>,
     #[serde(default)]
     pub master: Master,
+}
+
+/// バス: 入力を足してエフェクトの列・音量・パンを掛け、マスターへ送る
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Bus {
+    pub name: String,
+    #[serde(default = "one")]
+    pub volume: f32,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub pan: f32,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "flow_items"
+    )]
+    pub fx: Vec<FxSpec>,
+    /// 出力をこのバスへ送るトラック (fader の後。マスターへは送らない)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub from: Vec<String>,
+    /// fader の後から量 (`amount` 倍) を分けて送るトラック (マスターへの出力はそのまま)
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "flow_items"
+    )]
+    pub sends: Vec<Send>,
+}
+
+/// バスへの送り
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Send {
+    pub track: String,
+    pub amount: f32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -215,6 +257,41 @@ impl Draft {
             )?;
         }
         h.check_placements(&self.master.clips, "master", true, "param")?;
+        let mut routed = HashMap::new();
+        for (bi, b) in self.buses.iter().enumerate() {
+            let at = format!("buses[{bi}] ({})", b.name);
+            if !names.insert(b.name.as_str()) {
+                return Err(format!(
+                    "{at}: バスの名前 '{}' がトラックか別のバスと重なっています",
+                    b.name
+                ));
+            }
+            let has = |t: &str| self.tracks.iter().any(|x| x.name == t);
+            for t in &b.from {
+                if !has(t) {
+                    return Err(format!("{at}.from: トラック '{t}' がありません"));
+                }
+                if let Some(o) = routed.insert(t.as_str(), b.name.as_str()) {
+                    return Err(format!(
+                        "{at}.from: トラック '{t}' は既にバス '{o}' へ送っています (出力の行き先は 1 つ)"
+                    ));
+                }
+            }
+            for (k, x) in b.sends.iter().enumerate() {
+                if !has(&x.track) {
+                    return Err(format!(
+                        "{at}.sends[{k}]: トラック '{}' がありません",
+                        x.track
+                    ));
+                }
+                if b.from.contains(&x.track) {
+                    return Err(format!(
+                        "{at}.sends[{k}]: トラック '{}' は from でこのバスへ全部送っています",
+                        x.track
+                    ));
+                }
+            }
+        }
         Ok(())
     }
 
@@ -241,14 +318,34 @@ impl Draft {
     pub fn lower(&self) -> Result<Score, String> {
         self.validate()?;
         let mut nodes = vec![];
-        // サイドチェインの検出元 (トラックの fx 通過後・volume 前) のノード
-        let last = |ti: usize| -> String {
-            let t = &self.tracks[ti];
-            match t.fx.len() {
-                0 if has_input(t) => format!("{}/input", t.name),
-                0 => format!("{}/inst", t.name),
-                k => format!("{}/fx{}", t.name, k - 1),
+        // サイドチェインの検出元 (トラック・バスの fx 通過後・volume 前) のノード
+        let last = |name: &str| -> Option<String> {
+            if let Some(t) = self.tracks.iter().find(|t| t.name == name) {
+                return Some(match t.fx.len() {
+                    0 if has_input(t) => format!("{}/input", t.name),
+                    0 => format!("{}/inst", t.name),
+                    k => format!("{}/fx{}", t.name, k - 1),
+                });
             }
+            let b = self.buses.iter().find(|b| b.name == name)?;
+            Some(match b.fx.len() {
+                0 => b.name.clone(),
+                k => format!("{}/fx{}", b.name, k - 1),
+            })
+        };
+        // トラックの送り: (トラック, バス, 量) を送りの番号の順に
+        let sends: Vec<(&str, &str, f32)> = self
+            .buses
+            .iter()
+            .flat_map(|b| {
+                b.sends
+                    .iter()
+                    .map(|x| (x.track.as_str(), b.name.as_str(), x.amount))
+            })
+            .collect();
+        let send_id = |t: &str, i: usize| {
+            let k = sends[..i].iter().filter(|x| x.0 == t).count();
+            format!("{t}/send{k}")
         };
         for (ti, t) in self.tracks.iter().enumerate() {
             let path = format!("tracks[{ti}] ({})", t.name);
@@ -295,7 +392,7 @@ impl Draft {
                 prev = id("input");
             }
             for (i, spec) in t.fx.iter().enumerate() {
-                let (spec, extra) = self.wire_source(spec, Some(ti), &path, i, &last)?;
+                let (spec, extra) = self.wire_source(spec, Some(name), &path, i, &last)?;
                 let mut ins = vec![("audio".into(), PortRef::to(&prev))];
                 ins.extend(extra);
                 prev = id(&format!("fx{i}"));
@@ -306,6 +403,72 @@ impl Draft {
                 NodeKind::Fader {
                     volume: t.volume,
                     pan: t.pan,
+                },
+                vec![("audio".into(), PortRef::to(&prev))],
+            );
+            for (i, x) in sends.iter().enumerate().filter(|x| x.1.0 == name) {
+                push(
+                    send_id(name, i),
+                    NodeKind::Gain {
+                        gain: x.2,
+                        snap: false,
+                    },
+                    vec![("audio".into(), PortRef::to(id("fader")))],
+                );
+            }
+        }
+
+        // バス
+        for (bi, b) in self.buses.iter().enumerate() {
+            let path = format!("buses[{bi}] ({})", b.name);
+            let g = b.name.as_str();
+            if !crate::score::id_ok(g) || g == MASTER || g == OUT || g.starts_with("master/") {
+                return Err(format!(
+                    "{path}: バスの名前 '{g}' は使えません (使えるのは a-z・0-9・_・-・/ で、master・master/…・out は不可)"
+                ));
+            }
+            let mut push = |nid: String, kind: NodeKind, ins: Vec<(String, PortRef)>| {
+                nodes.push(Node {
+                    group: g.into(),
+                    id: nid,
+                    kind,
+                    ins,
+                    auto: vec![],
+                });
+            };
+            let mut ins: Vec<PortRef> = b
+                .from
+                .iter()
+                .map(|t| PortRef::to(format!("{t}/fader")))
+                .collect();
+            ins.extend(
+                sends
+                    .iter()
+                    .enumerate()
+                    .filter(|x| x.1.1 == g)
+                    .map(|(i, x)| PortRef::to(send_id(x.0, i))),
+            );
+            push(
+                g.into(),
+                NodeKind::Mixer { weights: vec![] },
+                ins.into_iter()
+                    .enumerate()
+                    .map(|(k, r)| (format!("in[{k}]"), r))
+                    .collect(),
+            );
+            let mut prev = g.to_string();
+            for (i, spec) in b.fx.iter().enumerate() {
+                let (spec, extra) = self.wire_source(spec, Some(g), &path, i, &last)?;
+                let mut ins = vec![("audio".into(), PortRef::to(&prev))];
+                ins.extend(extra);
+                prev = format!("{g}/fx{i}");
+                push(prev.clone(), NodeKind::Fx(spec), ins);
+            }
+            push(
+                format!("{g}/fader"),
+                NodeKind::Fader {
+                    volume: b.volume,
+                    pan: b.pan,
                 },
                 vec![("audio".into(), PortRef::to(&prev))],
             );
@@ -330,8 +493,11 @@ impl Draft {
             NodeKind::Mixer { weights: vec![] },
             self.tracks
                 .iter()
+                .filter(|t| !self.buses.iter().any(|b| b.from.contains(&t.name)))
+                .map(|t| &t.name)
+                .chain(self.buses.iter().map(|b| &b.name))
                 .enumerate()
-                .map(|(k, t)| (format!("in[{k}]"), PortRef::to(format!("{}/fader", t.name))))
+                .map(|(k, n)| (format!("in[{k}]"), PortRef::to(format!("{n}/fader"))))
                 .collect(),
         );
         if !m.clips.is_empty() {
@@ -380,16 +546,20 @@ impl Draft {
     /// 下ろした ID の重なり (トラック名が `master`・`out`、`<別のトラック>/inst` の形など)。どの名前がなぜ使えないかを書く
     fn check_ids(&self, nodes: &[Node]) -> Result<(), String> {
         // ID はトラック名から作るので、重なるのはトラック同士 (`a` と `a/inst` など。マスターの名前は上で弾く)
-        let owner = |n: &Node| {
-            let ti = self.tracks.iter().position(|t| t.name == n.group);
-            format!("tracks[{}] ({})", ti.unwrap_or(0), n.group)
+        let owner = |n: &Node| match self.tracks.iter().position(|t| t.name == n.group) {
+            Some(ti) => format!("tracks[{ti}] ({})", n.group),
+            None => {
+                let bi = self.buses.iter().position(|b| b.name == n.group);
+                format!("buses[{}] ({})", bi.unwrap_or(0), n.group)
+            }
         };
         let mut seen: HashMap<&str, &Node> = HashMap::new();
         for n in nodes {
             if let Some(a) = seen.insert(&n.id, n) {
                 return Err(format!(
                     "{}: トラック名から作るノードの ID '{}' が {} のノードの ID と重なるので、このトラック名は使えません。\
-                     トラック名 x からは x・x/inst・x/input・x/fx0〜・x/fader の ID を作るので、重ならない名前にしてください",
+                     トラック名 x からは x・x/inst・x/input・x/fx0〜・x/fader・x/send0〜、バス x からは x・x/fx0〜・x/fader の ID を作るので、\
+                     重ならない名前にしてください",
                     owner(n),
                     n.id,
                     owner(a)
@@ -399,15 +569,16 @@ impl Draft {
         Ok(())
     }
 
-    /// エフェクトの `source` (トラック名) を入力ポートの配線にする: comp は相手の fx 通過後の音を `sidechain` へ、
-    /// duck・notepan は相手の track の `notes` を `triggers` へ (notepan の省略は自分のトラック)。`source` は空にする
+    /// エフェクトの `source` (トラック名かバスの名前) を入力ポートの配線にする: comp は相手の fx 通過後の音を `sidechain` へ、
+    /// duck・notepan は相手の track の `notes` を `triggers` へ (notepan の省略は自分のトラック。バスにはノートが無いのでエラー)。
+    /// `source` は空にする。`me` は自分のトラック・バスの名前 (マスターは None)
     fn wire_source(
         &self,
         spec: &FxSpec,
-        me: Option<usize>,
+        me: Option<&str>,
         path: &str,
         i: usize,
-        last: &dyn Fn(usize) -> String,
+        last: &dyn Fn(&str) -> Option<String>,
     ) -> Result<(FxSpec, Vec<(String, PortRef)>), String> {
         let src = match spec.source() {
             None => return Ok((spec.clone(), vec![])),
@@ -420,17 +591,16 @@ impl Draft {
                 })?),
                 _ => None,
             },
-            Some(name) => Some(self.tracks.iter().position(|t| t.name == name).ok_or_else(
-                || {
-                    format!(
-                        "{path}.fx[{i}]: {} の source トラック '{name}' がありません",
-                        spec.name()
-                    )
-                },
-            )?),
+            Some(name) => Some(name),
         };
         let mut ins = vec![];
         if let Some(s) = src {
+            let Some(at) = last(s) else {
+                return Err(format!(
+                    "{path}.fx[{i}]: {} の source トラック '{s}' がありません",
+                    spec.name()
+                ));
+            };
             if matches!(spec, FxSpec::Comp(_)) {
                 if Some(s) == me {
                     return Err(format!(
@@ -438,9 +608,14 @@ impl Draft {
                         spec.name()
                     ));
                 }
-                ins.push(("sidechain".into(), PortRef::to(last(s))));
+                ins.push(("sidechain".into(), PortRef::to(at)));
+            } else if self.tracks.iter().any(|t| t.name == s) {
+                ins.push(("triggers".into(), PortRef::to(s)));
             } else {
-                ins.push(("triggers".into(), PortRef::to(&self.tracks[s].name)));
+                return Err(format!(
+                    "{path}.fx[{i}]: {} の source にバス '{s}' は指定できません (ノートが無いので、トラックを指定してください)",
+                    spec.name()
+                ));
             }
         }
         Ok((spec.without_source(), ins))
@@ -509,6 +684,44 @@ impl Draft {
                 })
                 .collect()
         };
+        // バス: id がグループと同じ mixer (マスターを除く)
+        let mut buses = vec![];
+        for n in &s.nodes {
+            let NodeKind::Mixer { .. } = n.kind else {
+                continue;
+            };
+            if n.id != n.group || n.group == MASTER {
+                continue;
+            }
+            let g = n.group.as_str();
+            let Some(&NodeKind::Fader { volume, pan }) = get(&format!("{g}/fader")) else {
+                return Err(miss(&format!("{g}/fader")));
+            };
+            let (mut from, mut sends) = (vec![], vec![]);
+            for (_, r) in &n.ins {
+                match (r.node.strip_suffix("/fader"), get(&r.node)) {
+                    (Some(t), _) => from.push(t.to_string()),
+                    (None, Some(&NodeKind::Gain { gain, .. })) => sends.push(Send {
+                        track: by_id[r.node.as_str()].group.clone(),
+                        amount: gain,
+                    }),
+                    _ => {
+                        return Err(format!(
+                            "バス '{g}' の入力 '{}' が下ろしの慣習の形ではありません",
+                            r.node
+                        ));
+                    }
+                }
+            }
+            buses.push(Bus {
+                name: g.into(),
+                volume,
+                pan,
+                fx: fx_of(g),
+                from,
+                sends,
+            });
+        }
         let mut tracks = vec![];
         for n in &s.nodes {
             if !matches!(n.kind, NodeKind::Track { .. }) || n.id != n.group || n.group == MASTER {
@@ -549,6 +762,7 @@ impl Draft {
             sections: s.sections.clone(),
             clips: s.clips.clone(),
             tracks,
+            buses,
             master: Master {
                 volume,
                 ceiling,
@@ -678,6 +892,88 @@ mod tests {
                 let d = Draft::lift(&s).unwrap_or_else(|e| panic!("{path:?}: {e}"));
                 assert_eq!(d.lower().unwrap(), s, "{path:?}");
             }
+        }
+    }
+
+    /// バス (8.1 の `b.bus`): オケヒの層をまとめてチェーンを掛けるバス (`from`) と、共有のリバーブへの送り (`sends`)。
+    /// 下ろした配線・グループ・サイドチェインの参照先にバス・戻して下ろし直すと同じ
+    #[test]
+    fn buses_lower_and_lift() {
+        let d = draft(
+            "- { name: kick, inst: { type: drum, kind: kick }, clips: [{ clip: n, at: 1 }] }\n\
+             - { name: hit1, inst: { type: synth }, clips: [{ clip: n, at: 1 }] }\n\
+             - { name: hit2, inst: { type: synth }, clips: [{ clip: n, at: 1 }] }\n\
+             - { name: pad, inst: { type: synth }, fx: [{ type: comp, source: orch }], clips: [{ clip: n, at: 1 }] }\n\
+             buses:\n\
+             - { name: orch, fx: [{ type: comp, source: kick }, { type: drive }, { type: reverb, size: 0.3 }], from: [hit1, hit2] }\n\
+             - { name: verb, volume: 0.8, fx: [{ type: reverb, mix: 1 }], sends: [{ track: pad, amount: 0.3 }, { track: hit2, amount: 0.1 }] }\n",
+        );
+        let s = d.lower().unwrap();
+        let node = |id: &str| {
+            s.nodes
+                .iter()
+                .find(|n| n.id == id)
+                .unwrap_or_else(|| panic!("{id}"))
+        };
+        let ins =
+            |id: &str| -> Vec<String> { node(id).ins.iter().map(|x| x.1.node.clone()).collect() };
+        assert_eq!(
+            ins("master"),
+            ["kick/fader", "pad/fader", "orch/fader", "verb/fader"]
+        );
+        assert_eq!(ins("orch"), ["hit1/fader", "hit2/fader"]);
+        assert_eq!(ins("verb"), ["pad/send0", "hit2/send0"]);
+        assert_eq!(ins("orch/fx0"), ["orch", "kick/inst"]);
+        assert_eq!(ins("pad/fx0"), ["pad/inst", "orch/fx2"]);
+        assert_eq!(
+            node("hit2/send0").kind,
+            NodeKind::Gain {
+                gain: 0.1,
+                snap: false
+            }
+        );
+        assert_eq!(
+            (
+                node("orch/fx1").group.as_str(),
+                node("hit2/send0").group.as_str()
+            ),
+            ("orch", "hit2")
+        );
+        let back = Draft::lift(&s).unwrap();
+        assert_eq!(back, d);
+        assert_eq!(back.lower().unwrap(), s);
+        // 誤り: 知らないトラック・2 つのバスへ・送り先が自分の from・duck の source にバス・トラックと同じ名前
+        type Edit = fn(&mut Draft);
+        let cases: [(Edit, &str); 5] = [
+            (
+                |d| d.buses[0].from[1] = "hit3".into(),
+                "buses[0] (orch).from: トラック 'hit3' がありません",
+            ),
+            (
+                |d| d.buses[1].from.push("hit1".into()),
+                "既にバス 'orch' へ送っています",
+            ),
+            (
+                |d| d.buses[1].from.push("pad".into()),
+                "from でこのバスへ全部送っています",
+            ),
+            (
+                |d| {
+                    d.tracks[3].fx[0] =
+                        serde_saphyr::from_str("{ type: duck, source: orch }").unwrap()
+                },
+                "バス 'orch' は指定できません",
+            ),
+            (
+                |d| d.buses[1].name = "pad".into(),
+                "バスの名前 'pad' がトラックか別のバスと重なっています",
+            ),
+        ];
+        for (edit, want) in cases {
+            let mut x = d.clone();
+            edit(&mut x);
+            let e = x.validate().and_then(|_| x.lower()).unwrap_err();
+            assert!(e.contains(want), "{want}: {e}");
         }
     }
 
