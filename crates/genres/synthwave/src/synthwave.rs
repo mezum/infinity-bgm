@@ -146,9 +146,9 @@ const SONG: GenreDef = GenreDef {
             quiet: 0.0,
             valleys: &[(Valley::Br8, 0.6), (Valley::Groove8, 0.4)],
         }),
+        // イントロはドラムを抜く (雛形の `plays`。issue #15) ので、ドラムから始める型 (パッドが後半だけ) は使わない
         intros: &[
             (IntroKind::Standard, 0.3),
-            (IntroKind::DrumsFirst, 0.25),
             (IntroKind::FilterOpen, 0.25),
             (IntroKind::Teaser, 0.2),
         ],
@@ -370,10 +370,18 @@ const SONG: GenreDef = GenreDef {
         pad: true,
         bass: false,
     },
+    // セットアップは続くイントロの行に合わせる (4 つ打ちのキックとハットを鳴らさず、パッドを頭から。型 1 は 16 分のベースも。
+    // issue #15、ユーザーの決定 2026-12-19)。アウトロは今のまま (issue の修正方針はセットアップとイントロ)
+    setup_follow: true,
     ..GenreDef::DEFAULT
 };
 
-use crate::compose::form::{FormSec, FormTemplate, Trick};
+use crate::compose::form::{FormSec, FormTemplate, Role, Trick};
+
+/// 型 1 のイントロ (アルペジオ): 16 分のベースとアルペジオ・薄いパッド・FX (表。ドラムを抜く。issue #15)。主旋律は予告の断片
+const ARP_INTRO: &[Role] = &[Role::Bass, Role::Chords, Role::Arp, Role::Lead, Role::Fx];
+/// 型 2 のイントロ: アルペジオ・パッド・ゲートスネア (表。キック・ハット・ベースを抜く)
+const SNARE_INTRO: &[Role] = &[Role::Clap, Role::Chords, Role::Arp, Role::Lead, Role::Fx];
 
 const S: FormSec = FormSec::DEFAULT;
 
@@ -387,12 +395,13 @@ const FORMS: &[FormTemplate] = &[
         weight: 0.65,
         arc: Arc::Two,
         secs: &[
-            // 中身は今のイントロ (前の曲と重ねる 4 つ打ち)。エネルギーは表の 2 に対して上限 3 (8 章の 3 ジャンルと同じ)
+            // ドラム無しのアルペジオの導入 (表。issue #15。アルペジオは `intro_arp`)
             FormSec {
                 part: Part::Intro,
                 name: "イントロ (アルペジオ)",
                 bars: &[(16, 0.7), (8, 0.3)],
-                energy: (2, 3),
+                energy: (2, 2),
+                plays: Some(ARP_INTRO),
                 tricks: &[Trick::Variant],
                 ..S
             },
@@ -451,6 +460,7 @@ const FORMS: &[FormTemplate] = &[
                 name: "イントロ",
                 bars: &[(8, 0.7), (16, 0.3)],
                 energy: (2, 3),
+                plays: Some(SNARE_INTRO),
                 ..S
             },
             FormSec {
@@ -642,6 +652,20 @@ pub fn verse_beat(b: &mut Builder, p: &Plan) {
         for s in p.secs.iter().filter(|s| s.part == Part::Build) {
             b.put("toms", "fill_sw_tom", s.end() - 1, 1);
         }
+    }
+    intro_arp(b, p);
+}
+
+/// ドラムを抜いたイントロ (雛形の `plays` にアルペジオのある行。表の「アルペジオ」の導入。issue #15): イントロの頭から
+/// アルペジオ (曲の型。フィルタは音色のまま)
+fn intro_arp(b: &mut Builder, p: &Plan) {
+    for s in p.secs.iter().filter(|s| {
+        s.part == Part::Intro
+            && s.tpl
+                .and_then(|t| t.plays)
+                .is_some_and(|x| x.contains(&Role::Arp))
+    }) {
+        b.put("arp", p.kit.arp, s.at, s.bars);
     }
 }
 
