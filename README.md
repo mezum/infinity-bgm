@@ -149,7 +149,7 @@ cargo test --release -p ibgm-player                                 # 伸縮・D
 cargo test --release -p infinity-bgm                                # GUI・再開 (apps/player)
 ```
 
-- **譜面のダイジェスト**: 作曲を変えると、どのジャンルのどのパートの譜面が変わったかを `crates/compose/src/compose/tests/digest/<id>.txt` で見る。
+- **譜面のダイジェスト**: 作曲を変えると、どのジャンルのどのグループ (下ろした譜面の `group:`。トラックと master) が変わったかを `crates/compose/src/compose/tests/digest/<id>.txt` で見る。
   意図した変更なら `IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest` で書き直す ([docs/compose_parallel.md](docs/compose_parallel.md) 13 章)
 - **重い処理の順番待ち**: 複数の作業場所から同時に流すときは `scripts/heavy.sh <コマンド>` で包むと 1 つずつ走る (macOS の `lockf`。同 14 章)
 - **プラグインの作り直し**: `plugins-src/` を変えたら `cargo xtask wasm` (`plugins/builtin/` の `.wasm` を作り直し、`target/` の横にも置く)

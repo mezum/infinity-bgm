@@ -892,6 +892,8 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
   - 配線の譜面のエフェクトは `source` を書き出さない (duck の既定値 `kick` にしておき、書き出しで省く)。`source:` を書くと読むときにエラー (段 2 の書き出しにあった `source: ""` だけは、保存した譜面を読めるように書いていないのと同じに扱う)。
   - examples (21)・tests/fixtures (4) を `convert` で変換した。変換の前後で PCM は同じ (`scripts/baseline.sh compare`)。
   - テストの中の古い形の短い譜面は、`Draft::from_yaml` で読むか (作曲のまとまりの検査)、配線の形に書き直した。
+  - ダイジェストは下ろした譜面から取る: `(head)` (ノードと clips 以外の先頭の項目) と、`group:` ごと (そのグループのノードの YAML と、そのグループの track が使う clips)。
+    `master` のグループは mixer・マスターのエフェクトと env の track・gain・bandlimit・limiter・renderer。書き直しは段 3 の最後のコミットで 1 回。
 
 #### 段 4: SDK・ABI をノードの形に (7 章)
 

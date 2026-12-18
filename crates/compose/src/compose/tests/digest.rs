@@ -1,5 +1,5 @@
-//! 譜面のダイジェスト (docs/compose_parallel.md 4.2): ジャンルごとに決まった曲を作曲し、譜面の部分 (先頭の項目・マスター・
-//! トラック名ごと) のハッシュを `digest/<ジャンル>.txt` と比べる。変更が「どのジャンルのどのパートを変えたか」が作曲だけで分かる。
+//! 譜面のダイジェスト (docs/compose_parallel.md 4.2): ジャンルごとに決まった曲を作曲し、下ろした譜面の部分 (先頭の項目・
+//! `group:` ごと) のハッシュを `digest/<ジャンル>.txt` と比べる。変更が「どのジャンルのどのパートを変えたか」が作曲だけで分かる。
 //! 譜面を変える変更では `IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest` で書き直してコミットする
 
 use crate::compose::public::*;
@@ -54,13 +54,14 @@ fn yaml<T: serde::Serialize>(x: &T) -> String {
     serde_saphyr::to_string(x).unwrap()
 }
 
-/// 1 ジャンルのダイジェスト (ファイルの中身)。部分は `(head)` (曲名・テンポ・キー・コード・セクションなど、トラックと
-/// clips とマスター以外)・`(master)`・トラック名 (トラックと、それが使う clips)。曲ごとの YAML を順に混ぜる
+/// 1 ジャンルのダイジェスト (ファイルの中身)。下ろした譜面 (配線の形) を、`(head)` (曲名・テンポ・キー・コード・セクションなど、
+/// ノードと clips 以外) と `group:` ごと (そのグループのノードと、その track が使う clips。`master` はマスターの mixer・
+/// エフェクト・gain・bandlimit・limiter・renderer) に分ける。曲ごとの YAML を順に混ぜる (docs/node_graph.md 9.3)
 pub(super) fn digest(g: Genre) -> String {
+    use ibgm_core::score::NodeKind;
     let mut parts: BTreeMap<String, u64> = BTreeMap::new();
     for (label, seed, o) in cases() {
-        let s = generate(g, seed, &o);
-        lowered_ends_safely(&s, &format!("{} {label}", g.name()));
+        let s = lowered_ends_safely(&generate(g, seed, &o), &format!("{} {label}", g.name()));
         let mut add = |part: &str, text: &str| {
             let h = parts
                 .entry(part.to_string())
@@ -69,22 +70,26 @@ pub(super) fn digest(g: Genre) -> String {
             fnv(h, text);
         };
         let mut head = s.clone();
-        head.tracks.clear();
+        head.nodes.clear();
         head.clips.clear();
-        head.master = Default::default();
         add("(head)", &head.to_yaml().unwrap());
-        add("(master)", &yaml(&s.master));
-        for t in &s.tracks {
-            let mut text = yaml(t);
-            let mut seen = vec![];
-            for p in &t.clips {
-                if !seen.contains(&&p.clip) {
-                    seen.push(&p.clip);
-                    text += &p.clip;
-                    text += &s.clips.get(&p.clip).map_or(String::new(), yaml);
+        // グループ → (文, 混ぜた clips)。clips はグループごとに 1 回
+        let mut groups: BTreeMap<&str, (String, Vec<&str>)> = BTreeMap::new();
+        for n in &s.nodes {
+            let (text, seen) = groups.entry(&n.group).or_default();
+            *text += &yaml(n);
+            if let NodeKind::Track { clips } = &n.kind {
+                for p in clips {
+                    if !seen.contains(&p.clip.as_str()) {
+                        seen.push(&p.clip);
+                        *text += &p.clip;
+                        *text += &s.clips.get(&p.clip).map_or(String::new(), yaml);
+                    }
                 }
             }
-            add(&t.name, &text);
+        }
+        for (g, (text, _)) in &groups {
+            add(g, text);
         }
     }
     parts
@@ -94,7 +99,7 @@ pub(super) fn digest(g: Genre) -> String {
 }
 
 /// 下ろした譜面は renderer の前が limiter、その前が bandlimit で、全ノードに group がある (docs/node_graph.md 9 章の段 2)
-fn lowered_ends_safely(d: &crate::score::Score, at: &str) {
+fn lowered_ends_safely(d: &crate::score::Score, at: &str) -> ibgm_core::Score {
     use ibgm_core::score::NodeKind;
     let s = d.lower().unwrap_or_else(|e| panic!("{at}: {e}"));
     let node = |id: &str| s.nodes.iter().find(|n| n.id == id).unwrap();
@@ -120,6 +125,7 @@ fn lowered_ends_safely(d: &crate::score::Score, at: &str) {
     for n in &s.nodes {
         assert!(!n.group.is_empty(), "{at}: {} に group が無い", n.id);
     }
+    s
 }
 
 /// `部分 ハッシュ` の行を表に (改行の CR は無視する。Windows の checkout で CRLF になっても同じ)
