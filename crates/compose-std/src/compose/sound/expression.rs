@@ -37,6 +37,8 @@ pub fn apply(b: &mut Builder, p: &Plan) {
     let mut rg = Rng::new(p.seed, "expression-groove");
     // バッキングを定義したジャンル (backing.rs) の和音・アルペジオは別の系列 (型の選び方でほかのトラックの揺らぎが変わらない)
     let mut rb = Rng::new(p.seed, "expression-backing");
+    // 長いヴァースの主題の断片 (`Tease::Long`) も別の系列 (足した clip でほかのトラックの揺らぎが変わらない)
+    let mut rv = Rng::new(p.seed, "expression-verse-tease");
     // 複数のトラックで使う clip (重ねの写し・ゴーストキック) は、使うトラックの付け方が揃うときだけ
     let mut uses: BTreeMap<String, BTreeSet<Option<Shape>>> = BTreeMap::new();
     for t in &b.tracks {
@@ -121,6 +123,8 @@ pub fn apply(b: &mut Builder, p: &Plan) {
                     &mut rb
                 } else if relead {
                     &mut rl
+                } else if clip.starts_with(crate::compose::VERSE_TEASE) {
+                    &mut rv
                 } else if origin.is_some() {
                     &mut rg
                 } else {

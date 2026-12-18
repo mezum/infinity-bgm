@@ -67,6 +67,12 @@ const INST: GenreDef = GenreDef {
         }),
         ..SONG.form
     },
+    // 32 小節のヴァース (表の「ビート & テーマ A」) の後半 16 小節に主題の頭の断片を鍵盤で (issue #15。
+    // docs/genres/synthwave.md 16.3)
+    arrange: ArrangeDef {
+        verse_tease: Tease::Long,
+        ..SONG.arrange
+    },
     ..SONG
 };
 
