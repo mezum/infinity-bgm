@@ -990,3 +990,180 @@ fn rawstyle_screech_families() {
         .collect();
     level_matched("スクリーチ", &xs);
 }
+
+/// 区間の種類ごとの進行の集計 (進行の一巡の和音の列 → 曲数)、明るさスコアの 0.25 刻みの度数、スケール・主音の度数
+#[derive(Default)]
+pub(super) struct Census {
+    pub(super) progs:
+        std::collections::BTreeMap<&'static str, std::collections::BTreeMap<String, u32>>,
+    pub(super) bright: std::collections::BTreeMap<i32, u32>,
+    pub(super) scales: std::collections::BTreeMap<String, u32>,
+    pub(super) roots: std::collections::BTreeMap<i32, u32>,
+    /// メロディックなドロップの進行が続く seed と同じだった組の数
+    pub(super) same_next: u32,
+    /// ドロップ (フェイクを除く) の小節のうち根音が主音 (1 度) の小節と、全部の小節
+    pub(super) tonic: (u32, u32),
+}
+
+/// 小節ごとの和音の列 (オクターブの印は外す) を一巡 (いちばん短い繰り返しの単位) に縮めて `|` で繋ぐ
+fn cycle_of(bars: &[String]) -> String {
+    let bars: Vec<String> = bars.iter().map(|b| b.replace([',', '\''], "")).collect();
+    let n = bars.len();
+    let p = (1..=n)
+        .find(|&p| n.is_multiple_of(p) && (0..n).all(|i| bars[i] == bars[i % p]))
+        .unwrap_or(n);
+    bars[..p].join(" | ")
+}
+
+/// seed 1〜`n` (明るさ = おまかせ) の集計。区間はメロディックなドロップ (主旋律のあるドロップ)・アンチクライマックス・ブレイク・ビルド
+pub(super) fn census(g: Genre, n: u64) -> Census {
+    use crate::score::SectionKind as K;
+    let mut c = Census::default();
+    let mut prev: Option<Vec<String>> = None;
+    for seed in 1..=n {
+        let s = generate(g, seed, &Options::default());
+        let k = &s.key[0];
+        *c.scales.entry(format!("{:?}", k.scale)).or_insert(0) += 1;
+        *c.roots.entry(k.root.midi.rem_euclid(12)).or_insert(0) += 1;
+        let b = s.mood.as_ref().map_or(0.0, |m| m.brightness);
+        *c.bright.entry((b * 4.0).floor() as i32).or_insert(0) += 1;
+        let mut bars: Vec<String> = vec![];
+        for p in &s.chords {
+            bars.resize((p.at - 1) as usize, String::new());
+            bars.extend(p.prog.0.iter().map(|b| {
+                b.iter()
+                    .map(|x| x.to_string())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            }));
+        }
+        let mut mel = vec![];
+        for x in s.sections.iter().filter(|x| x.kind != K::Setup) {
+            let kind = match x.kind {
+                K::Drop if !real_drop(x) => continue,
+                K::Drop if on(&s, "lead", x) => "メロディック",
+                K::Drop => "アンチクライマックス",
+                K::Break => "ブレイク",
+                K::Build => "ビルド",
+                _ => continue,
+            };
+            let a = (x.at - 1) as usize;
+            let Some(v) = bars.get(a..(a + x.bars as usize).min(bars.len())) else {
+                continue;
+            };
+            if x.kind == K::Drop {
+                c.tonic.0 += v
+                    .iter()
+                    .filter(|b| b.starts_with('1') && !b.starts_with("1b"))
+                    .count() as u32;
+                c.tonic.1 += v.len() as u32;
+            }
+            let cy = cycle_of(v);
+            if kind == "メロディック" {
+                mel.push(cy.clone());
+            }
+            *c.progs.entry(kind).or_default().entry(cy).or_insert(0) += 1;
+        }
+        if !mel.is_empty() {
+            c.same_next +=
+                prev.as_ref()
+                    .is_some_and(|p| p.iter().any(|x| mel.contains(x))) as u32;
+            prev = Some(mel);
+        } else {
+            prev = None;
+        }
+    }
+    c
+}
+
+/// 一巡の和音の変わり目だけを `–` で繋いだ度数の並び (`1 | 1 | 6 | 7` → `1–6–7`)
+pub(super) fn degrees(cycle: &str) -> String {
+    let mut v: Vec<&str> = vec![];
+    for c in cycle.split(['|', ' ']).filter(|x| !x.is_empty()) {
+        if v.last() != Some(&c) {
+            v.push(c);
+        }
+    }
+    v.join("–")
+}
+
+pub(super) fn print_census(g: Genre, c: &Census) {
+    println!("== {g:?}");
+    println!(
+        "明るさ (0.25 刻みの下端): {:?}",
+        c.bright
+            .iter()
+            .map(|(k, v)| (*k as f64 / 4.0, *v))
+            .collect::<Vec<_>>()
+    );
+    println!("スケール: {:?}", c.scales);
+    println!("主音 (0 = C): {:?}", c.roots);
+    for (kind, m) in &c.progs {
+        let total: u32 = m.values().sum();
+        let mut v: Vec<_> = m.iter().collect();
+        v.sort_by(|a, b| b.1.cmp(a.1));
+        let top3: u32 = v.iter().take(3).map(|x| *x.1).sum();
+        let lens: Vec<usize> = v.iter().map(|x| x.0.split('|').count()).collect();
+        println!(
+            "{kind}: {total} 区間、{} 種類、最多 {:.2}、上位 3 {:.2}、一巡の小節数 {:?}",
+            v.len(),
+            *v[0].1 as f64 / total as f64,
+            top3 as f64 / total as f64,
+            lens.iter()
+                .fold(std::collections::BTreeMap::new(), |mut m, l| {
+                    *m.entry(*l).or_insert(0) += 1;
+                    m
+                })
+        );
+        // 和音の変わり目だけの列 (度数の並び。長さ・リズムの違いを無視して聴感の近さを見る)
+        let mut seqs = std::collections::BTreeMap::new();
+        for (p, n) in &v {
+            *seqs.entry(degrees(p)).or_insert(0) += **n;
+        }
+        let top = seqs.values().max().unwrap();
+        let changes: f64 = v
+            .iter()
+            .map(|(p, n)| {
+                let k = p.split('|').count() as f64;
+                k / degrees(p).split('–').count().max(1) as f64 * **n as f64
+            })
+            .sum::<f64>()
+            / total as f64;
+        println!(
+            "    度数の並び {} 種類、最多 {:.2}、和音の変わる間隔 平均 {changes:.1} 小節",
+            seqs.len(),
+            *top as f64 / total as f64
+        );
+        for (p, n) in v.iter().take(6) {
+            println!("    {n:>3}  {p}");
+        }
+    }
+    println!(
+        "続く seed でメロディックなドロップの進行が同じ: {}、ドロップで根音が主音の小節 {:.2}",
+        c.same_next,
+        c.tonic.0 as f64 / c.tonic.1 as f64
+    );
+}
+
+/// 進行とスケールのばらつき (明るさ = おまかせ、60 曲。docs/genres/rawstyle.md 16 章): ドロップ (メロディック + アンチクライマックス) の
+/// 進行の一巡が 40 種類以上、いちばん多い進行が 0.1 以下 (直す前は 24 種類・0.13)、スケールが 3 種類以上。`--nocapture` で集計を出す
+#[test]
+fn rawstyle_prog_variety() {
+    let c = census(Genre::Rawstyle, 60);
+    print_census(Genre::Rawstyle, &c);
+    let mut drops = std::collections::BTreeMap::new();
+    for k in ["メロディック", "アンチクライマックス"] {
+        for (p, n) in c.progs.get(k).into_iter().flatten() {
+            *drops.entry(p.as_str()).or_insert(0) += n;
+        }
+    }
+    let total: u32 = drops.values().sum();
+    let top = *drops.values().max().unwrap() as f64 / total as f64;
+    println!("ドロップの進行 {} 種類・最多 {top:.2}", drops.len());
+    assert!(
+        drops.len() >= 40 && top <= 0.1 && c.scales.len() >= 3,
+        "ドロップの進行 {} 種類・最多 {top:.2}・スケール {:?}",
+        drops.len(),
+        c.scales
+    );
+}
