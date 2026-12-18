@@ -349,11 +349,25 @@ impl Graph {
                         ok = false;
                         continue;
                     };
-                    let oi = match &r.out {
-                        None if outs[s].is_empty() => None,
-                        None => Some(0),
-                        Some(o) => outs[s].iter().position(|x| &x.0 == o),
-                    };
+                    // 番号のある出力は `名前[番号]` (番号の長さが 1 なら `名前`)。名前を省くと既定の出力 (先頭) の名前
+                    let base = |x: &str| x.split('[').next().unwrap_or("").to_string();
+                    let name = r
+                        .out
+                        .clone()
+                        .or_else(|| outs[s].first().map(|x| base(&x.0)));
+                    let oi = name.as_ref().and_then(|o| {
+                        let find = |k: &str| outs[s].iter().position(|x| x.0 == k);
+                        (if r.index == 0 { find(o) } else { None })
+                            .or_else(|| find(&format!("{o}[{}]", r.index)))
+                    });
+                    let len = name
+                        .as_ref()
+                        .map_or(0, |o| outs[s].iter().filter(|x| base(&x.0) == *o).count());
+                    if oi.is_none() && len > 0 {
+                        errs.push(format!("{at}: '{r}': 番号は 0〜{} です", len - 1));
+                        ok = false;
+                        continue;
+                    }
                     let Some(oi) = oi else {
                         let all: Vec<_> = outs[s].iter().map(|x| x.0.as_str()).collect();
                         errs.push(format!(
@@ -369,12 +383,6 @@ impl Graph {
                         ok = false;
                         continue;
                     };
-                    // 今の出力の番号の長さは全部 1 (声に分けるノードは段 5)
-                    if r.index != 0 {
-                        errs.push(format!("{at}: '{r}': 番号は 0〜0 です"));
-                        ok = false;
-                        continue;
-                    }
                     let got = outs[s][oi].1;
                     if (want == Kind::Events) != (got == Kind::Events) {
                         errs.push(format!(
@@ -1066,6 +1074,108 @@ impl Node for Effect {
                 [&l[b0..b0 + n], &r[b0..b0 + n]]
             });
             self.fx.run_sc(bl, br, key, &self.ev);
+        }
+    }
+}
+
+/// 登録簿のノード (SDK の `Node` を包む)。入力ポートは宣言の並びのポート × 番号 (番号の長さが 1 なら `名前`、ほかは `名前[番号]`) と
+/// 数値のパラメータ、出力も同じ名前の付け方
+pub(crate) struct PluginNode {
+    pub node: Box<dyn ibgm_sdk::Node>,
+    pub name: String,
+    pub ins: Vec<(String, Kind)>,
+    pub outs: Vec<(String, Kind)>,
+    pub params: Params,
+    /// 出力を検査するか (第三者のもの)。検査で無音にしたことは 1 回だけ知らせる
+    pub guard: bool,
+    pub warned: bool,
+    pub ev: Events,
+}
+
+impl Node for PluginNode {
+    fn inputs(&self) -> Vec<Port> {
+        let mut p: Vec<Port> = self.ins.iter().map(|(n, k)| Port::new(n, *k)).collect();
+        p.extend(param_ports(&self.params));
+        p
+    }
+    fn outputs(&self) -> Vec<(String, Kind)> {
+        self.outs.clone()
+    }
+    fn latency(&self) -> usize {
+        self.node.latency() as usize
+    }
+    fn run(&mut self, ch: &Chunk, ins: &[Option<&Buf>], outs: &mut [Buf]) {
+        static ZERO: [f32; MAX_BLOCK] = [0.0; MAX_BLOCK];
+        let (sig, params) = ins.split_at(self.ins.len());
+        for o in outs.iter_mut() {
+            if let Buf::Events(e) = o {
+                e.clear();
+            }
+        }
+        for (c, ctxs) in ch.ctxs.chunks(SUB).enumerate() {
+            let b0 = c * MAX_BLOCK;
+            let n = (ch.n - b0).min(MAX_BLOCK);
+            self.ev.clear();
+            for (j, cx) in ctxs.iter().enumerate() {
+                let at = j * CTRL;
+                push_sets(&mut self.ev, &self.params, params, b0 + at, at as u32);
+                self.ev.push((at as u32, BlockEvent::Control(*cx)));
+            }
+            let mut vin: Vec<&[f32]> = vec![];
+            let mut ein: Vec<Events> = vec![];
+            for ((_, kind), x) in self.ins.iter().zip(sig) {
+                match (kind, x) {
+                    (Kind::Events, x) => ein.push(
+                        x.map_or(&[][..], Buf::events)
+                            .iter()
+                            .filter(|(t, _)| (b0..b0 + n).contains(&(*t as usize)))
+                            .map(|&(t, e)| (t - b0 as u32, e))
+                            .collect(),
+                    ),
+                    (_, Some(x)) => vin.extend(x.value().iter().map(|v| &v[b0..b0 + n])),
+                    (k, None) => vin.extend(k.chans().iter().map(|_| &ZERO[..n])),
+                }
+            }
+            let ein: Vec<&[(u32, BlockEvent)]> = ein.iter().map(|v| &v[..]).collect();
+            let n_ev = self.outs.iter().filter(|o| o.1 == Kind::Events).count();
+            let mut eout = vec![vec![]; n_ev];
+            let mut vout: Vec<&mut [f32]> = outs
+                .iter_mut()
+                .filter_map(|o| match o {
+                    Buf::Value(v) => Some(v),
+                    Buf::Events(_) => None,
+                })
+                .flat_map(|v| v.iter_mut().map(|v| &mut v[b0..b0 + n]))
+                .collect();
+            self.node.run(
+                &mut ibgm_sdk::NodeIo {
+                    n,
+                    ins: &vin,
+                    outs: &mut vout,
+                    ev_in: &ein,
+                    ev_out: &mut eout,
+                },
+                &self.ev,
+            );
+            // NaN は比較が偽になるので、`<=` で NaN・無限大・過大をまとめて弾く
+            let lim = crate::fx::GUARD_LIMIT;
+            if self.guard && !vout.iter().all(|v| v.iter().all(|x| x.abs() <= lim)) {
+                vout.iter_mut().for_each(|v| v.fill(0.0));
+                if !self.warned {
+                    self.warned = true;
+                    eprintln!(
+                        "ノード '{}' の出力が NaN か過大 (±{lim} を超える) なので、そのブロックを無音にしました",
+                        self.name
+                    );
+                }
+            }
+            let evs = outs.iter_mut().filter_map(|o| match o {
+                Buf::Events(e) => Some(e),
+                Buf::Value(_) => None,
+            });
+            for (e, v) in evs.zip(eout) {
+                e.extend(v.into_iter().map(|(t, x)| (t + b0 as u32, x)));
+            }
         }
     }
 }

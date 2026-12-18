@@ -345,14 +345,14 @@ fn read_dirs(dirs: &[PathBuf], publish: bool) -> Store {
             Err(e) => st.errors.push(format!("{name}: {e}")),
         }
     }
-    // エフェクトと音源は登録簿の名前空間が別なので、重なりも別に見る
+    // エフェクトと音源は登録簿の名前空間が別なので、重なりも別に見る (ノードは音源と同じ所で見る)
     let (fx, inst): (Vec<_>, Vec<_>) = wasm
         .into_iter()
         .partition(|k| matches!(k.1, crate::wasm::Kind::Fx(_)));
     // 組み込み (接頭辞なし) を先に、組み込みのエフェクトは型の並び (`fx::BUILTIN`。「expected one of」の一覧の順) で (登録簿の並び)
     let mut w: Vec<_> = dedup(fx, "エフェクト", &mut st.errors)
         .into_iter()
-        .chain(dedup(inst, "音源", &mut st.errors))
+        .chain(dedup(inst, "音源・ノード", &mut st.errors))
         .map(|k| k.1)
         .collect();
     w.sort_by_key(|k| {
@@ -873,7 +873,7 @@ mod tests {
         std::fs::write(dir.join("example/basic/gain.wasm"), gain).unwrap();
         let st = read_dirs(std::slice::from_ref(&dir), false);
         let names: Vec<_> = st.wasm.iter().map(|k| k.name()).collect();
-        assert_eq!(names, ["example/basic/gain"]);
+        assert_eq!(names, ["example/basic/gain", "example/basic/split"]);
         assert!(st.errors.is_empty(), "{:?}", st.errors);
         // 2 つ目の探索先: 同じファイル (読まない)・無い探索先 (飛ばす)・組み込み
         let dir2 = tmp("wasm2");
@@ -889,8 +889,10 @@ mod tests {
         std::fs::remove_dir_all(&dir2).unwrap();
         assert!(st.errors.is_empty(), "{:?}", st.errors);
         let names: Vec<_> = st.wasm.iter().map(|k| k.name()).collect();
-        assert_eq!(names.last(), Some(&"example/basic/gain"));
-        assert_eq!(names, ["eq", "synth", "example/basic/gain"]);
+        assert_eq!(
+            names,
+            ["eq", "synth", "example/basic/gain", "example/basic/split"]
+        );
         // 同じ名前が 2 ファイル
         std::fs::write(dir.join("example/basic/gain2.wasm"), gain).unwrap();
         // フォルダと違う名前・大きすぎ
@@ -900,8 +902,9 @@ mod tests {
         let st = read_dirs(std::slice::from_ref(&dir), false);
         std::fs::remove_dir_all(&dir).unwrap();
         let names: Vec<_> = st.wasm.iter().map(|k| k.name()).collect();
-        assert_eq!(names, ["example/basic/gain"]);
-        assert_eq!(st.errors.len(), 3, "{:?}", st.errors);
+        assert_eq!(names, ["example/basic/gain", "example/basic/split"]);
+        // gain2.wasm の 2 つの種類・フォルダと違う名前・大きすぎ
+        assert_eq!(st.errors.len(), 4, "{:?}", st.errors);
         assert!(
             st.errors
                 .iter()

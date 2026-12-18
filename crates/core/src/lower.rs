@@ -6,7 +6,7 @@
 
 use crate::fx::{BandLimit, Fx, Limiter, LookaheadLimiter};
 use crate::graph::{
-    Band, Effect, Fader, Gain, Inst, Kind, Limit, Mixer, NodeDef, Ref, Renderer, Track,
+    Band, Effect, Fader, Gain, Inst, Kind, Limit, Mixer, NodeDef, PluginNode, Ref, Renderer, Track,
 };
 use crate::render::{Event, Resolved};
 use crate::score::{NodeKind, Score};
@@ -75,22 +75,58 @@ pub(crate) fn lower(
             NodeKind::Fx(spec) => {
                 let fx = Fx::new(spec, sr).map_err(|e| format!("{at}: {e}"))?;
                 let params = params(n, &at, |p| fx.index(p), &mut errs);
-                let extra = spec.kind().inputs().first().map(|p| {
-                    let kind = match p.ty {
-                        PortType::Events => Kind::Events,
-                        PortType::Value {
-                            channels: Channels::Mono,
-                        } => Kind::Mono,
-                        PortType::Value {
-                            channels: Channels::Stereo,
-                        } => Kind::Stereo,
-                    };
-                    (p.name.to_string(), kind)
-                });
+                let extra = spec
+                    .kind()
+                    .inputs()
+                    .first()
+                    .map(|p| (p.name.to_string(), kind_of(p.ty)));
                 Box::new(Effect {
                     fx,
                     extra,
                     params,
+                    ev: vec![],
+                })
+            }
+            NodeKind::Plugin(p) => {
+                // ponytail: 種は譜面の中の位置から (並べ替えると変わる。音源の N3 と同じ考え)
+                let seed = (score.seed as u32)
+                    ^ (score.seed >> 32) as u32
+                    ^ (i as u32 + 1).wrapping_mul(0x85EB_CA6B);
+                let k = p.kind;
+                let expand = |ports: &[ibgm_sdk::PortDesc]| -> Result<Vec<(String, Kind)>, String> {
+                    let mut v = vec![];
+                    for d in ports {
+                        let c = ibgm_sdk::count(&p.params, d).map_err(|e| format!("{at}: {e}"))?;
+                        for j in 0..c {
+                            let name = match d.count {
+                                ibgm_sdk::Count::Fixed(1) => d.name.to_string(),
+                                _ => format!("{}[{j}]", d.name),
+                            };
+                            v.push((name, kind_of(d.ty)));
+                        }
+                    }
+                    Ok(v)
+                };
+                let (ins_, outs) = (expand(k.inputs())?, expand(k.outputs())?);
+                // 必須の入力
+                for d in k.inputs().iter().filter(|d| d.required) {
+                    let base = |x: &str| x.split('[').next() == Some(d.name);
+                    if !ins.iter().any(|(q, _)| base(q)) {
+                        errs.push(format!("{at}.in: 入力 '{}' は必須です", d.name));
+                    }
+                }
+                let node = k
+                    .create(&p.params, sr, seed)
+                    .map_err(|e| format!("{at}: {e}"))?;
+                let params = params(n, &at, |q| crate::fx::num_index(k.params(), q), &mut errs);
+                Box::new(PluginNode {
+                    node,
+                    name: k.name().into(),
+                    ins: ins_,
+                    outs,
+                    params,
+                    guard: k.name().contains('/'),
+                    warned: false,
                     ev: vec![],
                 })
             }
@@ -149,6 +185,19 @@ pub(crate) fn lower(
 }
 
 /// パラメータのポート: (名前, `set` の番号)。数値でないパラメータはエラー
+/// ポートの型 → エンジンの信号の型
+fn kind_of(t: PortType) -> Kind {
+    match t {
+        PortType::Events => Kind::Events,
+        PortType::Value {
+            channels: Channels::Mono,
+        } => Kind::Mono,
+        PortType::Value {
+            channels: Channels::Stereo,
+        } => Kind::Stereo,
+    }
+}
+
 fn params(
     n: &crate::score::Node,
     at: &str,

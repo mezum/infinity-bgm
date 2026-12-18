@@ -904,6 +904,31 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
 - 合格の条件: baseline の compare が段 3 の結果と一致。プラグインの単体テスト。第三者の見本が読める。古い版の WASM は読み込みのエラー (今の `same_minor` の文言)。DJ のミキサー (`Fx::from_kind`) が今どおり動く。
 - 流すテスト: `cargo xtask wasm`、`cargo test --release -p ibgm-core`、`-p fx-comp`・`-p fx-duck`・`-p fx-notepan`・`-p fx-drive`・`-p fx-hardclip`・`-p inst-drum` (パッケージ名は各 Cargo.toml で確かめる)、`-p ibgm-player`、baseline、`bench` の前後。
 - ぶつかる所: `plugins-src/builtin/` と `.wasm` を触る作業 (発振器の濁りの作業がシンセ・オシレータを触っているなら、その取り込みの後)。`.wasm` は 2 進のファイルで、ぶつかると作り直すしかないので直列。
+- 実装の記録 (2026-12-18。SDK 0.3.0):
+  - 区切り 1 (単純な形の受け渡し):
+    - `Source` と `create` の `triggers` をやめた。`EffectKind::inputs()` で入力ポートを宣言する。単純な形が持てる入力は、ステレオの値 1 本 (`process` の `sc`) かイベント 1 本 (`Effect::event`) を 1 つまで。
+      comp は `sidechain`、duck・notepan は `triggers`。duck・notepan はノートオンを `event` で受けて、次の `process` の頭で数える (ブロックの頭の `ctx.frame` を、今までの「過去のトリガー」と同じに使う)。
+    - 遅れは `Effect::latency()`・`Instrument::latency()` (作った後は変わらない)。WASM の `ibgm_create` は遅れも返す (7.3 のとおり)。
+      SDK の trait は `create` の返り値を `(Box, u32)` にせず、インスタンスのメソッドにした (DJ のミキサー `Fx::from_kind` など、遅れを使わない呼び手が今の形のまま書ける)。
+    - `drive`・`hardclip` は `oversample` のとき 64 を、`drum` はクラップの前打ちの長さを、`synth` はオーバーサンプルのとき縮める FIR の遅れを返す。
+      本体の `FxSpec::latency`・`DrumParams::preroll`・シンセの遅れの特別扱いを消した。ノートオンの `pre` も無くした (前打ちは遅れの中で鳴らす)。
+    - 本体: lower は `Effect` のノードに入力ポート (`extra`) を足し、イベントのポートは出来事に混ぜ、値のポートは `sc` に渡す。lag がイベントも遅らせる (段 1b の「イベントの遅れの揃えはまだ」のエラーを消した)。
+    - comp・duck・notepan の `source` のパラメータはプラグインから消した (本体の `FxSpec` の構造体には `Draft` の配線のために残る)。`Draft` の `source` で配線できるのは組み込みの 3 つだけ。
+  - 区切り 2 (ノードの形):
+    - SDK に `NodeKind` (`inputs`・`outputs`・`create(p, sr, seed)`)・`Node` (`set`・`control`・`latency`・`run(io, ev)`)・`NodeIo`・`PortDesc`・`Count`・`port_sizes` (D12 の上限の検査) を足した。
+      `run` の `ev` は `Set`・`Control` (32 ごと) で、区切って呼ぶのはノードの役目 (見本の `split` の書き方)。入力のイベントは `io.ev_in` にポートごと。
+    - 譜面: 登録簿のノードは `{type: 名前, …パラメータ}` で、エフェクト・音源と同じ書き方。入出力の名前は、番号の長さが 1 なら `名前`、ほかは `名前[番号]`。
+      配線の参照 `split.copy[1]` の番号の解決を足した (範囲の外は「番号は 0〜n です」)。必須の入力が無いとエラー。出力の検査 (`GUARD_LIMIT`) は第三者のものだけ、ブロックごとに全出力。
+    - WASM: マニフェストに `node <名前>`・`in`・`out <名前> <value2|value1|events> <番号の長さ|param:名前> [required]` の行。
+      `ibgm_node_io()` が 4 つの置き場 (値の入力・値の出力・入力のイベント・出力のイベント) の位置を返し、`ibgm_node_run(n, nev, nin) -> nout` で 1 ブロック。
+      置き場はゲストが `create` の時に宣言から確保する (本体は位置がメモリの中かだけ確かめる)。イベントの 8 語目にポートの番号を入れるので、
+      WASM のポートで受け渡すイベントはノートオン・オフだけ (`Control` は 8 語すべてを使う。ネイティブのノードは制限なし)。
+    - ノードの数値のパラメータは 63 個まで (1 ブロックの `Set`・`Control` が出来事の欄 512 個に入る数)。入力・出力のイベントは 1 ブロックで 512 個まで (超えた分は捨てる)。
+    - 古い版の WASM: 先にマニフェストだけ読んで版を確かめるようにした (今までは関数の型の照合が先に失敗して「failed to convert function」になっていた)。
+    - 見本 (`plugins-src/example/basic`) にノード `example/basic/split` (入力 `audio`、出力 `mid` (モノ) と `copy[i]` (番号の長さはパラメータ `copies`)) を足した。
+  - 統括の決定を待たずに推奨の案で進めたもの: 遅れをインスタンスのメソッドに・ノードの `run` に `Set`・`Control` を渡す・イベントの上限 512・ノードの数値パラメータ 63 まで・
+    ノードの種は音源と同じく譜面の中の位置から。
+  - 結果: baseline の compare が段 3 と一致 (全ファイル)。全 30 ジャンルの seed 1 の PCM がビット一致。
 
 #### 段 5: 新しいノード (voices・merge・mux・downmix・loopback)
 

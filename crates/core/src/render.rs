@@ -1583,6 +1583,45 @@ mod tests {
         );
     }
 
+    /// 登録簿のノード (見本の WASM の `example/basic/split`): 番号のある出力 (`copy[1]`) をつなげ、番号の外はエラー
+    #[test]
+    fn plugin_node_outputs_by_index() {
+        use crate::score::{Node, NodeKind, PluginNode, PortRef};
+        let wasm = include_bytes!("../../../examples/plugins/example/basic/gain.wasm");
+        let w = crate::wasm::load(wasm, Some("example/basic/")).unwrap();
+        let Some(crate::wasm::Kind::Node(kind)) =
+            w.into_iter().find(|k| k.name() == "example/basic/split")
+        else {
+            panic!("split が無い")
+        };
+        let with = |out: PortRef| {
+            let mut s = low(&one_track("{ type: synth }", ""));
+            s.nodes.iter_mut().find(|n| n.id == "out").unwrap().ins[0].1 = out;
+            s.nodes.push(Node {
+                id: "split".into(),
+                group: "split".into(),
+                kind: NodeKind::Plugin(PluginNode {
+                    kind,
+                    params: ibgm_sdk::ParamMap::defaults(kind.params()),
+                }),
+                ins: vec![("audio".into(), PortRef::to("a/inst"))],
+                auto: vec![],
+            });
+            s
+        };
+        let copy = |index| PortRef {
+            out: Some("copy".into()),
+            index,
+            ..PortRef::to("split")
+        };
+        let base = super::render(&with(PortRef::to("a/inst"))).unwrap().pcm;
+        let two = super::render(&with(copy(1))).unwrap().pcm;
+        assert!(base.iter().any(|x| *x != 0.0));
+        assert!(base.iter().zip(&two).all(|(a, b)| a * 2.0 == *b));
+        let e = Renderer::new(&with(copy(2))).err().unwrap();
+        assert!(e.contains("番号は 0〜1 です"), "{e}");
+    }
+
     #[test]
     fn fx_slot_selection() {
         let s = one_track(

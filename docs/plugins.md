@@ -347,8 +347,9 @@ pub struct FxIo<'a> { pub sidechain: Option<&'a [[f32; CTRL]; 2]>, pub triggers:
 2. 種類 (`EffectKind`) を書く: `type:` に書く名前、パラメータの一覧 (`ParamDesc`。並びが書き出しの順とオートメーションの番号になる)、
    `create` (譜面のパラメータから実行時のエフェクトを作る)。第三者の名前は `作者/名前`。
 3. 実行時のエフェクト (`Effect`) を書く: `process` (l・r をその場で処理)。係数や LFO があれば `control` (32 サンプルごと)、
-   オートメーションは `set(番号, 値)`。他のトラックを参照するなら `EffectKind::source` (`Signal` = サイドチェインの信号、`Notes` = ノートの開始位置)
-   と `Text` のパラメータ `source` (`Notes { self_if_empty }` で、空のとき自分のトラックか参照しないかを選ぶ)。
+   オートメーションは `set(番号, 値)`。他のトラックを参照するなら `EffectKind::inputs` で入力ポートを 1 つ宣言する
+   (SDK 0.3 から。ステレオの値 = サイドチェインの信号は `process` の `sc`、イベント = ノートは `Effect::event`)。
+   遅れ (先読み・オーバーサンプリング) があれば `Effect::latency` で返す (本体が他の経路を揃える)。
 4. `pub fn register(r: &mut Registry) -> Result<(), String>` を公開する。
 5. 本体に組み込む: ワークスペースの依存に足し、`crates/core/src/fx.rs` の `registry()` に `register` の呼び出しを 1 行足す
    (第 1 段階は組み込み式。WASM の段で、ここがファイルの走査に変わる)。
@@ -487,7 +488,7 @@ pub trait Instrument: Send {
    入れ子は書けないので、オペレータごとの値も `op1_ratio` のように名前に番号を入れる)、`create(パラメータ, サンプルレート, 種)`。
    `create` で値の検査をしてエラーを返せる (`fm4` の `algo` は 1〜8。エラーは本体が `tracks[i] (名前): …` を付けて出す)。
 3. 実行時の音源 (`Instrument`) を書く:
-   - `note_on(id, midi, vel, legato, len, pre)`・`note_off(id)`。`midi` が None なら音高なしの打撃 (`fm4` は 60 として鳴らす)。
+   - `note_on(id, midi, vel, legato, len)`・`note_off(id)` (SDK 0.3 から `pre` は無い。前打ちは `Instrument::latency` で遅れとして返す)。`midi` が None なら音高なしの打撃 (`fm4` は 60 として鳴らす)。
      ポリフォニー・声の奪い方は音源が決める (`fm4` は `voices` 個、空きが無ければ最も古い声)。
    - `render(l, r)`: l・r に**書く** (足すのではない)。長さは `MAX_BLOCK` 以下で、制御ブロック (32) の境目とノートのイベントをまたがない。
    - `set(番号, 値)`: オートメーション。番号は `params()` の中の位置で、来るのは数値 (`Param::Num`) のものだけ。反映は次の `control` から
@@ -715,9 +716,10 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
    - `ArrangeApi` (clip を置く・パラメータを書く・セクションの情報を読む) を経由する。
    - `Plan`・`Builder` そのものは公開しない。最初は自分 (このリポジトリ) だけが使い、形が落ち着いてから `ibgm-sdk` に上げる。
 
-### 3.5 WASM プラグインの書き方 (エフェクト・音源。WASM 段 1 の形)
+### 3.5 WASM プラグインの書き方 (エフェクト・音源・ノード。SDK 0.3 の形)
 
-見本は `plugins-src/example/basic` (パッケージ `fx-gain`、`example/basic/gain`、音量を変えるだけ)。書き方は 3.1.1 (エフェクト)・3.2.2 (音源) と同じで、違いは次だけ。
+見本は `plugins-src/example/basic` (パッケージ `fx-gain`。音量を変えるだけのエフェクト `example/basic/gain` と、複数の出力を持つノード `example/basic/split`)。
+書き方は 3.1.1 (エフェクト)・3.2.2 (音源) と同じで、違いは次だけ。
 
 1. クレートの `Cargo.toml` に `[lib] crate-type = ["cdylib"]`。依存は `ibgm-sdk` だけ (`ibgm-dsp` などの純粋な計算のクレートも可)。
 2. `lib.rs` に `register` を書き、最後に 1 行 `ibgm_sdk::export_plugin!(register);`。`wasm32` でビルドしたときだけ、本体から呼ぶ関数が公開される
@@ -737,7 +739,8 @@ new_genres.md 6 章は「ジャンルごとの設定を 1 つの構造体に集�
 use ibgm_sdk::{Ctx, Effect, EffectKind, Param, ParamDesc, ParamMap, Registry};
 
 pub fn register(r: &mut Registry) -> Result<(), String> {
-    r.add_effect(&Gain)
+    r.add_effect(&Gain)?;
+    r.add_node(&Split)
 }
 ibgm_sdk::export_plugin!(register);
 
@@ -745,7 +748,7 @@ struct Gain;
 impl EffectKind for Gain {
     fn name(&self) -> &str { "example/basic/gain" }
     fn params(&self) -> &[ParamDesc] { &[ParamDesc { name: "gain", default: Param::Num(1.0) }] }
-    fn create(&self, p: &ParamMap, _: f32, _: Vec<u64>) -> Result<Box<dyn Effect>, String> {
+    fn create(&self, p: &ParamMap, _: f32) -> Result<Box<dyn Effect>, String> {
         Ok(Box::new(Run { gain: p.num("gain")? }))
     }
 }
@@ -754,36 +757,57 @@ impl EffectKind for Gain {
 
 譜面では `{type: example/basic/gain, gain: 0.5}`、オートメーションは組み込みと同じ `fx.<種類>.<名前>` で `param: fx.example/basic/gain.gain`。
 
+**3 つの形** (どれも `Registry` に足す):
+
+| 形 | trait | 入出力 | 使うとき |
+|---|---|---|---|
+| エフェクト | `EffectKind`・`Effect` | `audio` (ステレオ) → `audio`。`inputs()` で入力を 1 つまで足せる (ステレオの値 = `process` の `sc`、イベント = `Effect::event`) | ほとんどのエフェクト。comp は `sidechain`、duck・notepan は `triggers` |
+| 音源 | `InstrumentKind`・`Instrument` | ノート → `audio` (ステレオ) | 音源 |
+| ノード | `NodeKind`・`Node` | `inputs()`・`outputs()` で宣言した任意のポート | 複数の入出力が要るもの (M/S の分解、声に分けるもの、将来のオシレータ) |
+
+- ポートの宣言 `PortDesc { name, ty, count, required }`: `ty` は `PortType::Value { channels: Stereo | Mono }` か `PortType::Events`、
+  `count` (番号の長さ) は `Count::Fixed(n)` か `Count::Param("整数のパラメータの名前")` (1〜64。作った後は変わらない)。1 ノードの値のチャンネルの合計は 256 まで。
+  譜面の名前は、番号の長さが 1 なら `名前`、ほかは `名前[番号]` (入力 `in: {copy[1]: …}`、参照 `split.copy[1]`)。数値のパラメータは宣言しなくても入力ポートになる (オートメーション)。
+- 遅れ: `Effect::latency`・`Instrument::latency`・`Node::latency` で、作った後は変わらない値を返す。本体が他の経路に同じだけの遅れを入れて揃え、
+  `Ctx` (`ctx.frame` など) は遅れを引いた音楽の時刻で渡す。
+- ノードの `run(io, ev)`: `io.ins` は値の入力のチャンネルを宣言の並び × 番号 × チャンネル (ステレオは l・r) に平らにしたもの、`io.outs` も同じ形で**書く**。
+  `io.ev_in` は入力のイベントのポートごと、`io.ev_out` に出力のイベントを積む (位置はブロックの頭から)。`ev` は `Set` (オートメーション) と `Control` (32 ごと) で、
+  その位置で区切って反映するのはノードの役目 (見本の `split` の `run`)。種 (`seed`) は譜面の中の位置から決まる。
+- 出力の検査 (NaN・無限大・±32 を超えたらそのブロックを無音) は組み込みでないものだけ。ノードは全部の出力を見て、1 つでも外れたらそのブロックの全部を無音にする。
+
 **守られること (本体の扱い)**:
 
 - プラグインには何も渡さない (インポート無し。WASI も無いので、ファイル・ネットワーク・時刻・乱数に触れない)。インポートのある `.wasm` は読まない。
-- エフェクト・音源 1 つごとに別のインスタンス (メモリは 1 つ 64 MiB まで)。他のトラック・他のプラグインの状態は見えない。
+- エフェクト・音源・ノード 1 つごとに別のインスタンス (メモリは 1 つ 64 MiB まで)。他のトラック・他のプラグインの状態は見えない。
 - 1 回の呼び出しは約 1 秒まで (epoch。超えたらトラップ)。
-- トラップ (パニック・範囲外のメモリ・時間切れ・メモリの上限) したら、そのエフェクト・音源はその後ずっと無音になり、標準エラーに 1 回だけ知らせる。
-  出力の検査 (NaN・無限大・±32 を超えたらそのブロックを無音、1 回だけ知らせる) は今までどおり。
-- SDK の版は `0.x` の間は minor まで本体と同じものだけ読む (違えば読み込みのエラー)。
+- トラップ (パニック・範囲外のメモリ・時間切れ・メモリの上限) したら、そのエフェクト・音源・ノードはその後ずっと無音になり、標準エラーに 1 回だけ知らせる。
+- SDK の版は `0.x` の間は minor まで本体と同じものだけ読む (違えば読み込みのエラー「SDK の版 … は使えません」。0.2 で作った `.wasm` は 0.3 の本体では読めないので作り直す)。
 - 読み込みの規則は データ (4.1.9) と同じ: 探索先の中のシンボリックリンクを辿らない、フォルダ名の規則、1 ファイル 16 MiB まで、全探索先の yaml と合わせて 64 ファイルまで、
-  同じ名前が複数あれば先に見つけたものを使い後のものは知らせる (エフェクトと音源は別に数える。文書の上では未定義)、読めないものは `ファイル: 内容` を標準エラーと GUI の下端の赤い行に。
+  同じ名前が複数あれば先に見つけたものを使い後のものは知らせる (エフェクトと、音源・ノードは別に数える。文書の上では未定義)、読めないものは `ファイル: 内容` を標準エラーと GUI の下端の赤い行に。
 
 **境界 (ABI)**: `crates/sdk/src/guest.rs` の先頭の説明。要点:
 
 | 関数 (ゲストが公開) | 役目 |
 |---|---|
 | `ibgm_init() -> u64` | 登録簿を作り、マニフェスト (下) の位置と長さを返す |
-| `ibgm_alloc(n) -> ptr` | 本体が書くバッファ (パラメータ・トリガー) |
-| `ibgm_create(kind, sr, seed, pp, pn, tp, tn) -> u64` | 実行時のものを作る。0 か、エラー文の位置と長さ |
+| `ibgm_alloc(n) -> ptr` | 本体が書くバッファ (パラメータ) |
+| `ibgm_create(kind, sr, seed, pp, pn) -> u64` | 実行時のものを作る。最上位のビットが立っていれば成功で、下位 32 ビットが遅れ。ほかはエラー文の位置と長さ |
 | `ibgm_io() -> ptr` | 入出力の `[f32; 4 × 256]` (l・r・サイドチェインの l・r) と、その後ろに出来事の欄 `[[u32; 8]; 512]` |
-| `ibgm_run(n, flags, nev)` | **本体の描画はこれだけを呼ぶ** (SDK 0.2.0、4.1.28)。出来事 nev 個を挟みながら n (≤ 256) サンプルを `Effect::run`・`Instrument::run` に渡す |
+| `ibgm_run(n, flags, nev)` | エフェクト・音源の描画はこれだけを呼ぶ。出来事 nev 個を挟みながら n (≤ 256) サンプルを `Effect::run`・`Instrument::run` に渡す |
 | `ibgm_set(i, v)`・`ibgm_control(ctx)` | オートメーション・制御ブロックの頭 (出来事が欄に入らないときと、`run` を通らない呼び出し用) |
 | `ibgm_process(n, flags, ctx, cframe)` | エフェクト (io の l・r をその場で) |
-| `ibgm_note_on`・`ibgm_note_off`・`ibgm_render(n, flags, ctx, cframe)` | 音源 (io の l・r に書く) |
+| `ibgm_note_on`・`ibgm_note_off`・`ibgm_render(n, flags, ctx, cframe)` | 音源 (io の l・r に書く)。エフェクトの `ibgm_note_on`・`ibgm_note_off` は `Effect::event` に届く |
+| `ibgm_node_io() -> ptr` | ノードの置き場の位置 `[u32; 4]` (値の入力・値の出力・入力のイベント・出力のイベント)。ゲストが `create` の時に宣言から確保する |
+| `ibgm_node_run(n, nev, nin) -> nout` | ノードの 1 ブロック。io の出来事の欄の nev 個 (`Set`・`Control`) と入力のイベント nin 個を渡し、出力のイベントの数を返す |
 
-- 出来事 (`BlockEvent`) は `Set`・`Control`・`NoteOn`・`NoteOff` で、ブロックの頭からの位置つき。1 つ 8 語 (`[at, 種類, 中身 6 語]`。`guest::encode_event`)。
+- 出来事 (`BlockEvent`) は `Set`・`Control`・`NoteOn`・`NoteOff` で、ブロックの頭からの位置つき。1 つ 8 語 (`[at, 種類, 中身 5 語, ポート]`。`guest::encode_event`)。
+  ノードの入力・出力のイベントの 8 語目はポート × 番号の通し番号で、WASM のポートで受け渡せるのはノートオン・オフだけ (ほかは捨てる)。どの欄も 1 ブロック 512 個まで (超えた分は捨てる)。そのためノードの数値のパラメータは 63 個まで。
   本体は 32 サンプル (制御ブロック) ごとに `Set` (オートメーション) と `Control` を、その後にノートを並べる。ゲストの既定の `run` が
-  出来事の位置で区切って `set`・`control`・`process` (`render`) を呼ぶので、**プラグインの書き方は変わらない** (32 ごとに呼ばれていたときと同じ順番・同じ区切り)。
+  出来事の位置で区切って `set`・`control`・`process` (`render`) を呼ぶので、エフェクト・音源の書き方は 32 ごとに呼ばれていたときと同じ。
 - `ibgm_process`・`ibgm_render` の `flags` の 2 は「先に `control` を呼ぶ」。`run` を通らない呼び出し (出来事が 512 を超えたとき) で、本体は `control` を次の `process`・`render` に載せて送る。
-- マニフェストは 1 行 1 項目・タブ区切りの文字列 (`sdk 0.2.0` / `effect <名前> <none|signal|notes|notes_self>` / `instrument <名前>` /
-  `param <名前> <num|int|bool|text|choice> <既定値> [選択肢…]`)。本体はこれで `ParamDesc` を作るので、譜面の検査・書き出し・オートメーションの番号はネイティブと同じ道を通る。
+- マニフェストは 1 行 1 項目・タブ区切りの文字列 (`sdk 0.3.0` / `effect <名前>` / `instrument <名前>` / `node <名前>` /
+  `param <名前> <num|int|bool|text|choice> <既定値> [選択肢…]` / `in <名前> <value2|value1|events> <番号の長さ|param:名前> [required]` / `out …` (node だけ))。
+  本体はこれで `ParamDesc`・`PortDesc` を作るので、譜面の検査・書き出し・オートメーションの番号はネイティブと同じ道を通る。
 - パラメータは `params()` の並びで、型の 1 バイトと値 (f32・i64 はリトルエンディアン、文字列は長さ + UTF-8)。
 - 繋ぎ方 (`TransitionKind`) は WASM にはまだできない (4.6)。オシレータ (`OscKind`) は単独では登録しない (シンセの中の部品。4.1.30)。
 

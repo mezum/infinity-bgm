@@ -404,11 +404,103 @@ pub trait InstrumentKind: Send + Sync {
     fn create(&self, p: &ParamMap, sr: f32, seed: u32) -> Result<Box<dyn Instrument>, String>;
 }
 
+/// 番号の長さの上限 (D12)
+pub const MAX_COUNT: u32 = 64;
+/// 1 ノードの値のチャンネルの合計の上限 (入力と出力のそれぞれ。D12)
+pub const MAX_CHANNELS: usize = 256;
+
+/// 複数の入出力ポートを持つノードの種類 (docs/node_graph.md 7.2。譜面の `type:` に書く名前ごとに 1 つ)。
+/// `audio` を受けて `audio` を出すだけのものは [`EffectKind`]、`notes` を受けて `audio` を出すだけのものは
+/// [`InstrumentKind`] で書く (本体がノードに包む)
+pub trait NodeKind: Send + Sync {
+    /// 譜面の `type:` に書く名前。第三者は `作者/名前`
+    fn name(&self) -> &str;
+    /// パラメータの一覧 (この並びで書き出す)。数値のパラメータは宣言しなくても入力ポートになり、制御ブロックの頭の値を `set` で受ける
+    fn params(&self) -> &[ParamDesc];
+    /// 入力ポート (この並びが [`NodeIo`] の並び)
+    fn inputs(&self) -> &[PortDesc];
+    /// 出力 (先頭が既定の出力。この並びが [`NodeIo`] の並び)
+    fn outputs(&self) -> &[PortDesc];
+    /// 実行時のノードを作る。seed はノードごとの乱数の種
+    fn create(&self, p: &ParamMap, sr: f32, seed: u32) -> Result<Box<dyn Node>, String>;
+}
+
+/// [`Node::run`] の入出力 (長さはどれも n、`MAX_BLOCK` 以下)。値は宣言の並びのポート × 番号 × チャンネル (`left`・`right` か
+/// `value`) の順に平らに並べた列、イベントはポート × 番号の順 (`at` はブロックの頭から、昇順)。つないでいない入力は無音・空
+pub struct NodeIo<'a, 'b> {
+    pub n: usize,
+    pub ins: &'a [&'b [f32]],
+    /// 全部を書く (書く前の中身は決まっていない)
+    pub outs: &'a mut [&'b mut [f32]],
+    pub ev_in: &'a [&'b [(u32, BlockEvent)]],
+    /// 出力のイベントの置き場 (空で渡す。`at` の昇順に積む)
+    pub ev_out: &'a mut [Vec<(u32, BlockEvent)>],
+}
+
+/// 実行時のノード。入力が同じなら、ブロックの区切り方に関係なく同じ出力にする
+pub trait Node: Send {
+    /// オートメーション: `params()[index]` (`Param::Num` のもの) を v にする
+    fn set(&mut self, index: usize, v: f32);
+    /// 制御ブロックの先頭で呼ぶ
+    fn control(&mut self, _ctx: &Ctx) {}
+    /// 入力に対して出力を遅らせるサンプル数。作った時に決まり、曲の途中で変わらない
+    fn latency(&self) -> u32 {
+        0
+    }
+    /// 1 ブロックを描く。ev は `Set`・`Control` (制御ブロックの頭ごと。`at` の順)。区間に分けるのはノードの仕事
+    fn run(&mut self, io: &mut NodeIo, ev: &[(u32, BlockEvent)]);
+}
+
+/// ポートの値のチャンネルの数 (イベントは 0)
+pub fn channels(ty: PortType) -> usize {
+    match ty {
+        PortType::Value {
+            channels: Channels::Stereo,
+        } => 2,
+        PortType::Value {
+            channels: Channels::Mono,
+        } => 1,
+        PortType::Events => 0,
+    }
+}
+
+/// 番号の長さを決める (`Count::Param` はその整数のパラメータ。1〜[`MAX_COUNT`] でなければエラー)
+pub fn count(p: &ParamMap, d: &PortDesc) -> Result<u32, String> {
+    let n = match d.count {
+        Count::Fixed(n) => n as i64,
+        Count::Param(name) => p.int(name)?,
+    };
+    if !(1..=MAX_COUNT as i64).contains(&n) {
+        return Err(format!(
+            "ポート '{}' の番号の長さ {n} は 1〜{MAX_COUNT} にしてください",
+            d.name
+        ));
+    }
+    Ok(n as u32)
+}
+
+/// ポートの並びの (値のチャンネルの合計, イベントの口の数)。チャンネルが [`MAX_CHANNELS`] を超えるとエラー
+pub fn port_sizes(p: &ParamMap, ports: &[PortDesc]) -> Result<(usize, usize), String> {
+    let (mut ch, mut ev) = (0, 0);
+    for d in ports {
+        let n = count(p, d)? as usize;
+        ch += n * channels(d.ty);
+        ev += if d.ty == PortType::Events { n } else { 0 };
+    }
+    if ch > MAX_CHANNELS {
+        return Err(format!(
+            "値のチャンネルの合計 {ch} は {MAX_CHANNELS} までにしてください"
+        ));
+    }
+    Ok((ch, ev))
+}
+
 /// 名前で引く登録簿。プラグインのクレートは `pub fn register(r: &mut Registry) -> Result<(), String>` を公開する
 #[derive(Default)]
 pub struct Registry {
     effects: Vec<&'static dyn EffectKind>,
     instruments: Vec<&'static dyn InstrumentKind>,
+    nodes: Vec<&'static dyn NodeKind>,
     transitions: Vec<&'static dyn dj::TransitionKind>,
 }
 
@@ -451,6 +543,24 @@ impl Registry {
     /// 登録順
     pub fn instruments(&self) -> impl Iterator<Item = &'static dyn InstrumentKind> + '_ {
         self.instruments.iter().copied()
+    }
+
+    /// 同じ名前の二重登録はエラー (後勝ちにしない)
+    pub fn add_node(&mut self, kind: &'static dyn NodeKind) -> Result<(), String> {
+        if self.node(kind.name()).is_some() {
+            return Err(format!("ノード '{}' は登録済みです", kind.name()));
+        }
+        self.nodes.push(kind);
+        Ok(())
+    }
+
+    pub fn node(&self, name: &str) -> Option<&'static dyn NodeKind> {
+        self.nodes.iter().copied().find(|k| k.name() == name)
+    }
+
+    /// 登録順
+    pub fn nodes(&self) -> impl Iterator<Item = &'static dyn NodeKind> + '_ {
+        self.nodes.iter().copied()
     }
 
     /// 同じ名前の二重登録はエラー (後勝ちにしない)
