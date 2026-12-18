@@ -26,41 +26,23 @@ clips:
   sweep:
     env: 0=300 16=2400
 
-tracks:
-  - name: kick
-    inst: { type: drum, kind: kick }
-    volume: 0.55
-    clips:
-      - { clip: four, at: 1, loop: 8 }
-
-  - name: stab
-    inst:
-      type: synth
-      osc: saw
-      unison: 3
-      attack: 0.003
-      decay: 0.12
-      sustain: 0.6
-      release: 0.08
-      filter: { mode: lp, cutoff: 500, reso: 0.3 }
-      step: { values: [1, 0, 0.4, 0, 1, 0, 0.7, 0.2, 1, 0, 0.4, 0, 0.8, 0.3, 0.6, 0] }
-      mods:
-        - { src: step, dst: cutoff, depth: 2 }
-        - { src: step, dst: reso, depth: 0.4 }
-    volume: 0.22
-    fx:
-      - { type: duck, source: kick, depth: 0.5, release: 0.2 }
-    clips:
-      - { clip: stab, at: 1, loop: 8, follow: chord }
-      - { clip: sweep, at: 5, param: filter.cutoff }
-
-  - name: pad
-    inst:
-      type: synth
-      preset: warm_pad
-      step: { glide: 0.15, values: [0, -1, 0, -1, 0, 0, -1, 0, 0, -1, 0, -1, 0, 0, -1, -1] }
-      mods:
-        - { src: step, dst: amp, depth: 1 }
-    volume: 0.18
-    clips:
-      - { clip: padbar, at: 1, loop: 8, follow: chord }
+nodes:
+- id: kick
+  group: kick
+  type: track
+  clips:
+  - {clip: four, at: 1, loop: 8}
+- {id: kick/inst, group: kick, type: drum, kind: kick, in: {notes: kick}}
+- {id: kick/fader, group: kick, type: fader, volume: 0.55, in: {audio: kick/inst}}
+- {id: stab, group: stab, type: track, clips: [{clip: stab, at: 1, loop: 8, follow: chord}, {clip: sweep, at: 5, out: filter_cutoff}]}
+- {id: stab/inst, group: stab, type: synth, osc: saw, unison: 3, attack: 0.003, decay: 0.12, sustain: 0.6, release: 0.08, filter: {mode: lp, cutoff: 500.0, reso: 0.3}, mods: [{src: step, dst: cutoff, depth: 2.0}, {src: step, dst: reso, depth: 0.4}], step: {values: [1.0, 0.0, 0.4, 0.0, 1.0, 0.0, 0.7, 0.2, 1.0, 0.0, 0.4, 0.0, 0.8, 0.3, 0.6, 0.0]}, in: {notes: stab}, auto: {filter.cutoff: stab:filter_cutoff}}
+- {id: stab/fx0, group: stab, type: duck, depth: 0.5, release: 0.2, in: {audio: stab/inst, triggers: kick}}
+- {id: stab/fader, group: stab, type: fader, volume: 0.22, in: {audio: stab/fx0}}
+- {id: pad, group: pad, type: track, clips: [{clip: padbar, at: 1, loop: 8, follow: chord}]}
+- {id: pad/inst, group: pad, type: synth, preset: warm_pad, osc: saw, attack: 0.8, decay: 1.5, sustain: 0.85, release: 1.5, mods: [{src: step, dst: amp, depth: 1.0}], step: {glide: 0.15, values: [0.0, -1.0, 0.0, -1.0, 0.0, 0.0, -1.0, 0.0, 0.0, -1.0, 0.0, -1.0, 0.0, 0.0, -1.0, -1.0]}, in: {notes: pad}}
+- {id: pad/fader, group: pad, type: fader, volume: 0.18, in: {audio: pad/inst}}
+- {id: master, group: master, type: mixer, in: [kick/fader, stab/fader, pad/fader]}
+- {id: master/gain, group: master, type: gain, gain: 1.0, in: {audio: master}}
+- {id: master/band, group: master, type: bandlimit, in: {audio: master/gain}}
+- {id: master/limit, group: master, type: limiter, ceiling: -1.0, in: {audio: master/band}}
+- {id: out, group: master, type: renderer, in: {audio: master/limit}}

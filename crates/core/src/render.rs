@@ -888,6 +888,14 @@ mod tests {
             self.lower()
         }
     }
+    /// 作曲のまとまりを読む (古い形はそのまま、配線の形は [`Draft::lift`] で戻す)
+    fn draft(y: &str) -> Result<Draft, String> {
+        if Draft::is_old(y) {
+            Draft::from_yaml(y)
+        } else {
+            Draft::lift(&Score::from_yaml(y)?)
+        }
+    }
     fn low(s: &impl ToScore) -> Score {
         s.score().unwrap()
     }
@@ -933,19 +941,17 @@ mod tests {
         let e = Score::from_yaml(&bad).unwrap_err();
         assert!(e.contains("5 文字目"), "{e}");
         // 意味的エラーはフィールドのパス付き
-        let bad = EXAMPLE.replace("{ clip: hit, at: 17 }", "{ clip: nothing, at: 17 }");
-        assert!(
-            Score::from_yaml(&bad)
-                .unwrap_err()
-                .contains("tracks[6] (crash).clips[1]")
-        );
-        let bad = EXAMPLE.replace("param: duty", "param: dutyy");
-        assert!(Score::from_yaml(&bad).is_err_and(|e| e.contains("param 'dutyy'")));
+        let bad = EXAMPLE.replace("{clip: hit, at: 17}", "{clip: nothing, at: 17}");
+        let e = Score::from_yaml(&bad).unwrap_err();
+        assert!(e.contains("nodes[22] (crash).clips[1]"), "{e}");
+        let bad = EXAMPLE.replace("auto: {duty: chiparp:duty}", "auto: {dutyy: chiparp:duty}");
+        let e = renderer(&Score::from_yaml(&bad).unwrap()).err().unwrap();
+        assert!(e.contains("auto.dutyy"), "{e}");
     }
 
     #[test]
     fn bar_to_sample_with_tempo_and_meter_changes() {
-        let mut s = Draft::from_yaml(EXAMPLE).unwrap();
+        let mut s = draft(EXAMPLE).unwrap();
         // 120 bpm で 4/4 が 2 小節、3 小節目から 3/4、3 小節目 2 拍目から 60 bpm
         s.bars = 4;
         s.tempo = vec![
@@ -1019,7 +1025,7 @@ mod tests {
     #[test]
     fn duck_follows_source_track() {
         // パッドだけ鳴らし、kick の音量を 0 にしてダッキングの有無を比べる
-        let mut s = Draft::from_yaml(EXAMPLE).unwrap();
+        let mut s = draft(EXAMPLE).unwrap();
         for t in &mut s.tracks {
             if t.name != "pad" && t.name != "kick" {
                 t.clips.clear();
@@ -1065,7 +1071,7 @@ mod tests {
 
     /// 1 トラックだけの譜面 (C4 を 1 小節鳴らす)
     fn one_track(inst: &str, fx: &str) -> Draft {
-        Draft::from_yaml(&format!(
+        draft(&format!(
             "title: t\ngenre: pianohouse\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\n\
              key: [{{ at: 1, root: C, scale: major }}]\n\
              clips: {{ n: {{ notes: \"1@127 . . .\" }}, k: {{ notes: x x x x }} }}\n\
@@ -1127,7 +1133,7 @@ mod tests {
     /// サイドチェインを 3 段 (kick → bass → lead) にし、マスターの comp も kick で検出する譜面。
     /// 遅れの揃えも通るよう、lead の歪みを 4 倍のオーバーサンプリングにし、マスターを先読みのリミッタにする
     fn wired_score() -> Draft {
-        let mut s = Draft::from_yaml(EXAMPLE).unwrap();
+        let mut s = draft(EXAMPLE).unwrap();
         let comp = |src: &str| -> FxSpec {
             serde_saphyr::from_str(&format!(
                 "{{ type: comp, source: {src}, threshold: -30, ratio: 8 }}"
@@ -1247,7 +1253,7 @@ mod tests {
             yaml.contains("{type: hardclip, drive: 8.0, ceiling: 0.05}"),
             "{yaml}"
         );
-        assert_eq!(Draft::from_yaml(&yaml).unwrap(), s);
+        assert_eq!(draft(&yaml).unwrap(), s);
         let fx = &s.tracks[1].fx;
         assert!(parse_target("fx.hardclip.ceiling", fx, None).is_ok());
         assert!(parse_target("fx.hardclip.ceil", fx, None).is_err());
@@ -1260,7 +1266,7 @@ mod tests {
         assert!((0.04..0.055).contains(&r), "{r}");
         let yaml = os.to_yaml().unwrap();
         assert!(yaml.contains("oversample: true"), "{yaml}");
-        assert_eq!(Draft::from_yaml(&yaml).unwrap(), os);
+        assert_eq!(draft(&yaml).unwrap(), os);
     }
 
     /// マスターの `lookahead: true`: 書き出しに残る。天井より下の音は変わらない (遅れは頭を詰めて消す)、大きい音も天井以下
@@ -1277,7 +1283,7 @@ mod tests {
         let yaml = s.to_yaml().unwrap();
         assert!(yaml.contains("lookahead: true"), "{yaml}");
         assert!(!quiet.to_yaml().unwrap().contains("lookahead"));
-        assert_eq!(Draft::from_yaml(&yaml).unwrap(), s);
+        assert_eq!(draft(&yaml).unwrap(), s);
         assert_eq!(first_beat(&quiet), first_beat(&s));
         let ceiling = 10f32.powf(-1.0 / 20.0);
         let loud = with(&one_track(
@@ -1294,7 +1300,7 @@ mod tests {
     #[test]
     fn latency_keeps_beats_in_place() {
         let score_with = |fx: &str, kick_fx: &str, la: bool, inst: &str| {
-            let mut s = Draft::from_yaml(&format!(
+            let mut s = draft(&format!(
                 "title: t\ngenre: pianohouse\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\n\
                  key: [{{ at: 1, root: C, scale: major }}]\n\
                  clips: {{ n: {{ notes: \"1:8 . 1 . 1 . 1 .\" }}, k: {{ notes: x x x x }} }}\n\
@@ -1367,7 +1373,7 @@ mod tests {
             yaml.contains("type: fm4\n    algo: 7\n    feedback: 0.4\n    op1_ratio: 3.5\n"),
             "{yaml}"
         );
-        let back = Draft::from_yaml(&yaml).unwrap();
+        let back = draft(&yaml).unwrap();
         assert_eq!(back, s);
         assert_eq!(back.to_yaml().unwrap(), yaml);
         // type が先頭でない手書き (組み込みも同じ扱い)
@@ -1377,12 +1383,8 @@ mod tests {
         let early = one_track("{ type: synth, preset: pad, filter: { cutoff: 900 } }", "");
         assert_eq!(late.tracks[1].inst, early.tracks[1].inst);
         // オートメーション: キャリア (algo 7 の op2・3・4) のレベルを 0 にすると無音
-        let auto = Draft::from_yaml(&yaml.replacen(
-            "clips:\n  k:",
-            "clips:\n  z: {env: 0=0 8=0}\n  k:",
-            1,
-        ))
-        .unwrap();
+        let auto =
+            draft(&yaml.replacen("clips:\n  k:", "clips:\n  z: {env: 0=0 8=0}\n  k:", 1)).unwrap();
         let mut auto = auto;
         for n in ["op2_level", "op3_level", "op4_level"] {
             let mut p = auto.tracks[1].clips[0].clone();
@@ -1415,7 +1417,7 @@ mod tests {
                 "title: t\ngenre: pianohouse\nbars: 1\ntempo: [{{ at: 1, bpm: 120 }}]\nkey: [{{ at: 1, root: C, scale: major }}]\n\
                  clips: {{ n: {{ notes: \"1\" }} }}\ntracks:\n- {{ name: a, inst: {inst}, clips: [{{ clip: n, at: 1 }}] }}\n"
             );
-            let e = Score::from_yaml(&y).unwrap_err();
+            let e = Draft::from_yaml(&y).unwrap_err();
             assert!(e.contains("line 8"), "{inst}: {e}");
             for w in want {
                 assert!(e.contains(w), "{inst}: {e}");
@@ -1476,20 +1478,22 @@ mod tests {
     #[test]
     fn unknown_fx_or_param_is_a_located_error() {
         let read = |fx: &str| {
-            Score::from_yaml(&EXAMPLE.replace(
-                "{ type: duck, source: kick, depth: 0.8, release: 0.45 }",
-                fx,
-            ))
-            .unwrap_err()
+            let fx = fx.trim_matches(['{', '}', ' ']);
+            Score::from_yaml(&EXAMPLE.replace("type: duck, depth: 0.8, release: 0.45", fx))
+                .unwrap_err()
         };
         for (fx, want) in [
             ("{ type: hardclp }", ["`hardclp`", "`hardclip`"]),
             ("{ type: hardclip, driv: 2 }", ["`driv`", "`drive`"]),
             ("{ type: hardclip, drive: x }", ["\"x\"", "f32"]),
-            ("{ type: duck, sorce: kick }", ["`sorce`", "`source`"]),
+            ("{ type: duck, sorce: kick }", ["`sorce`", "`depth`"]),
+            (
+                "{ type: duck, source: kick }",
+                ["source は書けません", "triggers"],
+            ),
         ] {
             let e = read(fx);
-            assert!(e.contains("line 170"), "{e}");
+            assert!(e.contains("line 129"), "{e}");
             for w in want {
                 assert!(e.contains(w), "{fx}: {e}");
             }
@@ -1552,6 +1556,15 @@ mod tests {
         let r = renderer(&with(&SIGNAL, "kick")).unwrap();
         assert_eq!(r.graph.wires("a/fx0")[1], r.graph.wires("kick/fader")[0]);
         assert!(renderer(&with(&SIGNAL, "a")).is_err());
+        // 段 2 の書き出しの `source: ""` は読める (書いていないのと同じ)
+        let y = EXAMPLE.replace(
+            "type: duck, depth: 0.8, release: 0.45",
+            "type: duck, source: \"\", depth: 0.8, release: 0.45",
+        );
+        assert_eq!(
+            Score::from_yaml(&y).unwrap(),
+            Score::from_yaml(EXAMPLE).unwrap()
+        );
     }
 
     #[test]
@@ -1657,7 +1670,7 @@ mod tests {
         paths.sort();
         for path in paths {
             let name = path.file_stem().unwrap().to_string_lossy().into_owned();
-            let s = Draft::from_yaml(&std::fs::read_to_string(&path).unwrap()).unwrap();
+            let s = draft(&std::fs::read_to_string(&path).unwrap()).unwrap();
             let mut heavy = s.clone();
             for (i, t) in heavy.tracks.iter_mut().enumerate() {
                 t.fx.insert(
@@ -1709,7 +1722,7 @@ mod tests {
              key: [{{ at: 1, root: C, scale: minor }}]\nclips: {{ hit: {{ notes: \". x . .\" }} }}\n\
              tracks:\n  - name: d\n    inst: {{ type: drum, kind: {kind}, kit: {kit} }}\n    volume: 0.3\n    clips: [{{ clip: hit, at: 1 }}]\n"
         );
-        let s = Score::from_yaml(&y).unwrap();
+        let s = Draft::from_yaml(&y).unwrap();
         let mut r = renderer(&s).unwrap();
         let beat = r.meta().beats[1] as usize;
         let mut x = vec![];
@@ -2065,7 +2078,7 @@ nodes:
     /// ステムはトラックの数だけ (mixer の weight のポートは数えない)
     #[test]
     fn stems_follow_tracks() {
-        let d = Draft::from_yaml(EXAMPLE).unwrap();
+        let d = draft(EXAMPLE).unwrap();
         let mut r = renderer(&d).unwrap();
         let mut out = vec![0.0; 4096 * 2];
         let mut st = vec![vec![0.0; 4096 * 2]];

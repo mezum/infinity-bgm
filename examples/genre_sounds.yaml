@@ -137,429 +137,264 @@ clips:
   hold_open:
     env: "0=16000 1=16000"
 
-tracks:
-  # --- ドラム: 同じ kind でもキットで音が変わる ---
-  - name: kick
-    inst: { type: drum, kind: kick, kit: house, tune: -1 }
-    volume: 0.5
-    fx:
-      - { type: eq, low: 2, low_freq: 80, mid: -3, mid_freq: 350, hp: 30 }
-    clips:
-      - { clip: four, at: 1, loop: 8 }
-  - name: kick_br
-    inst: { type: drum, kind: kick, kit: bigroom }
-    volume: 0.5
-    fx:
-      - { type: eq, low: 2, low_freq: 80, mid: -3, mid_freq: 350, hp: 30 }
-    clips:
-      - { clip: four, at: 9, loop: 8 }
-  - name: clap
-    inst: { type: drum, kind: clap, kit: house }
-    volume: 0.3
-    fx:
-      - { type: eq, hp: 200 }
-      - { type: reverb, size: 0.45, damp: 0.6, mix: 0.2, predelay: 12, lowcut: 300 }
-    clips:
-      - { clip: backbeat, at: 1, loop: 8 }
-  - name: clap_br
-    inst: { type: drum, kind: clap, kit: bigroom }
-    volume: 0.3
-    fx:
-      - { type: eq, hp: 200 }
-    clips:
-      - { clip: backbeat, at: 9, loop: 8 }
-  - name: ohat
-    inst: { type: drum, kind: open_hat, kit: house, decay: 0.5 }
-    volume: 0.16
-    pan: -0.2
-    fx:
-      - { type: eq, hp: 400, high: -2, high_freq: 10000 }
-    clips:
-      - { clip: offhat, at: 1, loop: 16 }
-  - name: hat
-    inst: { type: drum, kind: hat, kit: bigroom, tone: 0.7 }
-    volume: 0.14
-    pan: 0.15
-    fx:
-      - { type: eq, hp: 500 }
-    clips:
-      - { clip: hats16, at: 9, loop: 8 }
-  - name: rim
-    inst: { type: drum, kind: rim, tone: 0.6 }
-    volume: 0.15
-    fx:
-      - { type: eq, hp: 300 }
-      - { type: notepan, mode: random, depth: 0.5 }
-    clips:
-      - { clip: rim, at: 1, loop: 8 }
-  - name: tom
-    inst: { type: drum, kind: tom, kit: bigroom, tune: -3, decay: 0.5 }
-    volume: 0.16
-    fx:
-      - { type: eq, hp: 120 }
-    clips:
-      - { clip: tribal, at: 13, loop: 4 }
-
-  # --- ベース ---
-  - name: bass
-    inst: { type: synth, preset: house_organ_bass }
-    volume: 0.3
-    fx:
-      - { type: eq, hp: 35, mid: -3, mid_freq: 300 }
-      - { type: comp, source: kick, threshold: -11, ratio: 8, attack: 1, release: 140 }
-    clips:
-      - { clip: tresillo, at: 1, loop: 3, follow: root, octave: -2 }
-      - { clip: tresillo_f, at: 4, follow: root, octave: -2 }
-      - { clip: approach, at: 4, transpose: 5, octave: -2 }
-      - { clip: tresillo, at: 5, loop: 4, follow: root, octave: -2 }
-  - name: growl
-    inst: { type: synth, preset: bigroom_growl }
-    volume: 0.19
-    fx:
-      - { type: drive, amount: 4, mix: 0.6 }
-      - { type: eq, hp: 35, lp: 6000, mid: -3, mid_freq: 300 }
-      - { type: comp, source: kick_br, threshold: -14, ratio: 8, attack: 1, release: 140 }
-    clips:
-      - { clip: dot8, at: 9, loop: 8, follow: root, octave: -2 }
-
-  # --- 上もの ---
-  - name: stab
-    inst: { type: synth, preset: house_stab }
-    volume: 0.12
-    pan: -0.15
-    fx:
-      - { type: eq, hp: 200 }
-      - { type: comp, source: kick, threshold: -7, ratio: 4, attack: 2, release: 150 }
-      - { type: delay, time: 0.75, feedback: 0.3, mix: 0.15, lowcut: 400 }
-    clips:
-      - { clip: stab9, at: 1, loop: 8, follow: chord }
-  - name: lead
-    inst: { type: synth, preset: bigroom_lead }
-    volume: 0.16
-    fx:
-      - { type: drive, amount: 2, mix: 0.35 }
-      - { type: eq, hp: 250, mid2: 2, mid2_freq: 3000 }
-      - { type: comp, source: kick_br, threshold: -7, ratio: 4, attack: 5, release: 150 }
-      - { type: delay, time: 0.75, feedback: 0.35, mix: 0.2, lowcut: 400 }
-      - { type: reverb, size: 0.85, mix: 0.16, predelay: 15, lowcut: 250, highcut: 8000 }
-    clips:
-      - { clip: lead, at: 9, loop: 2 }
-
-  # --- 変わり目の FX ---
-  - name: rev_crash
-    inst: { type: drum, kind: crash, kit: bigroom, reverse: true, decay: 3 }
-    volume: 0.2
-    fx:
-      - { type: eq, hp: 300, high: -2, high_freq: 9000 }
-      - { type: width, amount: 1.5 }
-    clips:
-      - { clip: rev_bar, at: 9 }
-  - name: rev_kick
-    inst: { type: drum, kind: kick, kit: bigroom, reverse: true, decay: 2.5 }
-    volume: 0.3
-    fx:
-      - { type: eq, hp: 40 }
-    clips:
-      - { clip: rev_beat, at: 9 }
-  - name: uplift
-    inst: { type: drum, kind: uplifter }
-    volume: 0.1
-    fx:
-      - { type: eq, hp: 250 }
-      - { type: width, amount: 1.4 }
-    clips:
-      - { clip: rise4, at: 9 }
-  - name: impact
-    inst: { type: drum, kind: impact }
-    volume: 0.3
-    fx:
-      - { type: eq, hp: 25, lp: 8000 }
-      - { type: delay, time: 1, feedback: 0.35, mix: 0.2, lowcut: 300 }
-    clips:
-      - { clip: hit, at: 9 }
-  - name: subdrop
-    inst: { type: drum, kind: sub_drop }
-    volume: 0.3
-    fx:
-      - { type: eq, hp: 25, lp: 200 }
-    clips:
-      - { clip: drop_long, at: 9 }
-  - name: downlift
-    inst: { type: drum, kind: downlifter }
-    volume: 0.1
-    fx:
-      - { type: eq, hp: 200 }
-      - { type: delay, time: 1, feedback: 0.35, mix: 0.3, lowcut: 300 }
-    clips:
-      - { clip: drop_long, at: 13 }
-
-  # --- チップチューンの PWM (17〜24 小節) ---
-  - name: chip_kick
-    inst: { type: drum, kind: kick, kit: chip, noise: lfsr, tone: 0.15, decay: 0.6 }
-    volume: 0.45
-    clips:
-      - { clip: four, at: 17, loop: 8 }
-  - name: chip_lead
-    inst: { type: synth, preset: chip_pwm_lead }
-    volume: 0.18
-    pan: -0.2
-    fx:
-      - { type: crush, bits: 7, mix: 0.35 }
-      - { type: delay, time: 0.75, feedback: 0.25, mix: 0.18, pingpong: false, damp: 0.5 }
-    clips:
-      - { clip: chip_theme, at: 17, loop: 2, octave: 1 }
-      - { clip: depth_up, at: 21, param: mods.0.depth }
-  - name: chip_arp
-    inst: { type: synth, preset: chip_pwm_sweep }
-    volume: 0.07
-    fx:
-      - { type: crush, bits: 6, downsample: 2, mix: 0.5 }
-      - { type: notepan, mode: alternate, depth: 0.4 }
-    clips:
-      - { clip: chip_arp, at: 21, loop: 4, follow: chord }
-  - name: chip_pulse2
-    inst: { type: synth, preset: chip_duty_cycle }
-    volume: 0.08
-    pan: 0.3
-    clips:
-      - { clip: chip_harm, at: 17, loop: 8 }
-
-  # --- 楽器系の音源 (25〜32 小節) ---
-  - name: piano
-    inst: { type: synth, preset: grand_piano, attack: 0.001, decay: 2.5, sustain: 0, release: 0.18 }
-    volume: 0.15
-    pan: -0.2
-    fx:
-      - { type: eq, hp: 180, mid2: 2, mid2_freq: 2500 }
-      - { type: delay, time: 0.75, feedback: 0.3, mix: 0.15, lowcut: 400 }
-    clips:
-      - { clip: piano_stab, at: 25, loop: 4, follow: chord }
-  - name: rhodes
-    inst: { type: synth, preset: rhodes }
-    volume: 0.14
-    pan: 0.2
-    fx:
-      - { type: eq, hp: 150, mid2: -2, mid2_freq: 500 }
-      - { type: tremolo, depth: 0.35, sync: 1, phase: 0.5 }
-      - { type: phaser, sync: 8, mix: 0.25 }
-    clips:
-      - { clip: whole, at: 25, loop: 4, follow: chord, octave: -1 }
-  - name: strings
-    inst: { type: synth, preset: string_legato }
-    volume: 0.1
-    fx:
-      - { type: eq, hp: 250 }
-      - { type: chorus, sync: 4, mix: 0.3, phase: 0.5 }
-      - { type: reverb, size: 0.85, mix: 0.25, predelay: 25, lowcut: 250 }
-    clips:
-      - { clip: whole, at: 25, loop: 4, follow: chord, octave: 1 }
-  - name: pizz
-    inst: { type: synth, preset: string_pizz }
-    volume: 0.3
-    fx:
-      - { type: eq, hp: 200 }
-      - { type: notepan, mode: alternate, depth: 0.4 }
-    clips:
-      - { clip: pizz_arp, at: 25, loop: 4, follow: chord }
-  - name: gtr_mute
-    inst: { type: synth, preset: gtr_mute }
-    volume: 0.09
-    pan: -0.4
-    fx:
-      - { type: eq, hp: 90 }
-      - { type: drive, amount: 5 }
-      - { type: eq, hp: 110, lp: 4500, mid: 4, mid_freq: 1600, mid_q: 0.9, mid2: -3, mid2_freq: 400 }
-    clips:
-      - { clip: chug, at: 29, loop: 2, follow: chord, octave: -1 }
-  - name: gtr_power
-    inst: { type: synth, preset: gtr_power }
-    volume: 0.05
-    pan: 0.4
-    fx:
-      - { type: eq, hp: 90 }
-      - { type: drive, amount: 6 }
-      - { type: eq, hp: 110, lp: 5000, mid: 4, mid_freq: 1600, mid_q: 0.9, mid2: -3, mid2_freq: 400 }
-    clips:
-      - { clip: power, at: 31, loop: 2, follow: chord, octave: -1 }
-  - name: gtr_lead
-    inst: { type: synth, preset: gtr_lead }
-    volume: 0.05
-    fx:
-      - { type: eq, hp: 90 }
-      - { type: drive, amount: 8 }
-      - { type: eq, hp: 110, lp: 5500, mid: 4, mid_freq: 1600, mid_q: 0.9, mid2: -3, mid2_freq: 400 }
-      - { type: delay, time: 0.75, feedback: 0.3, mix: 0.2, lowcut: 400 }
-    clips:
-      - { clip: gtr_line, at: 29, loop: 2 }
-  - name: stac
-    inst: { type: synth, preset: string_stac }
-    volume: 0.2
-    pan: 0.25
-    fx:
-      - { type: eq, hp: 300 }
-      - { type: chorus, sync: 4, mix: 0.25, phase: 0.5 }
-    clips:
-      - { clip: stac, at: 29, loop: 4, follow: chord, octave: 1 }
-  - name: trem
-    inst: { type: synth, preset: string_trem }
-    volume: 0.1
-    fx:
-      - { type: eq, hp: 350 }
-      - { type: width, amount: 1.5 }
-    clips:
-      - { clip: whole, at: 31, loop: 2, follow: chord, octave: 1 }
-  - name: chime_up
-    inst: { type: drum, kind: wind_chime, grains: 14, range: 24, dir: up }
-    volume: 0.22
-    fx:
-      - { type: eq, hp: 1200 }
-      - { type: delay, time: 0.5, feedback: 0.3, mix: 0.2, lowcut: 1500 }
-      - { type: width, amount: 1.5 }
-    clips:
-      - { clip: chime_in, at: 29 }
-  - name: chime_down
-    inst: { type: drum, kind: wind_chime, grains: 16, range: 22, dir: down, jitter: 0.5, tune: 2 }
-    volume: 0.22
-    fx:
-      - { type: eq, hp: 1200 }
-      - { type: width, amount: 1.5 }
-    clips:
-      - { clip: chime_bar2, at: 25 }
-  - name: chime_rev
-    inst: { type: drum, kind: wind_chime, grains: 12, dir: random, reverse: true }
-    volume: 0.2
-    fx:
-      - { type: eq, hp: 1200 }
-    clips:
-      - { clip: chime_in, at: 32 }
-
-  # --- 33〜40 小節: ユーロビートのリードの聴き比べ ---
-  - name: euro_kick
-    inst: { type: drum, kind: kick, kit: euro }
-    volume: 0.5
-    clips:
-      - { clip: four, at: 33, loop: 8 }
-  - name: euro_hat
-    inst: { type: drum, kind: hat, kit: euro }
-    volume: 0.12
-    pan: 0.4
-    clips:
-      - { clip: offhat, at: 33, loop: 8 }
-  - name: euro_hyper
-    inst: { type: synth, preset: euro_hyper_saw }
-    volume: 0.15
-    fx:
-      - { type: drive, amount: 2.5, mix: 0.45 }
-      - { type: eq, hp: 250, mid2: 2, mid2_freq: 3000 }
-      - { type: chorus, mix: 0.35 }
-      - { type: comp, source: euro_kick, threshold: -7, ratio: 3, attack: 5, release: 150 }
-      - { type: delay, time: 0.75, feedback: 0.35, mix: 0.2, lowcut: 400 }
-      - { type: reverb, size: 0.85, mix: 0.12, predelay: 10, lowcut: 250, highcut: 8000 }
-    clips:
-      - { clip: euro_riff, at: 33 }
-      - { clip: euro_sabi, at: 35 }
-  - name: euro_thick
-    inst: { type: synth, preset: euro_thick_lead }
-    volume: 0.17
-    fx:
-      - { type: drive, amount: 2, mix: 0.3 }
-      - { type: eq, hp: 150, mid2: 2, mid2_freq: 3000 }
-      - { type: chorus, mix: 0.35 }
-      - { type: comp, source: euro_kick, threshold: -7, ratio: 3, attack: 5, release: 150 }
-      - { type: delay, time: 0.75, feedback: 0.35, mix: 0.2, lowcut: 400 }
-      - { type: reverb, size: 0.85, mix: 0.12, predelay: 10, lowcut: 250, highcut: 8000 }
-    clips:
-      - { clip: euro_riff, at: 37 }
-      - { clip: euro_sabi, at: 39 }
-
-  # --- 41〜48 小節: ニューディスコ ---
-  - name: nd_kick
-    inst: { type: drum, kind: kick, kit: disco }
-    volume: 0.5
-    fx:
-      - { type: eq, low: 2, low_freq: 80, mid: -3, mid_freq: 350, hp: 30 }
-    clips:
-      - { clip: four, at: 41, loop: 8 }
-  - name: nd_clap
-    inst: { type: drum, kind: clap, kit: disco }
-    volume: 0.3
-    fx:
-      - { type: eq, hp: 200 }
-    clips:
-      - { clip: backbeat, at: 41, loop: 8 }
-  - name: nd_ohat
-    inst: { type: drum, kind: open_hat, kit: disco, decay: 0.5 }
-    volume: 0.14
-    pan: -0.2
-    fx:
-      - { type: eq, hp: 400, high: -2, high_freq: 10000 }
-    clips:
-      - { clip: offhat, at: 41, loop: 8 }
-  - name: nd_bass
-    inst: { type: synth, preset: disco_bass }
-    volume: 0.36
-    fx:
-      - { type: eq, hp: 35, mid: -2, mid_freq: 300 }
-      - { type: comp, source: nd_kick, threshold: -7, ratio: 6, attack: 1, release: 150 }
-    clips:
-      - { clip: nd_bass, at: 41, loop: 8, follow: root, octave: -2 }
-  - name: nd_strings
-    inst: { type: synth, preset: disco_strings }
-    volume: 0.12
-    fx:
-      - { type: eq, hp: 220, low: -2, low_freq: 300 }
-      - { type: reverb, size: 0.7, mix: 0.22, predelay: 25, lowcut: 300, highcut: 7000 }
-    clips:
-      - { clip: whole, at: 41, loop: 8, follow: chord_near }
-  - name: nd_clav
-    inst: { type: synth, preset: disco_clav }
-    volume: 0.13
-    pan: -0.15
-    fx:
-      - { type: filter, cutoff: 16000 }
-      - { type: eq, hp: 200, mid2: -2, mid2_freq: 3000 }
-      - { type: phaser, freq: 800, depth: 0.4, feedback: 0.3, sync: 8, mix: 0.25 }
-      - { type: comp, source: nd_kick, threshold: -6, ratio: 4, attack: 2, release: 150 }
-    clips:
-      - { clip: nd_comp, at: 41, loop: 8, follow: chord_near }
-      - { clip: sweep_open, at: 41, param: fx.filter.cutoff }
-      - { clip: hold_open, at: 45, param: fx.filter.cutoff }
-  - name: nd_gtr
-    inst: { type: synth, preset: disco_gtr }
-    volume: 0.12
-    pan: 0.3
-    fx:
-      - { type: filter, cutoff: 16000 }
-      - { type: eq, hp: 300, mid2: -2, mid2_freq: 3500 }
-      - { type: chorus, mix: 0.3 }
-      - { type: comp, source: nd_kick, threshold: -4, ratio: 4, attack: 2, release: 120 }
-    clips:
-      - { clip: nd_gtr, at: 41, loop: 8, follow: chord_near, octave: 1 }
-      - { clip: sweep_open, at: 41, param: fx.filter.cutoff }
-      - { clip: hold_open, at: 45, param: fx.filter.cutoff }
-  - name: nd_run
-    inst: { type: synth, preset: disco_strings, attack: 0.01, release: 0.25 }
-    volume: 0.1
-    fx:
-      - { type: eq, hp: 250, mid2: -2, mid2_freq: 3500 }
-    clips:
-      - { clip: nd_run, at: 44, follow: chord }
-      - { clip: nd_run, at: 48, follow: chord }
-  - name: nd_vox
-    inst: { type: synth, preset: disco_vox }
-    volume: 0.26
-    fx:
-      - { type: eq, hp: 250, mid2: -2, mid2_freq: 4000, lp: 5000 }
-      - { type: comp, source: nd_kick, threshold: -3, ratio: 3, attack: 5, release: 150 }
-      - { type: delay, time: 0.75, feedback: 0.3, mix: 0.18, lowcut: 400 }
-      - { type: reverb, size: 0.55, mix: 0.15, predelay: 15, lowcut: 300, highcut: 7000 }
-    clips:
-      - { clip: nd_vox, at: 45, loop: 2 }
-
-master:
-  # 全体の RMS を他の見本 (-16 dBFS 前後) に揃える (1.0 では -17.6 dBFS、1.2 で -16.1 dBFS)。EQ は上げない。リミッタの天井 -1 dBFS
-  volume: 1.2
-  ceiling: -1.0
-  fx:
-    - { type: eq, hp: 25, mid: -1, mid_freq: 300 }
-    - { type: comp, threshold: -10, ratio: 2, attack: 10, release: 200 }
+nodes:
+# --- ドラム: 同じ kind でもキットで音が変わる ---
+- id: kick
+  group: kick
+  type: track
+  clips:
+  - {clip: four, at: 1, loop: 8}
+- {id: kick/inst, group: kick, type: drum, kind: kick, tune: -1.0, kit: house, in: {notes: kick}}
+- {id: kick/fx0, group: kick, type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0, in: {audio: kick/inst}}
+- {id: kick/fader, group: kick, type: fader, volume: 0.5, in: {audio: kick/fx0}}
+- {id: kick_br, group: kick_br, type: track, clips: [{clip: four, at: 9, loop: 8}]}
+- {id: kick_br/inst, group: kick_br, type: drum, kind: kick, kit: bigroom, in: {notes: kick_br}}
+- {id: kick_br/fx0, group: kick_br, type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0, in: {audio: kick_br/inst}}
+- {id: kick_br/fader, group: kick_br, type: fader, volume: 0.5, in: {audio: kick_br/fx0}}
+- {id: clap, group: clap, type: track, clips: [{clip: backbeat, at: 1, loop: 8}]}
+- {id: clap/inst, group: clap, type: drum, kind: clap, kit: house, in: {notes: clap}}
+- {id: clap/fx0, group: clap, type: eq, hp: 200.0, in: {audio: clap/inst}}
+- {id: clap/fx1, group: clap, type: reverb, size: 0.45, damp: 0.6, mix: 0.2, predelay: 12.0, lowcut: 300.0, in: {audio: clap/fx0}}
+- {id: clap/fader, group: clap, type: fader, volume: 0.3, in: {audio: clap/fx1}}
+- {id: clap_br, group: clap_br, type: track, clips: [{clip: backbeat, at: 9, loop: 8}]}
+- {id: clap_br/inst, group: clap_br, type: drum, kind: clap, kit: bigroom, in: {notes: clap_br}}
+- {id: clap_br/fx0, group: clap_br, type: eq, hp: 200.0, in: {audio: clap_br/inst}}
+- {id: clap_br/fader, group: clap_br, type: fader, volume: 0.3, in: {audio: clap_br/fx0}}
+- {id: ohat, group: ohat, type: track, clips: [{clip: offhat, at: 1, loop: 16}]}
+- {id: ohat/inst, group: ohat, type: drum, kind: open_hat, decay: 0.5, kit: house, in: {notes: ohat}}
+- {id: ohat/fx0, group: ohat, type: eq, high: -2.0, high_freq: 10000.0, hp: 400.0, in: {audio: ohat/inst}}
+- {id: ohat/fader, group: ohat, type: fader, volume: 0.16, pan: -0.2, in: {audio: ohat/fx0}}
+- {id: hat, group: hat, type: track, clips: [{clip: hats16, at: 9, loop: 8}]}
+- {id: hat/inst, group: hat, type: drum, kind: hat, tone: 0.7, kit: bigroom, in: {notes: hat}}
+- {id: hat/fx0, group: hat, type: eq, hp: 500.0, in: {audio: hat/inst}}
+- {id: hat/fader, group: hat, type: fader, volume: 0.14, pan: 0.15, in: {audio: hat/fx0}}
+- {id: rim, group: rim, type: track, clips: [{clip: rim, at: 1, loop: 8}]}
+- {id: rim/inst, group: rim, type: drum, kind: rim, tone: 0.6, in: {notes: rim}}
+- {id: rim/fx0, group: rim, type: eq, hp: 300.0, in: {audio: rim/inst}}
+- {id: rim/fx1, group: rim, type: notepan, in: {audio: rim/fx0, triggers: rim}}
+- {id: rim/fader, group: rim, type: fader, volume: 0.15, in: {audio: rim/fx1}}
+- {id: tom, group: tom, type: track, clips: [{clip: tribal, at: 13, loop: 4}]}
+- {id: tom/inst, group: tom, type: drum, kind: tom, tune: -3.0, decay: 0.5, kit: bigroom, in: {notes: tom}}
+- {id: tom/fx0, group: tom, type: eq, hp: 120.0, in: {audio: tom/inst}}
+- {id: tom/fader, group: tom, type: fader, volume: 0.16, in: {audio: tom/fx0}}
+# --- ベース ---
+- {id: bass, group: bass, type: track, clips: [{clip: tresillo, at: 1, loop: 3, octave: -2, follow: root}, {clip: tresillo_f, at: 4, octave: -2, follow: root}, {clip: approach, at: 4, transpose: 5, octave: -2}, {clip: tresillo, at: 5, loop: 4, octave: -2, follow: root}]}
+- {id: bass/inst, group: bass, type: synth, preset: house_organ_bass, osc: sine, attack: 0.002, decay: 0.25, sustain: 0.55, release: 0.05, in: {notes: bass}}
+- {id: bass/fx0, group: bass, type: eq, mid: -3.0, mid_freq: 300.0, hp: 35.0, in: {audio: bass/inst}}
+- {id: bass/fx1, group: bass, type: comp, threshold: -11.0, ratio: 8.0, attack: 1.0, release: 140.0, in: {audio: bass/fx0, sidechain: kick/fx0}}
+- {id: bass/fader, group: bass, type: fader, volume: 0.3, in: {audio: bass/fx1}}
+- {id: growl, group: growl, type: track, clips: [{clip: dot8, at: 9, loop: 8, octave: -2, follow: root}]}
+- {id: growl/inst, group: growl, type: synth, preset: bigroom_growl, osc: saw, attack: 0.003, decay: 0.2, sustain: 0.9, release: 0.06, in: {notes: growl}}
+- {id: growl/fx0, group: growl, type: drive, amount: 4.0, mix: 0.6, in: {audio: growl/inst}}
+- {id: growl/fx1, group: growl, type: eq, mid: -3.0, mid_freq: 300.0, hp: 35.0, lp: 6000.0, in: {audio: growl/fx0}}
+- {id: growl/fx2, group: growl, type: comp, threshold: -14.0, ratio: 8.0, attack: 1.0, release: 140.0, in: {audio: growl/fx1, sidechain: kick_br/fx0}}
+- {id: growl/fader, group: growl, type: fader, volume: 0.19, in: {audio: growl/fx2}}
+# --- 上もの ---
+- {id: stab, group: stab, type: track, clips: [{clip: stab9, at: 1, loop: 8, follow: chord}]}
+- {id: stab/inst, group: stab, type: synth, preset: house_stab, osc: saw, attack: 0.001, decay: 0.2, sustain: 0.0, release: 0.1, in: {notes: stab}}
+- {id: stab/fx0, group: stab, type: eq, hp: 200.0, in: {audio: stab/inst}}
+- {id: stab/fx1, group: stab, type: comp, threshold: -7.0, attack: 2.0, release: 150.0, in: {audio: stab/fx0, sidechain: kick/fx0}}
+- {id: stab/fx2, group: stab, type: delay, feedback: 0.3, mix: 0.15, lowcut: 400.0, in: {audio: stab/fx1}}
+- {id: stab/fader, group: stab, type: fader, volume: 0.12, pan: -0.15, in: {audio: stab/fx2}}
+- {id: lead, group: lead, type: track, clips: [{clip: lead, at: 9, loop: 2}]}
+- {id: lead/inst, group: lead, type: synth, preset: bigroom_lead, osc: saw, attack: 0.003, decay: 0.3, sustain: 0.8, release: 0.2, in: {notes: lead}}
+- {id: lead/fx0, group: lead, type: drive, mix: 0.35, in: {audio: lead/inst}}
+- {id: lead/fx1, group: lead, type: eq, mid2: 2.0, mid2_freq: 3000.0, hp: 250.0, in: {audio: lead/fx0}}
+- {id: lead/fx2, group: lead, type: comp, threshold: -7.0, release: 150.0, in: {audio: lead/fx1, sidechain: kick_br/fx0}}
+- {id: lead/fx3, group: lead, type: delay, feedback: 0.35, mix: 0.2, lowcut: 400.0, in: {audio: lead/fx2}}
+- {id: lead/fx4, group: lead, type: reverb, size: 0.85, mix: 0.16, predelay: 15.0, lowcut: 250.0, highcut: 8000.0, in: {audio: lead/fx3}}
+- {id: lead/fader, group: lead, type: fader, volume: 0.16, in: {audio: lead/fx4}}
+# --- 変わり目の FX ---
+- {id: rev_crash, group: rev_crash, type: track, clips: [{clip: rev_bar, at: 9}]}
+- {id: rev_crash/inst, group: rev_crash, type: drum, kind: crash, decay: 3.0, kit: bigroom, reverse: true, in: {notes: rev_crash}}
+- {id: rev_crash/fx0, group: rev_crash, type: eq, high: -2.0, high_freq: 9000.0, hp: 300.0, in: {audio: rev_crash/inst}}
+- {id: rev_crash/fx1, group: rev_crash, type: width, amount: 1.5, in: {audio: rev_crash/fx0}}
+- {id: rev_crash/fader, group: rev_crash, type: fader, volume: 0.2, in: {audio: rev_crash/fx1}}
+- {id: rev_kick, group: rev_kick, type: track, clips: [{clip: rev_beat, at: 9}]}
+- {id: rev_kick/inst, group: rev_kick, type: drum, kind: kick, decay: 2.5, kit: bigroom, reverse: true, in: {notes: rev_kick}}
+- {id: rev_kick/fx0, group: rev_kick, type: eq, hp: 40.0, in: {audio: rev_kick/inst}}
+- {id: rev_kick/fader, group: rev_kick, type: fader, volume: 0.3, in: {audio: rev_kick/fx0}}
+- {id: uplift, group: uplift, type: track, clips: [{clip: rise4, at: 9}]}
+- {id: uplift/inst, group: uplift, type: drum, kind: uplifter, in: {notes: uplift}}
+- {id: uplift/fx0, group: uplift, type: eq, hp: 250.0, in: {audio: uplift/inst}}
+- {id: uplift/fx1, group: uplift, type: width, amount: 1.4, in: {audio: uplift/fx0}}
+- {id: uplift/fader, group: uplift, type: fader, volume: 0.1, in: {audio: uplift/fx1}}
+- {id: impact, group: impact, type: track, clips: [{clip: hit, at: 9}]}
+- {id: impact/inst, group: impact, type: drum, kind: impact, in: {notes: impact}}
+- {id: impact/fx0, group: impact, type: eq, hp: 25.0, lp: 8000.0, in: {audio: impact/inst}}
+- {id: impact/fx1, group: impact, type: delay, time: 1.0, feedback: 0.35, mix: 0.2, lowcut: 300.0, in: {audio: impact/fx0}}
+- {id: impact/fader, group: impact, type: fader, volume: 0.3, in: {audio: impact/fx1}}
+- {id: subdrop, group: subdrop, type: track, clips: [{clip: drop_long, at: 9}]}
+- {id: subdrop/inst, group: subdrop, type: drum, kind: sub_drop, in: {notes: subdrop}}
+- {id: subdrop/fx0, group: subdrop, type: eq, hp: 25.0, lp: 200.0, in: {audio: subdrop/inst}}
+- {id: subdrop/fader, group: subdrop, type: fader, volume: 0.3, in: {audio: subdrop/fx0}}
+- {id: downlift, group: downlift, type: track, clips: [{clip: drop_long, at: 13}]}
+- {id: downlift/inst, group: downlift, type: drum, kind: downlifter, in: {notes: downlift}}
+- {id: downlift/fx0, group: downlift, type: eq, hp: 200.0, in: {audio: downlift/inst}}
+- {id: downlift/fx1, group: downlift, type: delay, time: 1.0, feedback: 0.35, lowcut: 300.0, in: {audio: downlift/fx0}}
+- {id: downlift/fader, group: downlift, type: fader, volume: 0.1, in: {audio: downlift/fx1}}
+# --- チップチューンの PWM (17〜24 小節) ---
+- {id: chip_kick, group: chip_kick, type: track, clips: [{clip: four, at: 17, loop: 8}]}
+- {id: chip_kick/inst, group: chip_kick, type: drum, kind: kick, decay: 0.6, tone: 0.15, noise: lfsr, kit: chip, in: {notes: chip_kick}}
+- {id: chip_kick/fader, group: chip_kick, type: fader, volume: 0.45, in: {audio: chip_kick/inst}}
+- {id: chip_lead, group: chip_lead, type: track, clips: [{clip: chip_theme, at: 17, loop: 2, octave: 1}, {clip: depth_up, at: 21, out: mods_0_depth}]}
+- {id: chip_lead/inst, group: chip_lead, type: synth, preset: chip_pwm_lead, osc: pulse, attack: 0.001, decay: 0.15, sustain: 0.7, release: 0.05, in: {notes: chip_lead}, auto: {mods.0.depth: chip_lead:mods_0_depth}}
+- {id: chip_lead/fx0, group: chip_lead, type: crush, bits: 7.0, mix: 0.35, in: {audio: chip_lead/inst}}
+- {id: chip_lead/fx1, group: chip_lead, type: delay, feedback: 0.25, mix: 0.18, pingpong: false, damp: 0.5, in: {audio: chip_lead/fx0}}
+- {id: chip_lead/fader, group: chip_lead, type: fader, volume: 0.18, pan: -0.2, in: {audio: chip_lead/fx1}}
+- {id: chip_arp, group: chip_arp, type: track, clips: [{clip: chip_arp, at: 21, loop: 4, follow: chord}]}
+- {id: chip_arp/inst, group: chip_arp, type: synth, preset: chip_pwm_sweep, osc: pulse, attack: 0.001, decay: 0.12, sustain: 0.6, release: 0.03, in: {notes: chip_arp}}
+- {id: chip_arp/fx0, group: chip_arp, type: crush, bits: 6.0, downsample: 2.0, mix: 0.5, in: {audio: chip_arp/inst}}
+- {id: chip_arp/fx1, group: chip_arp, type: notepan, mode: alternate, depth: 0.4, in: {audio: chip_arp/fx0, triggers: chip_arp}}
+- {id: chip_arp/fader, group: chip_arp, type: fader, volume: 0.07, in: {audio: chip_arp/fx1}}
+- {id: chip_pulse2, group: chip_pulse2, type: track, clips: [{clip: chip_harm, at: 17, loop: 8}]}
+- {id: chip_pulse2/inst, group: chip_pulse2, type: synth, preset: chip_duty_cycle, osc: pulse, attack: 0.001, decay: 0.1, sustain: 0.7, release: 0.03, in: {notes: chip_pulse2}}
+- {id: chip_pulse2/fader, group: chip_pulse2, type: fader, volume: 0.08, pan: 0.3, in: {audio: chip_pulse2/inst}}
+# --- 楽器系の音源 (25〜32 小節) ---
+- {id: piano, group: piano, type: track, clips: [{clip: piano_stab, at: 25, loop: 4, follow: chord}]}
+- {id: piano/inst, group: piano, type: synth, preset: grand_piano, osc: saw, attack: 0.001, decay: 2.5, sustain: 0.0, release: 0.18, in: {notes: piano}}
+- {id: piano/fx0, group: piano, type: eq, mid2: 2.0, hp: 180.0, in: {audio: piano/inst}}
+- {id: piano/fx1, group: piano, type: delay, feedback: 0.3, mix: 0.15, lowcut: 400.0, in: {audio: piano/fx0}}
+- {id: piano/fader, group: piano, type: fader, volume: 0.15, pan: -0.2, in: {audio: piano/fx1}}
+- {id: rhodes, group: rhodes, type: track, clips: [{clip: whole, at: 25, loop: 4, octave: -1, follow: chord}]}
+- {id: rhodes/inst, group: rhodes, type: synth, preset: rhodes, osc: fm, attack: 0.002, decay: 2.5, sustain: 0.12, release: 0.35, in: {notes: rhodes}}
+- {id: rhodes/fx0, group: rhodes, type: eq, mid2: -2.0, mid2_freq: 500.0, hp: 150.0, in: {audio: rhodes/inst}}
+- {id: rhodes/fx1, group: rhodes, type: tremolo, depth: 0.35, sync: 1.0, phase: 0.5, in: {audio: rhodes/fx0}}
+- {id: rhodes/fx2, group: rhodes, type: phaser, sync: 8.0, mix: 0.25, in: {audio: rhodes/fx1}}
+- {id: rhodes/fader, group: rhodes, type: fader, volume: 0.14, pan: 0.2, in: {audio: rhodes/fx2}}
+- {id: strings, group: strings, type: track, clips: [{clip: whole, at: 25, loop: 4, octave: 1, follow: chord}]}
+- {id: strings/inst, group: strings, type: synth, preset: string_legato, osc: saw, attack: 0.12, decay: 1.0, sustain: 0.9, release: 0.35, in: {notes: strings}}
+- {id: strings/fx0, group: strings, type: eq, hp: 250.0, in: {audio: strings/inst}}
+- {id: strings/fx1, group: strings, type: chorus, mix: 0.3, sync: 4.0, phase: 0.5, in: {audio: strings/fx0}}
+- {id: strings/fx2, group: strings, type: reverb, size: 0.85, predelay: 25.0, lowcut: 250.0, in: {audio: strings/fx1}}
+- {id: strings/fader, group: strings, type: fader, volume: 0.1, in: {audio: strings/fx2}}
+- {id: pizz, group: pizz, type: track, clips: [{clip: pizz_arp, at: 25, loop: 4, follow: chord}]}
+- {id: pizz/inst, group: pizz, type: synth, preset: string_pizz, osc: ks, attack: 0.001, decay: 0.45, sustain: 0.0, release: 0.1, in: {notes: pizz}}
+- {id: pizz/fx0, group: pizz, type: eq, hp: 200.0, in: {audio: pizz/inst}}
+- {id: pizz/fx1, group: pizz, type: notepan, mode: alternate, depth: 0.4, in: {audio: pizz/fx0, triggers: pizz}}
+- {id: pizz/fader, group: pizz, type: fader, volume: 0.3, in: {audio: pizz/fx1}}
+- {id: gtr_mute, group: gtr_mute, type: track, clips: [{clip: chug, at: 29, loop: 2, octave: -1, follow: chord}]}
+- {id: gtr_mute/inst, group: gtr_mute, type: synth, preset: gtr_mute, osc: ks, attack: 0.001, decay: 0.18, sustain: 0.0, release: 0.04, in: {notes: gtr_mute}}
+- {id: gtr_mute/fx0, group: gtr_mute, type: eq, hp: 90.0, in: {audio: gtr_mute/inst}}
+- {id: gtr_mute/fx1, group: gtr_mute, type: drive, amount: 5.0, in: {audio: gtr_mute/fx0}}
+- {id: gtr_mute/fx2, group: gtr_mute, type: eq, mid: 4.0, mid_freq: 1600.0, mid_q: 0.9, mid2: -3.0, mid2_freq: 400.0, hp: 110.0, lp: 4500.0, in: {audio: gtr_mute/fx1}}
+- {id: gtr_mute/fader, group: gtr_mute, type: fader, volume: 0.09, pan: -0.4, in: {audio: gtr_mute/fx2}}
+- {id: gtr_power, group: gtr_power, type: track, clips: [{clip: power, at: 31, loop: 2, octave: -1, follow: chord}]}
+- {id: gtr_power/inst, group: gtr_power, type: synth, preset: gtr_power, osc: ks, attack: 0.001, decay: 1.0, sustain: 1.0, release: 0.08, in: {notes: gtr_power}}
+- {id: gtr_power/fx0, group: gtr_power, type: eq, hp: 90.0, in: {audio: gtr_power/inst}}
+- {id: gtr_power/fx1, group: gtr_power, type: drive, amount: 6.0, in: {audio: gtr_power/fx0}}
+- {id: gtr_power/fx2, group: gtr_power, type: eq, mid: 4.0, mid_freq: 1600.0, mid_q: 0.9, mid2: -3.0, mid2_freq: 400.0, hp: 110.0, lp: 5000.0, in: {audio: gtr_power/fx1}}
+- {id: gtr_power/fader, group: gtr_power, type: fader, volume: 0.05, pan: 0.4, in: {audio: gtr_power/fx2}}
+- {id: gtr_lead, group: gtr_lead, type: track, clips: [{clip: gtr_line, at: 29, loop: 2}]}
+- {id: gtr_lead/inst, group: gtr_lead, type: synth, preset: gtr_lead, osc: ks, attack: 0.002, decay: 1.0, sustain: 1.0, release: 0.15, in: {notes: gtr_lead}}
+- {id: gtr_lead/fx0, group: gtr_lead, type: eq, hp: 90.0, in: {audio: gtr_lead/inst}}
+- {id: gtr_lead/fx1, group: gtr_lead, type: drive, amount: 8.0, in: {audio: gtr_lead/fx0}}
+- {id: gtr_lead/fx2, group: gtr_lead, type: eq, mid: 4.0, mid_freq: 1600.0, mid_q: 0.9, mid2: -3.0, mid2_freq: 400.0, hp: 110.0, lp: 5500.0, in: {audio: gtr_lead/fx1}}
+- {id: gtr_lead/fx3, group: gtr_lead, type: delay, feedback: 0.3, mix: 0.2, lowcut: 400.0, in: {audio: gtr_lead/fx2}}
+- {id: gtr_lead/fader, group: gtr_lead, type: fader, volume: 0.05, in: {audio: gtr_lead/fx3}}
+- {id: stac, group: stac, type: track, clips: [{clip: stac, at: 29, loop: 4, octave: 1, follow: chord}]}
+- {id: stac/inst, group: stac, type: synth, preset: string_stac, osc: saw, attack: 0.004, decay: 0.14, sustain: 0.0, release: 0.08, in: {notes: stac}}
+- {id: stac/fx0, group: stac, type: eq, hp: 300.0, in: {audio: stac/inst}}
+- {id: stac/fx1, group: stac, type: chorus, mix: 0.25, sync: 4.0, phase: 0.5, in: {audio: stac/fx0}}
+- {id: stac/fader, group: stac, type: fader, volume: 0.2, pan: 0.25, in: {audio: stac/fx1}}
+- {id: trem, group: trem, type: track, clips: [{clip: whole, at: 31, loop: 2, octave: 1, follow: chord}]}
+- {id: trem/inst, group: trem, type: synth, preset: string_trem, osc: saw, attack: 0.15, decay: 1.0, sustain: 0.9, release: 0.3, in: {notes: trem}}
+- {id: trem/fx0, group: trem, type: eq, hp: 350.0, in: {audio: trem/inst}}
+- {id: trem/fx1, group: trem, type: width, amount: 1.5, in: {audio: trem/fx0}}
+- {id: trem/fader, group: trem, type: fader, volume: 0.1, in: {audio: trem/fx1}}
+- {id: chime_up, group: chime_up, type: track, clips: [{clip: chime_in, at: 29}]}
+- {id: chime_up/inst, group: chime_up, type: drum, kind: wind_chime, grains: 14, in: {notes: chime_up}}
+- {id: chime_up/fx0, group: chime_up, type: eq, hp: 1200.0, in: {audio: chime_up/inst}}
+- {id: chime_up/fx1, group: chime_up, type: delay, time: 0.5, feedback: 0.3, mix: 0.2, lowcut: 1500.0, in: {audio: chime_up/fx0}}
+- {id: chime_up/fx2, group: chime_up, type: width, amount: 1.5, in: {audio: chime_up/fx1}}
+- {id: chime_up/fader, group: chime_up, type: fader, volume: 0.22, in: {audio: chime_up/fx2}}
+- {id: chime_down, group: chime_down, type: track, clips: [{clip: chime_bar2, at: 25}]}
+- {id: chime_down/inst, group: chime_down, type: drum, kind: wind_chime, tune: 2.0, grains: 16, range: 22.0, dir: down, jitter: 0.5, in: {notes: chime_down}}
+- {id: chime_down/fx0, group: chime_down, type: eq, hp: 1200.0, in: {audio: chime_down/inst}}
+- {id: chime_down/fx1, group: chime_down, type: width, amount: 1.5, in: {audio: chime_down/fx0}}
+- {id: chime_down/fader, group: chime_down, type: fader, volume: 0.22, in: {audio: chime_down/fx1}}
+- {id: chime_rev, group: chime_rev, type: track, clips: [{clip: chime_in, at: 32}]}
+- {id: chime_rev/inst, group: chime_rev, type: drum, kind: wind_chime, reverse: true, dir: random, in: {notes: chime_rev}}
+- {id: chime_rev/fx0, group: chime_rev, type: eq, hp: 1200.0, in: {audio: chime_rev/inst}}
+- {id: chime_rev/fader, group: chime_rev, type: fader, volume: 0.2, in: {audio: chime_rev/fx0}}
+# --- 33〜40 小節: ユーロビートのリードの聴き比べ ---
+- {id: euro_kick, group: euro_kick, type: track, clips: [{clip: four, at: 33, loop: 8}]}
+- {id: euro_kick/inst, group: euro_kick, type: drum, kind: kick, kit: euro, in: {notes: euro_kick}}
+- {id: euro_kick/fader, group: euro_kick, type: fader, volume: 0.5, in: {audio: euro_kick/inst}}
+- {id: euro_hat, group: euro_hat, type: track, clips: [{clip: offhat, at: 33, loop: 8}]}
+- {id: euro_hat/inst, group: euro_hat, type: drum, kind: hat, kit: euro, in: {notes: euro_hat}}
+- {id: euro_hat/fader, group: euro_hat, type: fader, volume: 0.12, pan: 0.4, in: {audio: euro_hat/inst}}
+- {id: euro_hyper, group: euro_hyper, type: track, clips: [{clip: euro_riff, at: 33}, {clip: euro_sabi, at: 35}]}
+- {id: euro_hyper/inst, group: euro_hyper, type: synth, preset: euro_hyper_saw, osc: saw, attack: 0.001, decay: 0.15, sustain: 0.6, release: 0.05, in: {notes: euro_hyper}}
+- {id: euro_hyper/fx0, group: euro_hyper, type: drive, amount: 2.5, mix: 0.45, in: {audio: euro_hyper/inst}}
+- {id: euro_hyper/fx1, group: euro_hyper, type: eq, mid2: 2.0, mid2_freq: 3000.0, hp: 250.0, in: {audio: euro_hyper/fx0}}
+- {id: euro_hyper/fx2, group: euro_hyper, type: chorus, mix: 0.35, in: {audio: euro_hyper/fx1}}
+- {id: euro_hyper/fx3, group: euro_hyper, type: comp, threshold: -7.0, ratio: 3.0, release: 150.0, in: {audio: euro_hyper/fx2, sidechain: euro_kick/inst}}
+- {id: euro_hyper/fx4, group: euro_hyper, type: delay, feedback: 0.35, mix: 0.2, lowcut: 400.0, in: {audio: euro_hyper/fx3}}
+- {id: euro_hyper/fx5, group: euro_hyper, type: reverb, size: 0.85, mix: 0.12, predelay: 10.0, lowcut: 250.0, highcut: 8000.0, in: {audio: euro_hyper/fx4}}
+- {id: euro_hyper/fader, group: euro_hyper, type: fader, volume: 0.15, in: {audio: euro_hyper/fx5}}
+- {id: euro_thick, group: euro_thick, type: track, clips: [{clip: euro_riff, at: 37}, {clip: euro_sabi, at: 39}]}
+- {id: euro_thick/inst, group: euro_thick, type: synth, preset: euro_thick_lead, osc: saw, attack: 0.001, decay: 0.2, sustain: 0.75, release: 0.06, in: {notes: euro_thick}}
+- {id: euro_thick/fx0, group: euro_thick, type: drive, mix: 0.3, in: {audio: euro_thick/inst}}
+- {id: euro_thick/fx1, group: euro_thick, type: eq, mid2: 2.0, mid2_freq: 3000.0, hp: 150.0, in: {audio: euro_thick/fx0}}
+- {id: euro_thick/fx2, group: euro_thick, type: chorus, mix: 0.35, in: {audio: euro_thick/fx1}}
+- {id: euro_thick/fx3, group: euro_thick, type: comp, threshold: -7.0, ratio: 3.0, release: 150.0, in: {audio: euro_thick/fx2, sidechain: euro_kick/inst}}
+- {id: euro_thick/fx4, group: euro_thick, type: delay, feedback: 0.35, mix: 0.2, lowcut: 400.0, in: {audio: euro_thick/fx3}}
+- {id: euro_thick/fx5, group: euro_thick, type: reverb, size: 0.85, mix: 0.12, predelay: 10.0, lowcut: 250.0, highcut: 8000.0, in: {audio: euro_thick/fx4}}
+- {id: euro_thick/fader, group: euro_thick, type: fader, volume: 0.17, in: {audio: euro_thick/fx5}}
+# --- 41〜48 小節: ニューディスコ ---
+- {id: nd_kick, group: nd_kick, type: track, clips: [{clip: four, at: 41, loop: 8}]}
+- {id: nd_kick/inst, group: nd_kick, type: drum, kind: kick, kit: disco, in: {notes: nd_kick}}
+- {id: nd_kick/fx0, group: nd_kick, type: eq, low: 2.0, mid: -3.0, low_freq: 80.0, mid_freq: 350.0, hp: 30.0, in: {audio: nd_kick/inst}}
+- {id: nd_kick/fader, group: nd_kick, type: fader, volume: 0.5, in: {audio: nd_kick/fx0}}
+- {id: nd_clap, group: nd_clap, type: track, clips: [{clip: backbeat, at: 41, loop: 8}]}
+- {id: nd_clap/inst, group: nd_clap, type: drum, kind: clap, kit: disco, in: {notes: nd_clap}}
+- {id: nd_clap/fx0, group: nd_clap, type: eq, hp: 200.0, in: {audio: nd_clap/inst}}
+- {id: nd_clap/fader, group: nd_clap, type: fader, volume: 0.3, in: {audio: nd_clap/fx0}}
+- {id: nd_ohat, group: nd_ohat, type: track, clips: [{clip: offhat, at: 41, loop: 8}]}
+- {id: nd_ohat/inst, group: nd_ohat, type: drum, kind: open_hat, decay: 0.5, kit: disco, in: {notes: nd_ohat}}
+- {id: nd_ohat/fx0, group: nd_ohat, type: eq, high: -2.0, high_freq: 10000.0, hp: 400.0, in: {audio: nd_ohat/inst}}
+- {id: nd_ohat/fader, group: nd_ohat, type: fader, volume: 0.14, pan: -0.2, in: {audio: nd_ohat/fx0}}
+- {id: nd_bass, group: nd_bass, type: track, clips: [{clip: nd_bass, at: 41, loop: 8, octave: -2, follow: root}]}
+- {id: nd_bass/inst, group: nd_bass, type: synth, preset: disco_bass, osc: pulse, attack: 0.002, decay: 0.18, sustain: 0.5, release: 0.06, in: {notes: nd_bass}}
+- {id: nd_bass/fx0, group: nd_bass, type: eq, mid: -2.0, mid_freq: 300.0, hp: 35.0, in: {audio: nd_bass/inst}}
+- {id: nd_bass/fx1, group: nd_bass, type: comp, threshold: -7.0, ratio: 6.0, attack: 1.0, release: 150.0, in: {audio: nd_bass/fx0, sidechain: nd_kick/fx0}}
+- {id: nd_bass/fader, group: nd_bass, type: fader, volume: 0.36, in: {audio: nd_bass/fx1}}
+- {id: nd_strings, group: nd_strings, type: track, clips: [{clip: whole, at: 41, loop: 8, follow: chord_near}]}
+- {id: nd_strings/inst, group: nd_strings, type: synth, preset: disco_strings, osc: saw, attack: 0.25, decay: 1.0, sustain: 0.85, release: 0.6, in: {notes: nd_strings}}
+- {id: nd_strings/fx0, group: nd_strings, type: eq, low: -2.0, low_freq: 300.0, hp: 220.0, in: {audio: nd_strings/inst}}
+- {id: nd_strings/fx1, group: nd_strings, type: reverb, mix: 0.22, predelay: 25.0, lowcut: 300.0, highcut: 7000.0, in: {audio: nd_strings/fx0}}
+- {id: nd_strings/fader, group: nd_strings, type: fader, volume: 0.12, in: {audio: nd_strings/fx1}}
+- {id: nd_clav, group: nd_clav, type: track, clips: [{clip: nd_comp, at: 41, loop: 8, follow: chord_near}, {clip: sweep_open, at: 41, out: fx0_cutoff}, {clip: hold_open, at: 45, out: fx0_cutoff}]}
+- {id: nd_clav/inst, group: nd_clav, type: synth, preset: disco_clav, osc: pulse, attack: 0.001, decay: 0.25, sustain: 0.1, release: 0.08, in: {notes: nd_clav}}
+- {id: nd_clav/fx0, group: nd_clav, type: filter, cutoff: 16000.0, in: {audio: nd_clav/inst}, auto: {cutoff: nd_clav:fx0_cutoff}}
+- {id: nd_clav/fx1, group: nd_clav, type: eq, mid2: -2.0, mid2_freq: 3000.0, hp: 200.0, in: {audio: nd_clav/fx0}}
+- {id: nd_clav/fx2, group: nd_clav, type: phaser, depth: 0.4, feedback: 0.3, sync: 8.0, mix: 0.25, in: {audio: nd_clav/fx1}}
+- {id: nd_clav/fx3, group: nd_clav, type: comp, threshold: -6.0, attack: 2.0, release: 150.0, in: {audio: nd_clav/fx2, sidechain: nd_kick/fx0}}
+- {id: nd_clav/fader, group: nd_clav, type: fader, volume: 0.13, pan: -0.15, in: {audio: nd_clav/fx3}}
+- {id: nd_gtr, group: nd_gtr, type: track, clips: [{clip: nd_gtr, at: 41, loop: 8, octave: 1, follow: chord_near}, {clip: sweep_open, at: 41, out: fx0_cutoff}, {clip: hold_open, at: 45, out: fx0_cutoff}]}
+- {id: nd_gtr/inst, group: nd_gtr, type: synth, preset: disco_gtr, osc: ks, attack: 0.001, decay: 0.4, sustain: 0.35, release: 0.05, in: {notes: nd_gtr}}
+- {id: nd_gtr/fx0, group: nd_gtr, type: filter, cutoff: 16000.0, in: {audio: nd_gtr/inst}, auto: {cutoff: nd_gtr:fx0_cutoff}}
+- {id: nd_gtr/fx1, group: nd_gtr, type: eq, mid2: -2.0, mid2_freq: 3500.0, hp: 300.0, in: {audio: nd_gtr/fx0}}
+- {id: nd_gtr/fx2, group: nd_gtr, type: chorus, mix: 0.3, in: {audio: nd_gtr/fx1}}
+- {id: nd_gtr/fx3, group: nd_gtr, type: comp, threshold: -4.0, attack: 2.0, in: {audio: nd_gtr/fx2, sidechain: nd_kick/fx0}}
+- {id: nd_gtr/fader, group: nd_gtr, type: fader, volume: 0.12, pan: 0.3, in: {audio: nd_gtr/fx3}}
+- {id: nd_run, group: nd_run, type: track, clips: [{clip: nd_run, at: 44, follow: chord}, {clip: nd_run, at: 48, follow: chord}]}
+- {id: nd_run/inst, group: nd_run, type: synth, preset: disco_strings, osc: saw, attack: 0.01, decay: 1.0, sustain: 0.85, release: 0.25, in: {notes: nd_run}}
+- {id: nd_run/fx0, group: nd_run, type: eq, mid2: -2.0, mid2_freq: 3500.0, hp: 250.0, in: {audio: nd_run/inst}}
+- {id: nd_run/fader, group: nd_run, type: fader, volume: 0.1, in: {audio: nd_run/fx0}}
+- {id: nd_vox, group: nd_vox, type: track, clips: [{clip: nd_vox, at: 45, loop: 2}]}
+- {id: nd_vox/inst, group: nd_vox, type: synth, preset: disco_vox, osc: saw, attack: 0.005, decay: 0.2, sustain: 0.6, release: 0.08, in: {notes: nd_vox}}
+- {id: nd_vox/fx0, group: nd_vox, type: eq, mid2: -2.0, mid2_freq: 4000.0, hp: 250.0, lp: 5000.0, in: {audio: nd_vox/inst}}
+- {id: nd_vox/fx1, group: nd_vox, type: comp, threshold: -3.0, ratio: 3.0, release: 150.0, in: {audio: nd_vox/fx0, sidechain: nd_kick/fx0}}
+- {id: nd_vox/fx2, group: nd_vox, type: delay, feedback: 0.3, mix: 0.18, lowcut: 400.0, in: {audio: nd_vox/fx1}}
+- {id: nd_vox/fx3, group: nd_vox, type: reverb, size: 0.55, mix: 0.15, predelay: 15.0, lowcut: 300.0, highcut: 7000.0, in: {audio: nd_vox/fx2}}
+- {id: nd_vox/fader, group: nd_vox, type: fader, volume: 0.26, in: {audio: nd_vox/fx3}}
+# 全体の RMS を他の見本 (-16 dBFS 前後) に揃える (1.0 では -17.6 dBFS、1.2 で -16.1 dBFS)。EQ は上げない。リミッタの天井 -1 dBFS
+- {id: master, group: master, type: mixer, in: [kick/fader, kick_br/fader, clap/fader, clap_br/fader, ohat/fader, hat/fader, rim/fader, tom/fader, bass/fader, growl/fader, stab/fader, lead/fader, rev_crash/fader, rev_kick/fader, uplift/fader, impact/fader, subdrop/fader, downlift/fader, chip_kick/fader, chip_lead/fader, chip_arp/fader, chip_pulse2/fader, piano/fader, rhodes/fader, strings/fader, pizz/fader, gtr_mute/fader, gtr_power/fader, gtr_lead/fader, stac/fader, trem/fader, chime_up/fader, chime_down/fader, chime_rev/fader, euro_kick/fader, euro_hat/fader, euro_hyper/fader, euro_thick/fader, nd_kick/fader, nd_clap/fader, nd_ohat/fader, nd_bass/fader, nd_strings/fader, nd_clav/fader, nd_gtr/fader, nd_run/fader, nd_vox/fader]}
+- {id: master/fx0, group: master, type: eq, mid: -1.0, mid_freq: 300.0, hp: 25.0, in: {audio: master}}
+- {id: master/fx1, group: master, type: comp, threshold: -10.0, ratio: 2.0, attack: 10.0, release: 200.0, in: {audio: master/fx0}}
+- {id: master/gain, group: master, type: gain, gain: 1.2, in: {audio: master/fx1}}
+- {id: master/band, group: master, type: bandlimit, in: {audio: master/gain}}
+- {id: master/limit, group: master, type: limiter, ceiling: -1.0, in: {audio: master/band}}
+- {id: out, group: master, type: renderer, in: {audio: master/limit}}

@@ -123,6 +123,79 @@ impl Draft {
         serde_saphyr::to_string(self).map_err(|e| e.to_string())
     }
 
+    /// 配線にする前の形の譜面か (`tracks:`・`master:` の行がある)
+    pub fn is_old(text: &str) -> bool {
+        text.lines()
+            .any(|l| l.starts_with("tracks:") || l.starts_with("master:"))
+    }
+
+    /// 配線にする前の形の譜面の文を配線の形 (`nodes:`) に書き換える (docs/node_graph.md 8.3)。下ろしは作曲と同じ [`Draft::lower`]。
+    /// `tracks:` より前 (先頭の項目・clips) は元の文のまま残し、`tracks:`・`master:` の中の行頭のコメントは、
+    /// その後のトラック (マスター) のグループの最初のノードの前に移す (行末のコメントは消える)。
+    /// 書き換えた文を読み直して、下ろした譜面と同じになることを確かめる
+    pub fn convert(text: &str) -> Result<String, String> {
+        if !Self::is_old(text) {
+            return Err("既に配線の形 (nodes:) の譜面です".into());
+        }
+        let score = Self::from_yaml(text)?.lower()?;
+        let lines: Vec<&str> = text.lines().collect();
+        let cut = lines
+            .iter()
+            .position(|l| l.starts_with("tracks:") || l.starts_with("master:"))
+            .unwrap();
+        // グループ (トラック名・master) → その前に置くコメント
+        let mut notes: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+        let (mut pending, mut last) = (vec![], String::new());
+        for l in &lines[cut..] {
+            let t = l.trim_start();
+            if t.starts_with('#') {
+                pending.push(t);
+                continue;
+            }
+            let key = if l.starts_with("master:") {
+                Some(MASTER.to_string())
+            } else {
+                t.strip_prefix("- ")
+                    .map(|x| x.trim_start_matches('{').trim_start())
+                    .and_then(|x| x.strip_prefix("name:"))
+                    .map(|x| {
+                        let x = x.trim_start();
+                        let end = x.find([',', '}', ' ', '#']).unwrap_or(x.len());
+                        x[..end].trim_matches(['"', '\'']).to_string()
+                    })
+            };
+            if let Some(k) = key {
+                notes.entry(k.clone()).or_default().append(&mut pending);
+                last = k;
+            }
+        }
+        // 最後のトラック (マスター) の後ろのコメントは、そのグループへ
+        notes.entry(last).or_default().append(&mut pending);
+        let full = score.to_yaml()?;
+        let at = full.find("\nnodes:\n").ok_or("nodes が書けません")? + 1;
+        let mut out: String = lines[..cut].iter().map(|l| format!("{l}\n")).collect();
+        for l in full[at..].lines() {
+            let id = l
+                .strip_prefix("- id: ")
+                .or_else(|| l.strip_prefix("- {id: "))
+                .map(|x| x.split([',', ' ']).next().unwrap_or(x));
+            if let Some(c) = id.and_then(|id| notes.remove(id)) {
+                for c in c {
+                    out += &format!("{c}\n");
+                }
+            }
+            out += &format!("{l}\n");
+        }
+        // 置き場の無かったコメントは末尾へ
+        for c in notes.into_values().flatten() {
+            out += &format!("{c}\n");
+        }
+        if Score::from_yaml(&out)? != score {
+            return Err("書き換えた譜面が下ろした譜面と違います (変換の不具合)".into());
+        }
+        Ok(out)
+    }
+
     /// 参照切れ・範囲外などの検証 (先頭の項目は [`Score`] と同じ)
     pub fn validate(&self) -> Result<(), String> {
         let h = self.head();
@@ -612,5 +685,30 @@ mod tests {
                 assert_eq!(d.lower().unwrap(), s, "{path:?}");
             }
         }
+    }
+
+    /// 古い形はエラーで案内し、convert は頭の文とコメントを残して配線の形にする
+    #[test]
+    fn convert_old_format() {
+        let old = "# 頭\ntitle: t\ngenre: pianohouse\nbars: 1\ntempo: [{ at: 1, bpm: 120 }]\n\
+                   key: [{ at: 1, root: C, scale: major }]\nclips: { n: { notes: \"1\" } }\ntracks:\n\
+                   # キック\n- { name: a, inst: { type: synth }, clips: [{ clip: n, at: 1 }] }\n\
+                   master:\n  # マスター\n  volume: 0.5\n";
+        assert_eq!(Score::from_yaml(old).unwrap_err(), crate::score::OLD_FORMAT);
+        let new = Draft::convert(old).unwrap();
+        assert!(new.starts_with("# 頭\ntitle: t\n"), "{new}");
+        let next = |c: &str| {
+            new.split(c)
+                .nth(1)
+                .and_then(|x| x.lines().next())
+                .unwrap_or("")
+        };
+        assert!(next("# キック\n").contains("id: a"), "{new}");
+        assert!(next("# マスター\n").contains("id: master"), "{new}");
+        assert_eq!(
+            Score::from_yaml(&new).unwrap(),
+            Draft::from_yaml(old).unwrap().lower().unwrap()
+        );
+        assert!(Draft::convert(&new).is_err());
     }
 }
