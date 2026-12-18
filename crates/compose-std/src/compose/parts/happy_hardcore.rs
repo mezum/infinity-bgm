@@ -246,7 +246,7 @@ pub const BASE: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: None,
         arranged: None,
-        mixed: Some(passages),
+        mixed: Some(mixed),
         finish: None,
         verse: Some(verse),
         drop: Some(drop),
@@ -565,6 +565,43 @@ pub fn four_bars(b: &Builder) -> Vec<u32> {
         .filter(|pl| pl.param.is_none() && pl.clip == "four")
         .flat_map(|pl| pl.at.bar..pl.at.bar + pl.loops)
         .collect()
+}
+
+/// 主旋律を置いた後 (`Hooks::mixed`): 鍵盤の経過句 ([`passages`]) と、ロールのあるビルドの vox ([`build_vox`])
+fn mixed(b: &mut Builder, p: &Plan) {
+    passages(b, p);
+    build_vox(b, p);
+}
+
+/// 鍵盤の断片のロールがあるビルド (雛形の `Trick::Build` の行) で、vox (ロングトーン) を 3 dB 下げ、次のセクションの頭で戻す。
+/// 歌もの型の vox は B メロの主役の大きさなので、そのままではロールに対して 2.4 dB しか下がらず主役を食う (`lead_stands_out`)
+fn build_vox(b: &mut Builder, p: &Plan) {
+    let Some(v) = b.tracks.iter().find(|t| t.name == "vox").map(|t| t.volume) else {
+        return;
+    };
+    for s in p.secs.iter().filter(|s| {
+        s.tpl
+            .is_some_and(|t| t.has(crate::compose::form::Trick::Build))
+    }) {
+        let rolled = b
+            .tracks
+            .iter()
+            .filter(|t| t.name == "keys" || t.name == "lead")
+            .any(|t| {
+                t.clips.iter().any(|c| {
+                    c.param.is_none()
+                        && crate::compose::stats::is_roll(&c.clip)
+                        && (s.at..s.end()).contains(&c.at.bar)
+                })
+            });
+        if !rolled {
+            continue;
+        }
+        b.hold("vox", "volume", s.at, v * 0.7);
+        if s.end() <= p.bars {
+            b.hold("vox", "volume", s.end(), v);
+        }
+    }
 }
 
 /// レイヴのスタブのアクセント (ユーザーの仕様 4 の折衷): イントロの最後の小節、ブレイクの 4 小節ごとの頭、サビの直前の

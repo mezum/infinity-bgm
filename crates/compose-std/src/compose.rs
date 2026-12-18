@@ -774,6 +774,14 @@ impl Sec {
     pub fn end(&self) -> u32 {
         self.at + self.bars
     }
+    /// B メロの編曲 (ロール・長いライザー・キックのフェードイン無し) にするか: B メロと、歌もの型 (`Shape::Song`) のビルド。
+    /// 雛形の行が `Trick::Build` のビルドはビルドの編曲
+    pub fn bmelo(&self, g: &GenreDef) -> bool {
+        self.part == BMelo
+            || (self.part == Build
+                && g.form.shape == form::Shape::Song
+                && !self.tpl.is_some_and(|t| t.has(form::Trick::Build)))
+    }
     pub fn kind(&self) -> SectionKind {
         match self.part {
             Setup => SectionKind::Setup,
@@ -800,7 +808,7 @@ impl Sec {
         let base = match (self.part, g.family) {
             (Drop, Family::Euro) => "sabi",
             (Verse, _) if song => "A melo",
-            (Build, _) if song => "B melo",
+            (Build, _) if self.bmelo(g) => "B melo",
             (Riff, _) => "synth riff",
             (AMelo, _) => "A melo",
             (BMelo, _) => "B melo",
@@ -2189,7 +2197,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                             continue;
                         };
                         // 歌もの型の B メロはロールが無いので、主旋律を詰めない
-                        if !p.genre.arrange.build_lead || song {
+                        if !p.genre.arrange.build_lead || s.bmelo(p.genre) {
                             continue;
                         }
                         let pe = prev.t() + prev.bars as i32 * BAR;
@@ -4504,8 +4512,9 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             fills(b, s, next, rng, 0.5);
         }
         Build | BMelo => {
-            // 歌もの型のビルドは B メロ (ユーロビートの B メロと同じ編曲: ロール・長いライザー・キックのフェードイン無し)
-            let bmelo = s.part == BMelo || g.form.shape == form::Shape::Song;
+            // 歌もの型のビルドは B メロ (ユーロビートの B メロと同じ編曲: ロール・長いライザー・キックのフェードイン無し)。
+            // 雛形の行が `Trick::Build` ならビルド
+            let bmelo = s.bmelo(g);
             let last = e - 1;
             b.put("kick", "four", a, n - 1);
             b.put("kick", "four_stop", last, 1);
@@ -4699,7 +4708,20 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.put("kick_sc", "four", a, n);
             }
             b.put("hat", "offbeat", a + half, n - half);
-            b.put("snare", "fill_bar", e - 1, 1);
+            // 雛形の行が `Trick::Roll` なら最後の 4 小節をスネアロール (4 分 → 32 分) にして山へ。ヴァース / ブレイクの
+            // 最後の 4 小節のロール (この match の後) と同じ形
+            if n >= 8 && s.tpl.is_some_and(|t| t.has(form::Trick::Roll)) {
+                let roll = roll(b, 4);
+                b.put("snare", &roll, e - 4, 4);
+                b.ramp("snare", "volume", e - 4, 4, 0.12, 0.3, false);
+                b.ramp("snare", "fx.filter.cutoff", e - 4, 4, 300.0, 4000.0, true);
+                if e <= p.bars {
+                    b.hold("snare", "volume", e, 0.26);
+                    b.hold("snare", "fx.filter.cutoff", e, 200.0);
+                }
+            } else {
+                b.put("snare", "fill_bar", e - 1, 1);
+            }
             let r = riser(b, 4);
             b.put("riser", &r, e - 4, 1);
             b.sweep("riser", "fx.phaser.freq", e - 4, 4, 400.0, 6000.0);

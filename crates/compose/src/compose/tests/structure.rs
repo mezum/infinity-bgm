@@ -1429,11 +1429,14 @@ fn build_keeps_bass() {
                 }
                 let prev = &s.sections[i - 1];
                 let last = prev.at + prev.bars - 1;
-                // 転調の準備の根音 (`mod_bass`。ベースが無い所に足す) はベースが鳴っていたことに数えない
+                // 転調の準備の根音 (`mod_bass`。ベースが無い所に足す) と、ブレイクのピアノのストライドの左手 (`bk_*_low`。伴奏が
+                // 編曲の後にベースのトラックへ置く。happy-hardcore のピアノ・ブレイク) はベースが鳴っていたことに数えない
                 let herald = s.tracks.iter().filter(|t| t.name == "bass").any(|t| {
-                    t.clips
-                        .iter()
-                        .any(|pl| pl.clip == "mod_bass" && pl.at.bar == last)
+                    t.clips.iter().any(|pl| {
+                        (pl.clip == "mod_bass"
+                            || (pl.clip.starts_with("bk_") && pl.clip.ends_with("_low")))
+                            && (pl.at.bar..pl.at.bar + pl.loops).contains(&last)
+                    })
                 });
                 let had = !herald && any(last, last + 1);
                 let has = any(sec.at + sec.bars / 2, sec.at + sec.bars - 1);
@@ -1771,6 +1774,90 @@ fn form_templates_followed() {
             secs[secs.len() / 2],
             secs[secs.len() - 1]
         );
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 雛形の行の `Trick::Build` (歌もの型でもビルドの編曲) のビルドは、ブレイク明けならキックのフェードイン (`fx.eq.hp`) とスネアロールが
+/// あり、譜面のセクション名は "build"。`Trick::Roll` の行 (落ちサビ) は次が山なら最後の 4 小節にスネアロールがある
+/// (happy-hardcore・breakbeat-hardcore・j-core。docs/form_per_genre.md 9 章)
+#[test]
+fn song_build_roll() {
+    let mut bad = vec![];
+    for g in heavy_genres() {
+        let d = g.def();
+        let has = |t| {
+            d.form_templates
+                .iter()
+                .any(|x| x.secs.iter().any(|r| r.has(t)))
+        };
+        let (want_build, want_roll) = (has(form::Trick::Build), has(form::Trick::Roll));
+        if !want_build && !want_roll {
+            continue;
+        }
+        let (mut builds, mut faded, mut rolled, mut quiets, mut q_rolled) = (0, 0, 0, 0, 0);
+        for seed in SEEDS.iter().copied().chain(100..120) {
+            let p = plan_for(d, seed, &Options::default());
+            let s = generate(g, seed, &Options::default());
+            let roll_in = |a: u32, e: u32| {
+                s.tracks
+                    .iter()
+                    .filter(|t| t.name == "snare")
+                    .flat_map(|t| &t.clips)
+                    .any(|c| {
+                        c.param.is_none()
+                            && c.clip.starts_with("roll")
+                            && (a..e).contains(&c.at.bar)
+                    })
+            };
+            let trick = |x: &Sec, t| x.tpl.is_some_and(|r| r.has(t));
+            for w in p.secs.windows(2) {
+                let (x, y) = (&w[0], &w[1]);
+                if x.part == Break && trick(y, form::Trick::Build) {
+                    builds += 1;
+                    let name = s
+                        .sections
+                        .iter()
+                        .find(|z| z.at == y.at)
+                        .map(|z| z.name.as_str());
+                    if !name.is_some_and(|n| n.starts_with("build")) {
+                        bad.push(format!("{g:?} {seed} {}: セクション名 {name:?}", y.at));
+                    }
+                    if super::sound::auto_at(&s, "kick", "fx.eq.hp", y.at).is_some() {
+                        faded += 1;
+                    } else {
+                        bad.push(format!("{g:?} {seed} {}: キックのフェードインが無い", y.at));
+                    }
+                    if roll_in(y.at, y.end()) {
+                        rolled += 1;
+                    } else {
+                        bad.push(format!("{g:?} {seed} {}: ビルドにスネアロールが無い", y.at));
+                    }
+                }
+                if trick(x, form::Trick::Roll) && y.part == Drop && x.bars >= 8 {
+                    quiets += 1;
+                    if roll_in(x.end() - 4, x.end()) {
+                        q_rolled += 1;
+                    } else {
+                        bad.push(format!(
+                            "{g:?} {seed} {}: 最後の 4 小節にスネアロールが無い",
+                            x.at
+                        ));
+                    }
+                }
+            }
+        }
+        println!(
+            "{g:?}: ブレイク明けのビルド {builds} (フェード {faded}・ロール {rolled})、ロールの行 → 山 {quiets} (ロール {q_rolled})"
+        );
+        if want_build && builds == 0 {
+            bad.push(format!(
+                "{g:?}: ブレイク明けの `Trick::Build` のビルドが無い"
+            ));
+        }
+        if want_roll && quiets == 0 {
+            bad.push(format!("{g:?}: 山の前の `Trick::Roll` の行が無い"));
+        }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

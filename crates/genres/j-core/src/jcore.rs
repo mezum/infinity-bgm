@@ -1021,7 +1021,8 @@ fn breakbeat(b: &mut Builder, p: &Plan) {
 }
 
 /// ブレイクのピアノ (`Hooks::mixed`): 8 小節以上のブレイクは前半を主題のソロ (鍵盤)、後半を 16 分のピアノのアルペジオ (`keys_arp`) にし、
-/// 直後がビルドならビルドの間もアルペジオを続ける (docs/genres/j-core.md 3 章、ユーザーの仕様)。後半の主題の clip は抜く
+/// 直後がビルドならビルドの間もアルペジオを続ける (docs/genres/j-core.md 3 章、ユーザーの仕様)。後半の主題の clip (と続くビルドの
+/// 鍵盤のロール) は抜く
 fn break_arp(b: &mut Builder, p: &Plan) {
     for (i, s) in p.secs.iter().enumerate() {
         if s.part != Part::Break || s.bars < 8 {
@@ -1035,11 +1036,12 @@ fn break_arp(b: &mut Builder, p: &Plan) {
         if !t.clips.iter().any(|c| c.at.bar == h) {
             continue;
         }
-        t.clips.retain(|c| !(h..s.end()).contains(&c.at.bar));
         let e = match p.secs.get(i + 1) {
             Some(n) if n.part == Part::Build && n.at == s.end() => n.end(),
             _ => s.end(),
         };
+        // 続くビルドの鍵盤 (後半の主題から作った主旋律のロール。型 2 のビルド) も抜く: 元の主題が鳴らなくなるのでアルペジオだけ
+        t.clips.retain(|c| !(h..e).contains(&c.at.bar));
         b.put("keys_arp", "jc_piano_arp", h, e - h);
     }
 }
@@ -1094,7 +1096,9 @@ const S: FormSec = FormSec::DEFAULT;
 /// 構成の雛形 (構成の回答 4 回目「4. J-core」の表のとおり)。32 小節のドロップは 16 + 16。歌もの型の Part の読み方
 /// (`FormDef::shape` = Song) のまま: A メロ = ヴァース、B メロ = ビルド、サビ・大サビ = ドロップ、間奏 = ブレイク、落ちサビ = Quiet。
 /// 各セクションの中身は以前の実装のまま (サビのスーパーソーの層 + FM の芯・後半のブレイクの層とライド、間奏の前半はピアノの主題・
-/// 後半は 16 分のアルペジオ、旋律の語尾の飾り)。B メロ → サビの無音は以前の `FormDef::gap` (0.4) の確率
+/// 後半は 16 分のアルペジオ、旋律の語尾の飾り)。B メロ → サビの無音は以前の `FormDef::gap` (0.4) の確率。
+/// 型 2 のブレイク明けのビルドはビルドの編曲 (`Trick::Build`: キックのフェードイン・スネアロール)、型 1 の落ちサビは最後の
+/// 4 小節をスネアロールにして大サビへ (`Trick::Roll`)
 const FORMS: &[FormTemplate] = &[
     // 型 1: 歌もの・アニソン構成型 (約 70 %)。大サビは必ず半音〜全音上げる (`Trick::Lift`)
     FormTemplate {
@@ -1144,6 +1148,7 @@ const FORMS: &[FormTemplate] = &[
                 name: "落ちサビ",
                 bars: &[(8, 0.6), (16, 0.4)],
                 energy: (3, 3),
+                tricks: &[Trick::Roll],
                 ..S
             },
             FormSec {
@@ -1197,6 +1202,7 @@ const FORMS: &[FormTemplate] = &[
                 bars: &[(8, 0.8), (4, 0.2)],
                 energy: (4, 4),
                 gap: 0.4,
+                tricks: &[Trick::Build],
                 ..S
             },
             FormSec {

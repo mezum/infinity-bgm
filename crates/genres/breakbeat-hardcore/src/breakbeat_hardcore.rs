@@ -224,7 +224,8 @@ const BREAKS: &[Trick] = &[Trick::Breaks];
 
 /// 構成の雛形 (構成の回答 4 回目「3. Breakbeat Hardcore」の表のとおり)。32 小節のドロップは 16 + 16。各セクションの中身は
 /// 以前の実装のまま (ピアノのリフ・レイヴ・スタブ・ブレイクのスネアの層・チョップのフィル)。谷 → ドロップの無音は以前の
-/// `FormDef::gap` (0.4) の確率。ビルドは happy-hardcore の歌もの型の B メロの編曲 (`FormDef::shape`)
+/// `FormDef::gap` (0.4) の確率。ビルドは B メロではなくビルドの編曲 (`Trick::Build`: ブレイクの後でキックのフェードインと
+/// スネアロール。`FormDef::shape` は happy-hardcore の歌もの型のまま)
 const FORMS: &[FormTemplate] = &[
     // 型 1: 90 年代レイヴ・ループ型 (約 80 %)。サビもビルドもブレイクビーツ (4 つ打ちでない)
     FormTemplate {
@@ -261,7 +262,7 @@ const FORMS: &[FormTemplate] = &[
                 bars: &[(8, 0.6), (4, 0.4)],
                 energy: (4, 4),
                 gap: 0.4,
-                tricks: BREAKS,
+                tricks: &[Trick::Breaks, Trick::Build],
                 ..S
             },
             FormSec {
