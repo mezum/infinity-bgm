@@ -323,7 +323,8 @@ const S: FormSec = FormSec::DEFAULT;
 /// 構成の雛形 (構成の回答 4 回目「5. Eurobeat」の表のとおり。型 1 約 95 % だけなので 100 % に)。16 小節のリフ・A メロ・
 /// B メロは 8 + 8 (旋律の素材が 8 小節。以前の文法もリフ・A メロを 8 小節ずつ続けた)、32 小節のサビは 16 + 16。
 /// 中身は以前の実装のまま (リフ = シンセリフのトラック、サビの厚いリード、キメ、ベースの型)。B メロ → サビの無音は以前の
-/// `FormDef::gap` (0.25。最後のサビの前はキメ)、最後のサビの後のリフは以前の文法どおり引き算 (`Trick::Strip`。最後のサビを最も厚く)
+/// `FormDef::gap` (0.25。最後のサビの前はキメ)。最後のサビの後のリフは引き算 (`Trick::Strip`) の印で山に数えない (最後のサビを
+/// 最も厚い山に) が、抜かれたベース・ブラス・パッドは `last_riff_fill` で戻してフル編成で鳴らす (docs/genres/eurobeat.md 10 章)
 const FORMS: &[FormTemplate] = &[FormTemplate {
     weight: 1.0,
     arc: Arc::Two,
@@ -662,6 +663,7 @@ fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     euro_split_riff(b, p);
     euro_bass(b, p);
     vox_double(b, p);
+    last_riff_fill(b, p);
     euro_brass(b, p);
     // ギターのバッキング: A / B メロはパームミュートの 8 分刻み、サビはブラスと同じリズムのパワーコード
     if roll(0.55) {
@@ -988,6 +990,63 @@ fn sabi_heights(s: &mut Draft, p: &Plan) {
             .filter(|pl| pl.param.is_none() && in_part(Part::Drop, pl.at.bar))
         {
             pl.octave -= 1;
+        }
+    }
+}
+
+/// サビの直後のリフの並びのうち、最初 (1 回目のサビの後の再演) と最後 (最後のサビの後)。2 つ以上ある曲だけ
+fn riff_runs(p: &Plan) -> Option<(Vec<&crate::compose::Sec>, Vec<&crate::compose::Sec>)> {
+    let mut runs: Vec<Vec<&crate::compose::Sec>> = (1..p.secs.len())
+        .filter(|&i| p.secs[i].part == Part::Riff && p.secs[i - 1].part == Part::Drop)
+        .map(|i| {
+            p.secs[i..]
+                .iter()
+                .take_while(|s| s.part == Part::Riff)
+                .collect()
+        })
+        .collect();
+    (runs.len() >= 2).then(|| {
+        let last = runs.pop().unwrap();
+        (runs.swap_remove(0), last)
+    })
+}
+
+/// 最後のリフ (最後のサビの後。`Trick::Strip`) を埋める (docs/genres/eurobeat.md 10 章)。引き算は 16 小節なら前半 8 小節だけ
+/// ベース・コード・パッドを抜く作りだが、雛形の 16 小節は 8 + 8 のセクションなので両方とも抜けて、16 小節ずっとリフ・ドラム・
+/// オケヒだけだった。1 回目のサビの後のリフ (再演) の同じ位置の配置を写してフル編成に戻す。バッキングの型を掛けた後
+/// (`Hooks::instruments`) に写す: 編曲の時点で和音を置くと、バッキングのキメの小節の抽選 (曲全体の和音の小節から選ぶ) がずれて
+/// 最初のリフのブラスまで変わる
+fn last_riff_fill(b: &mut Builder, p: &Plan) {
+    let Some((src, dst)) = riff_runs(p) else {
+        return;
+    };
+    for t in b
+        .tracks
+        .iter_mut()
+        .filter(|t| matches!(t.name.as_str(), "bass" | "chords" | "pad"))
+    {
+        for (k, d) in dst.iter().enumerate() {
+            let s = src[k.min(src.len() - 1)];
+            if s.bars != d.bars {
+                continue;
+            }
+            let add: Vec<_> = t
+                .clips
+                .iter()
+                // 次のコードへのアプローチ (`fill_`、次のコードに合わせた移調) は写さない (最後のリフは転調の後で、次のコードも違う)
+                .filter(|pl| {
+                    pl.param.is_none()
+                        && (s.at..s.end()).contains(&pl.at.bar)
+                        && !pl.clip.starts_with("fill")
+                        && pl.transpose == 0
+                })
+                .map(|pl| {
+                    let mut pl = pl.clone();
+                    pl.at.bar = pl.at.bar - s.at + d.at;
+                    pl
+                })
+                .collect();
+            t.clips.extend(add);
         }
     }
 }
