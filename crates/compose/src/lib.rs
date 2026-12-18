@@ -99,7 +99,8 @@ fn render(d: &ibgm_core::draft::Draft) -> Result<Rendered, String> {
 mod compose {
     pub(crate) use ibgm_compose_std::compose::*;
     /// 検査の `generate` (`generate_draft`)。既定の `Options` の曲は、プロセスの中で (ジャンル, seed) ごとに 1 回だけ作曲して
-    /// 写しを返す (多くの検査が同じ曲を作り直していた)。同じ曲を作曲中なら終わるまで待つ。作曲は (ジャンル, seed, Options) で決まる
+    /// 写しを返す (多くの検査が同じ曲を作り直していた)。同じ曲を作曲中なら終わるまで待つ。作曲は (ジャンル, seed, Options) で決まる。
+    /// 使い回す曲は 1 プロセスで数千曲あり、写しの分だけ常駐メモリが増える
     pub(crate) fn generate(
         genre: impl Into<&'static GenreDef>,
         seed: u64,
@@ -134,8 +135,18 @@ mod compose {
             .entry((genre as *const GenreDef as usize, seed))
             .or_default()
             .clone();
-        cell.get_or_init(|| generate_draft(genre, seed, opts))
-            .clone()
+        cell.get_or_init(|| {
+            // 使い回すと「同じ seed で 2 回作ると同じ譜面」の検査が同じ写しどうしを比べて素通りになるので、
+            // 初めての曲はここで 2 回作曲して比べる (使い回すすべての曲で決定性を見る)
+            let d = generate_draft(genre, seed, opts);
+            assert!(
+                d == generate_draft(genre, seed, opts),
+                "{} seed {seed}: 2 回作曲すると違う譜面",
+                genre.id
+            );
+            d
+        })
+        .clone()
     }
 
     // 分ける前の compose.rs の非公開の `use` (ジャンル専用の検査が `use crate::compose::*` で拾っていたもの)
