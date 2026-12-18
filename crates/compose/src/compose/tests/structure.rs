@@ -442,6 +442,16 @@ fn climax_alignment() {
             let (last, before): (Vec<&(i32, usize, f64, f64)>, Vec<_>) =
                 c.drops.iter().partition(|d| d.1 >= row as usize);
             let m = last.iter().map(|d| d.2).sum::<f64>() / last.len().max(1) as f64;
+            // ユーロビートの落ちサビのある最後のサビは、フル編成の後半の厚みが前のどのドロップ (リフを含む) 以上
+            if let Some(full) = quiet_sabi_full_density(g, seed, &s) {
+                let d = section_density(&s);
+                let drops: Vec<usize> = (0..d.len())
+                    .filter(|&i| s.sections[i].kind == SectionKind::Drop)
+                    .collect();
+                let (_, before) = drops.split_last().unwrap();
+                thick += before.iter().all(|&i| full >= d[i]) as usize;
+                continue;
+            }
             thick +=
                 (c.last_thickest || last.len() > 1 && before.iter().all(|d| m >= d.2)) as usize;
         }
@@ -782,6 +792,32 @@ fn genre_cap_in_recent_songs() {
 
 /// セクションごとの密度: 1 小節あたりの鳴っているトラック数 (音量 0・メロディ・変わり目の FX は除く。4/4 拍子の譜面用)
 pub(super) fn section_density(s: &Score) -> Vec<f64> {
+    let layers = bar_layers(s);
+    s.sections
+        .iter()
+        .map(|x| {
+            let r = x.at as usize - 1..(x.at + x.bars) as usize - 1;
+            layers[r.clone()].iter().sum::<usize>() as f64 / r.len() as f64
+        })
+        .collect()
+}
+
+/// ユーロビートの転調しない曲の最後のサビは前半が落ちサビ (docs/genres/eurobeat.md 12 章)。山はフル編成に戻った後半なので、
+/// 最後のサビの厚みは後半 [m, 終わり) の小節で量る (`section_density` と同じ数え方)。落ちサビの無い曲は None
+fn quiet_sabi_full_density(g: Genre, seed: u64, s: &Score) -> Option<f64> {
+    if g != Genre::Eurobeat {
+        return None;
+    }
+    let p = plan_for(g.def(), seed, &Options::default());
+    let (a, m) = crate::compose::genre::eurobeat::quiet_last_sabi_bars(&p)?;
+    let end = p.secs.iter().find(|x| x.at == a)?.end();
+    let layers = bar_layers(s);
+    let r = m as usize - 1..end as usize - 1;
+    Some(layers[r.clone()].iter().sum::<usize>() as f64 / r.len() as f64)
+}
+
+/// 小節ごとの鳴っているトラック数 (`section_density` の数え方)
+fn bar_layers(s: &Score) -> Vec<usize> {
     let nb = s.bars as usize;
     let mut layers = vec![0usize; nb];
     let fx = [
@@ -807,13 +843,7 @@ pub(super) fn section_density(s: &Score) -> Vec<f64> {
             *l += o as usize;
         }
     }
-    s.sections
-        .iter()
-        .map(|x| {
-            let r = x.at as usize - 1..(x.at + x.bars) as usize - 1;
-            layers[r.clone()].iter().sum::<usize>() as f64 / r.len() as f64
-        })
-        .collect()
+    layers
 }
 
 /// エネルギーカーブ (docs/structure.md): ジャンルごとにカーブの型が 4 種以上 (チップは 3 種以上) 出る。
@@ -832,7 +862,15 @@ fn form_energy_curve() {
             let p = plan_for(g.def(), seed, &Options::default());
             let s = generate(g, seed, &Options::default());
             arcs.insert(format!("{:?}", p.arc));
-            let d = section_density(&s);
+            let mut d = section_density(&s);
+            // ユーロビートの落ちサビのある最後のサビ: 前半は意図して薄いので、山の厚みはフル編成の後半で量る
+            // (docs/genres/eurobeat.md 12 章)
+            if let Some(full) = quiet_sabi_full_density(g, seed, &s) {
+                let i = (0..d.len())
+                    .rfind(|&i| s.sections[i].kind == SectionKind::Drop)
+                    .unwrap();
+                d[i] = full;
+            }
             if !g.def().form_templates.is_empty() {
                 let e: Vec<Option<(u8, u8)>> =
                     p.secs.iter().map(|x| x.tpl.map(|t| t.energy)).collect();

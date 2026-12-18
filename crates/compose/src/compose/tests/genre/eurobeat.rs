@@ -798,3 +798,74 @@ fn eurobeat_lift_pickup() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 転調しない曲の最後のサビの前半 8 小節は落ちサビ (docs/genres/eurobeat.md 12 章、issue #14 の指摘 2): キック・ベース・ブラスが
+/// 無く、主旋律とパッドは鳴り、最後の 4 小節にスネアロール。後半 8 小節はキック・ベース・ブラスが戻る。上げる転調のある曲は
+/// 落ちサビにせず、最後のサビの頭からキック・ベースが鳴る。40 曲。`--nocapture` で数を出す
+#[test]
+fn eurobeat_quiet_last_sabi() {
+    use crate::compose::genre::eurobeat::quiet_last_sabi_bars;
+    use crate::compose::harmony::ModKind;
+    let mut bad = vec![];
+    let (mut quiet, mut lifted) = (0, 0);
+    for seed in 1..=40 {
+        let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let p = plan_for(Genre::Eurobeat.def(), seed, &Options::default());
+        let last = p.secs.iter().rfind(|x| x.part == Part::Drop).unwrap();
+        let lift = p.mods.iter().any(|m| m.kind == ModKind::Lift);
+        // 小節 [a, e) に頭のある音の数
+        let hits = |t: &str, a: u32, e: u32| {
+            let (a, e) = ((a - 1) as f64 * 4.0, (e - 1) as f64 * 4.0);
+            stats::expand(&s, t)
+                .iter()
+                .filter(|v| v.beat >= a - 1e-6 && v.beat < e - 1e-6)
+                .count()
+        };
+        let q = quiet_last_sabi_bars(&p);
+        lifted += lift as usize;
+        quiet += q.is_some() as usize;
+        match (lift, q) {
+            (false, Some((a, m))) => {
+                if a != last.at || m != a + 8 {
+                    bad.push(format!(
+                        "{seed}: 落ちサビの位置 {a}..{m} (最後のサビ {})",
+                        last.at
+                    ));
+                }
+                for t in ["kick", "bass", "chords", "hat"] {
+                    if hits(t, a, m) > 0 {
+                        bad.push(format!("{seed}: 落ちサビに {t}"));
+                    }
+                }
+                for t in ["kick", "bass", "chords"] {
+                    if hits(t, m, last.end()) == 0 {
+                        bad.push(format!("{seed}: 後半に {t} が無い"));
+                    }
+                }
+                if hits("lead", a, m) == 0 || hits("pad", a, m) == 0 {
+                    bad.push(format!("{seed}: 落ちサビに主旋律・パッドが無い"));
+                }
+                // 4 分 → 32 分のロール (4 + 8 + 16 + 32 打)
+                if hits("snare", m - 4, m) < 60 {
+                    bad.push(format!(
+                        "{seed}: 戻る前のロール {}",
+                        hits("snare", m - 4, m)
+                    ));
+                }
+            }
+            (true, None) => {
+                for t in ["kick", "bass"] {
+                    if hits(t, last.at, last.at + 8) == 0 {
+                        bad.push(format!("{seed}: 転調する曲の最後のサビの頭に {t} が無い"));
+                    }
+                }
+            }
+            _ => bad.push(format!("{seed}: 転調 {lift} と落ちサビ {q:?} が合わない")),
+        }
+    }
+    println!("落ちサビ {quiet} / 40・転調する曲 {lifted}");
+    if quiet == 0 || lifted == 0 {
+        bad.push(format!("落ちサビ {quiet}・転調する曲 {lifted}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

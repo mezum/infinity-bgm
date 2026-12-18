@@ -324,7 +324,8 @@ const S: FormSec = FormSec::DEFAULT;
 /// B メロは 8 + 8 (旋律の素材が 8 小節。以前の文法もリフ・A メロを 8 小節ずつ続けた)、32 小節のサビは 16 + 16。
 /// 中身は以前の実装のまま (リフ = シンセリフのトラック、サビの厚いリード、キメ、ベースの型)。B メロ → サビの無音は以前の
 /// `FormDef::gap` (0.25。最後のサビの前はキメ)。最後のサビの後のリフは引き算 (`Trick::Strip`) の印で山に数えない (最後のサビを
-/// 最も厚い山に) が、抜かれたベース・ブラス・パッドは `last_riff_fill` で戻してフル編成で鳴らす (docs/genres/eurobeat.md 10 章)
+/// 最も厚い山に) が、抜かれたベース・ブラス・パッドは `last_riff_fill` で戻してフル編成で鳴らす (docs/genres/eurobeat.md 10 章)。
+/// 転調しない曲は「サビ (ラスト)」の前半 8 小節を落ちサビにする (`quiet_last_sabi`。12 章)
 const FORMS: &[FormTemplate] = &[FormTemplate {
     weight: 1.0,
     arc: Arc::Two,
@@ -786,6 +787,77 @@ fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
         for s in p.secs.iter().filter(|s| s.part == BMelo) {
             b.put("pno", "pno_comp", s.at, s.bars / 2);
         }
+    }
+    quiet_last_sabi(b, p);
+}
+
+/// 最後のサビの前半を落ちサビにする小節数
+const QUIET_BARS: u32 = 8;
+/// 落ちサビで抜くトラック: ドラム (キック・スネア / クラップ・ハット・パーカッション)・ベース・刻む伴奏 (ブラス・パワーコード・
+/// ストリングスのスタッカート)。主旋律 (と層)・パッド・アルペジオは残す
+const QUIET_CUT: [&str; 9] = [
+    "kick", "snare", "hat", "ohat", "perc", "bass", "chords", "gtr2", "str",
+];
+/// 頭の 1 小節だけ残すトラック: 直前の合いの手・キメを受けるオケヒ・クラッシュ・打撃の 1 発 (「ドン」と着地してから引く)
+const QUIET_HEAD: [&str; 3] = ["orch", "crash", "impact"];
+
+/// 落ちサビにする最後のサビの (頭, フル編成に戻る小節): 上げる転調の無い曲で、サビ 2 と直結した最後のサビ
+/// (docs/genres/eurobeat.md 12 章)。転調する曲は転調の前の駆け上がり・キメのまま (None)
+pub fn quiet_last_sabi_bars(p: &Plan) -> Option<(u32, u32)> {
+    use crate::compose::harmony::ModKind;
+    let i = p.secs.iter().rposition(|s| s.part == Part::Drop)?;
+    let s = &p.secs[i];
+    let direct = i > 0 && p.secs[i - 1].part == Part::Drop;
+    let lifts = p.mods.iter().any(|m| m.kind == ModKind::Lift);
+    (direct && !lifts && s.bars >= 2 * QUIET_BARS).then_some((s.at, s.at + QUIET_BARS))
+}
+
+/// 転調しない曲の最後のサビの前半 8 小節を落ちサビ風にする (ユーザーの決定 2026-12-19、issue #14 の指摘 2。
+/// docs/genres/eurobeat.md 12 章): サビ 2 と同じサビが 32 小節続いて聞こえないよう、ドラム・ベース・刻む伴奏を抜いて
+/// 主旋律・パッド・アルペジオだけで歌い、最後の 4 小節はスネアロール (4 分 → 32 分、音量とハイパスを上げる) とライザーで
+/// 後半のフル編成へ渡す (戻る小節の頭にクラッシュ)。以前の文法の落ちサビ (`Part::Quiet`) と j-core の `Trick::Roll` と同じ形。
+/// 楽器を足し終えた後 (`Hooks::instruments` の最後) に抜く。乱数は使わない
+fn quiet_last_sabi(b: &mut Builder, p: &Plan) {
+    let Some((a, m)) = quiet_last_sabi_bars(p) else {
+        return;
+    };
+    let cuts = QUIET_CUT
+        .iter()
+        .map(|&t| (t, a))
+        .chain(QUIET_HEAD.iter().map(|&t| (t, a + 1)));
+    for (name, from) in cuts {
+        crate::compose::form::cut(b, name, from, m);
+        // 小節の途中で始まる配置 (フィル・アプローチ) も抜く
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == name) {
+            t.clips
+                .retain(|pl| pl.param.is_some() || !(from..m).contains(&pl.at.bar));
+        }
+    }
+    if b.has("snare") {
+        // 4 分 → 8 分 → 16 分 → 32 分を 1 小節ずつ。std の `roll` (最後の 1 拍は休符) と違い、32 分は小節の終わりまで
+        // 詰めて後半の頭へ繋ぐ (サビの途中の小節なので、2・4 拍目のスネアの決まり `drum_grooves_keep_type` を保つ)
+        let roll = format!(
+            "x:4{} | x:8{} | x:16{} | x:32{}",
+            " x".repeat(3),
+            " x".repeat(7),
+            " x".repeat(15),
+            " x".repeat(31)
+        );
+        let roll = b.notes("euro_quiet_roll", &roll);
+        let vol = b.tracks.iter().find(|t| t.name == "snare").unwrap().volume;
+        b.put("snare", &roll, m - 4, 4);
+        b.ramp("snare", "volume", m - 4, 4, 0.12, 0.3, false);
+        b.ramp("snare", "fx.filter.cutoff", m - 4, 4, 300.0, 4000.0, true);
+        b.hold("snare", "volume", m, vol);
+        b.hold("snare", "fx.filter.cutoff", m, 200.0);
+    }
+    if b.has("riser") {
+        let r = crate::compose::riser(b, 4);
+        b.put("riser", &r, m - 4, 1);
+        b.sweep("riser", "fx.phaser.freq", m - 4, 4, 400.0, 6000.0);
+    }
+    if b.has("crash") {
+        b.put("crash", "hit", m, 1);
     }
 }
 
