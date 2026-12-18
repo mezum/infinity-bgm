@@ -280,6 +280,9 @@ pub const DEF: GenreDef = GenreDef {
     space: Some(&SPACE),
     // 構成は表の雛形 (構成の回答 2 回目「3. Minimal Techno」。docs/genres/minimal-techno.md 14 章)
     form_templates: FORMS,
+    // セットアップは続くイントロ (クリック & キック) の行に合わせ、ベースを鳴らさない。サブベースはヴァース 1 で初めて入る
+    // (issue #6 の案 A)
+    setup_follow: true,
     ..GenreDef::DEFAULT
 };
 
