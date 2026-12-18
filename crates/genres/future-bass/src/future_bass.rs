@@ -4,8 +4,8 @@
 //! 明るい和音を [`MAIN_CHOP`] の型で刻み、上の音が主旋律 ([`melody_tops`])。サブベースも同じ打点。ステップ型 LFO のスウェルで
 //! 膨らむ。キックでは沈めない)。主旋律はその上のトップノートのフック
 //! (頭のピッチが上がるリード)。編曲は 4 つ打ちの `dance_section` で組み、[`half_time`] がドロップ・ヴァースなど
-//! (ビルドと、前後の曲と重ねるセットアップ・イントロ・アウトロ以外) をハーフタイム (キック 1 拍目、スネア 3 拍目) に
-//! 差し替える。future-bass のドラムはユーザーの仕様 (docs/genres/future-bass.md 12・13 章) に合わせ、キックは 1 拍目 +
+//! (ビルド以外。セットアップ・イントロ・アウトロはキックとベースを抜き、残したハット・クラップをハーフタイムに。issue #7) を
+//! ハーフタイム (キック 1 拍目、スネア 3 拍目) に差し替える。future-bass のドラムはユーザーの仕様 (docs/genres/future-bass.md 12・13 章) に合わせ、キックは 1 拍目 +
 //! 主旋律の発音に合わせて小節ごとに ([`kick_steps`]。区切りに連打)、ハットは刻みと休符の型 ([`FB_HATS`]・[`FB_HAT_ROLLS`])、
 //! 3 拍目にスネアを重ねる ([`FB_SNARES`])。ハーフタイムとハットのロール ([`HAT_BASES`]・[`HAT_ROLLS`]) は
 //! trap が借りる共通の部品 (`super::future_bass::{half_time, hat_rolls}`。ハットの 2 つの表はいまは trap だけが使う)。
@@ -98,9 +98,10 @@ pub const DEF: GenreDef = GenreDef {
                 (Valley::FakeBuild, 0.15),
             ],
         }),
+        // イントロ・アウトロはドラムを抜く (雛形の `plays`。issue #7) ので、ドラムから始める型 (パッドが後半だけ) と
+        // ドラムだけ残す型 (抜くと無音) は使わない
         intros: &[
             (IntroKind::Standard, 0.3),
-            (IntroKind::DrumsFirst, 0.25),
             (IntroKind::FilterOpen, 0.25),
             (IntroKind::Teaser, 0.2),
         ],
@@ -108,7 +109,6 @@ pub const DEF: GenreDef = GenreDef {
         outros: &[
             (OutroKind::Strip, 0.25),
             (OutroKind::FilterClose, 0.25),
-            (OutroKind::BeatOnly, 0.2),
             (OutroKind::Motif, 0.15),
             (OutroKind::Ambient, 0.15),
         ],
@@ -295,6 +295,9 @@ pub const DEF: GenreDef = GenreDef {
         pad: true,
         bass: false,
     },
+    // セットアップは続くイントロの行に合わせる (4 つ打ちのキックとベースを鳴らさず、パッドを頭から。型 2 はハーフタイムのハット。
+    // issue #7、ユーザーの決定 2026-12-19)
+    setup_follow: true,
     // ビルドの最後の 1 拍〜1 小節の無音 (ユーザーの決定 2)
     silence_max: 4,
     ..GenreDef::DEFAULT
@@ -1601,7 +1604,23 @@ const SPACE: SpaceDef = SpaceDef {
     ..SPACE_CALM
 };
 
-use crate::compose::form::{FormSec, FormTemplate, Half};
+use crate::compose::form::{FormSec, FormTemplate, Half, Role};
+
+/// 型 1 のイントロ: キック抜き。豊かなコード (プラック・鍵盤)・薄い FX (表。ドラムとベースを抜く。issue #7)
+const INTRO_CHORDS: &[Role] = &[Role::Chords, Role::Lead, Role::Arp, Role::Fx];
+/// 型 2 のイントロ: プラック・アルペジオと薄いビート (キックとベースを抜き、ハーフタイムのハットと 3 拍目のクラップ)
+const INTRO_BEAT: &[Role] = &[
+    Role::Hat,
+    Role::Clap,
+    Role::Chords,
+    Role::Lead,
+    Role::Arp,
+    Role::Fx,
+];
+/// 型 1 のアウトロ: ドラム (とベース・主旋律) を抜き、コードの残響で静かに終わる
+const OUTRO_CHORDS: &[Role] = &[Role::Chords, Role::Fx];
+/// 型 2 のアウトロ: プラックと和音で終わる (ドラムとベースを抜く)
+const OUTRO_PLUCK: &[Role] = &[Role::Chords, Role::Lead, Role::Arp, Role::Fx];
 
 const S: FormSec = FormSec::DEFAULT;
 
@@ -1637,8 +1656,8 @@ fn halve_hats(b: &mut Builder, p: &Plan) {
 const STOP: &[(u8, f64)] = &[(4, 0.4), (2, 0.4), (1, 0.2)];
 
 /// 構成の雛形 (構成の回答 5 回目「1. Future Bass」の表。docs/genres/future-bass.md 18 章)。型 1・型 2 の割合 (約 80 / 20 %)。
-/// ビルド 2 の「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。イントロ・アウトロの中身は今のまま (`plays` を書かない。
-/// 前後の曲と重ねる 4 つ打ちの素材なので、表のエネルギー 2 に対して上限を 3 に)。
+/// ビルド 2 の「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。イントロ・アウトロは表のとおり 4 つ打ちをやめ、
+/// `plays` でキック (とベース) を抜く (issue #7、ユーザーの決定 2026-12-19。セットアップも続く行に合わせる `setup_follow`)。
 /// ドロップ 2 の作り変え: 前半は和音のうねりを速く ([`lfo_phrases`])。後半にリードをオクターブ上げてアルペジオを加える点は
 /// 今の編曲がすでにしている (1 オクターブ上の重ね `lead2` は最後のドロップの後半 (16 小節の行は全体)、アルペジオはどのドロップにも頭から)
 const FORMS: &[FormTemplate] = &[
@@ -1651,7 +1670,8 @@ const FORMS: &[FormTemplate] = &[
                 part: Part::Intro,
                 name: "イントロ (コード / プラック)",
                 bars: &[(8, 0.6), (16, 0.4)],
-                energy: (2, 3),
+                energy: (2, 2),
+                plays: Some(INTRO_CHORDS),
                 ..S
             },
             FormSec {
@@ -1707,7 +1727,8 @@ const FORMS: &[FormTemplate] = &[
                 part: Part::Outro,
                 name: "アウトロ",
                 bars: &[(8, 0.7), (16, 0.3)],
-                energy: (2, 3),
+                energy: (2, 2),
+                plays: Some(OUTRO_CHORDS),
                 ..S
             },
         ],
@@ -1722,6 +1743,7 @@ const FORMS: &[FormTemplate] = &[
                 name: "イントロ",
                 bars: &[(8, 0.7), (16, 0.3)],
                 energy: (2, 3),
+                plays: Some(INTRO_BEAT),
                 ..S
             },
             FormSec {
@@ -1776,7 +1798,8 @@ const FORMS: &[FormTemplate] = &[
                 part: Part::Outro,
                 name: "アウトロ",
                 bars: &[(8, 0.8), (16, 0.2)],
-                energy: (2, 3),
+                energy: (2, 2),
+                plays: Some(OUTRO_PLUCK),
                 ..S
             },
         ],

@@ -3,7 +3,7 @@
 use super::super::super::common::*;
 use crate::compose::*;
 
-/// フューチャーベースの曲全体の音量: seed 1〜12 を描画し、RMS が -17〜-14 dBFS、peak がリミッタの天井 (-1 dBFS) に届く (-1.3 dBFS 以上)、
+/// フューチャーベースの曲全体の音量: seed 1〜12 を描画し、RMS が -18〜-14 dBFS (導入・アウトロのドラムを抜いたので下限 -18。`rms_floor`)、peak がリミッタの天井 (-1 dBFS) に届く (-1.3 dBFS 以上)、
 /// モノラル化 -1.5 dB 以内、NaN 無し。曲ごとのばらつきは 2 dB 以内
 #[test]
 fn future_bass_loudness() {
@@ -22,7 +22,11 @@ fn future_bass_loudness() {
         println!(
             "seed {seed}: RMS {rms:.2} / peak {peak:.2} dBFS / モノラル化 {mono:.2} dB / NaN {nan}"
         );
-        if !(-17.0..=-14.0).contains(&rms) || peak < -1.3 || mono < -1.5 || nan > 0 {
+        if !(rms_floor(Genre::FutureBass)..=-14.0).contains(&rms)
+            || peak < -1.3
+            || mono < -1.5
+            || nan > 0
+        {
             bad.push(format!(
                 "seed {seed}: RMS {rms:.1} / peak {peak:.1} / モノ {mono:.2} / NaN {nan}"
             ));
