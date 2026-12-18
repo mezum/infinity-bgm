@@ -395,18 +395,26 @@ pub(super) fn shape_phrase(
 #[test]
 fn upper_shapes_sane() {
     use crate::compose::internals::sound::uppers::TABLE;
+    // 元の音 (素) は (トラック, プリセット) ごとに 1 回だけ描画する
+    let bases: Vec<Vec<f32>> = std::thread::scope(|sc| {
+        let hs: Vec<_> = TABLE
+            .iter()
+            .map(|&(t, p, _)| crate::test_jobs::spawn(sc, move || shape_phrase(t, p, None)))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
     let bad: Vec<String> = std::thread::scope(|sc| {
         let hs: Vec<_> = TABLE
             .iter()
-            .flat_map(|(t, p, xs)| xs.iter().map(move |x| (*t, *p, x)))
-            .map(|(t, p, x)| {
+            .zip(&bases)
+            .flat_map(|((t, p, xs), z)| xs.iter().map(move |x| (*t, *p, x, z)))
+            .map(|(t, p, x, z)| {
                 crate::test_jobs::spawn(sc, move || {
                     let y = shape_phrase(t, p, Some(x));
                     let r = rms_db(&y) + 20.0 * (x.gain as f64).log10();
-                    let z = shape_phrase(t, p, None);
-                    let base = rms_db(&z);
+                    let base = rms_db(z);
                     let pk = |v: &[f32]| v.iter().fold(0f32, |m, v| m.max(v.abs()));
-                    let (peak, bp) = (pk(&y) * x.gain, pk(&z));
+                    let (peak, bp) = (pk(&y) * x.gain, pk(z));
                     let ok = y.iter().all(|v| v.is_finite())
                         && r > -45.0
                         && peak <= bp.max(0.88)
