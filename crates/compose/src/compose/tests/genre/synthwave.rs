@@ -391,6 +391,8 @@ fn synthwave_spec() {
     let (mut outro_notes, mut accents) = ((0, 0), (0u32, 0u32));
     let (mut builds, mut breaks) = ((0u32, 0u32), (0u32, 0u32));
     let mut where_: BTreeMap<String, usize> = BTreeMap::new();
+    let mut verse32 = (0u32, 0u32);
+    let mut silent: BTreeMap<bool, u32> = BTreeMap::new();
     let mut bad = vec![];
     for seed in 1..=n {
         let s = generate(Genre::Synthwave, seed, &Options::default());
@@ -452,6 +454,53 @@ fn synthwave_spec() {
                         x.at
                     ));
                 }
+            }
+        }
+        // issue #15 (docs/genres/synthwave.md 16.3): 器楽型の 32 小節のヴァースは後半 16 小節に主題の断片 (鍵盤)。前半・
+        // 16 小節のヴァース・歌もの型の A メロには鍵盤が無い。最初のサビの前の主旋律の無い小節の連なりは 40 (16 小節のヴァース
+        // の曲の最長 = セットアップ 8 + イントロ 16 + ヴァース 16) まで
+        let bar = |e: &stats::Ev| (e.beat / 4.0) as u32 + 1;
+        let keys: Vec<u32> = stats::expand(&s, "keys").iter().map(bar).collect();
+        for x in s
+            .sections
+            .iter()
+            .filter(|x| x.name.starts_with("verse") || x.name.starts_with("A melo"))
+        {
+            let long = !song && x.bars >= 32;
+            let h = x.at + if long { x.bars - 16 } else { x.bars };
+            let count = |lo: u32, hi: u32| keys.iter().filter(|b| (lo..hi).contains(b)).count();
+            let (a, b) = (count(x.at, h), count(h, x.at + x.bars));
+            if long {
+                verse32.0 += 1;
+                verse32.1 += (0..4).all(|k| count(h + 4 * k, h + 4 * k + 4) > 0) as u32;
+            }
+            if a > 0 || long && (0..4).any(|k| count(h + 4 * k, h + 4 * k + 4) == 0) {
+                bad.push(format!(
+                    "{seed}: {} ({} 小節) の鍵盤 前半 {a}・後半 {b}",
+                    x.name, x.bars
+                ));
+            }
+        }
+        if let Some(d) = s.sections.iter().find(|x| x.name.starts_with("drop")) {
+            let mel: BTreeSet<u32> = ["lead", "keys", "vox", "sax", "stab_loop"]
+                .iter()
+                .flat_map(|t| stats::expand(&s, t))
+                .map(|e| bar(&e))
+                .collect();
+            let (mut run, mut most) = (0, 0);
+            for b in 1..d.at {
+                run = if mel.contains(&b) { 0 } else { run + 1 };
+                most = most.max(run);
+            }
+            let long = !song
+                && s.sections
+                    .iter()
+                    .any(|x| x.name.starts_with("verse") && x.bars >= 32);
+            *silent.entry(long).or_default() = silent.get(&long).copied().unwrap_or(0).max(most);
+            if most > 40 {
+                bad.push(format!(
+                    "{seed}: 最初のサビの前に主旋律の無い小節が {most} 続く"
+                ));
             }
         }
         let has_sax = s.tracks.iter().any(|t| t.name == "sax");
@@ -592,6 +641,16 @@ fn synthwave_spec() {
         "タムロールのビルド (スネアロール無し) {} / {}・タムのフィルとライザーのある間奏 → 大サビ {} / {}",
         builds.1, builds.0, breaks.1, breaks.0
     );
+    println!(
+        "器楽型の 32 小節のヴァースで後半 16 小節の 4 小節ごとに鍵盤 {} / {}・最初のサビの前に主旋律の無い最長の小節 (32 小節のヴァースの器楽型 / ほか) {:?} / {:?}",
+        verse32.1,
+        verse32.0,
+        silent.get(&true),
+        silent.get(&false)
+    );
+    if verse32.0 == 0 {
+        bad.push("器楽型の 32 小節のヴァースが無い".into());
+    }
     if builds.0 == 0 || breaks.0 == 0 {
         bad.push(format!(
             "ビルド {builds:?}・間奏 → 大サビ {breaks:?} が無い"

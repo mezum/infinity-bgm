@@ -1006,6 +1006,9 @@ pub enum Tease {
     HalfTime,
     /// 後半に主題の断片を鍵盤で鳴らす (トランス)
     Fragment,
+    /// 32 小節以上のヴァースだけ、後半 16 小節に主題の頭の 1 小節を 4 小節ごとに鍵盤で鳴らす (シンセウェーブの器楽型。
+    /// 最初のサビまで主旋律が長く無い曲。docs/genres/synthwave.md 16.3)
+    Long,
 }
 
 #[derive(Debug, Clone, Copy, serde::Deserialize)]
@@ -2248,6 +2251,24 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         let v = tease(rng, st, h, &base, BAR, at, half as i32);
                         mel.add("keys", "tease", &shift(&v, -at, 0), at, half, 2 * BAR, oct);
                     }
+                    // 長いヴァースの後半 16 小節: 主題の頭の 1 小節を 4 小節ごとに (乱数は別系列)。clip は 2 小節 (音の無い単位は
+                    // 置かれない。鳴る小節がセクションの半分未満なので、主旋律の出ている間の伴奏の下げ (`sound::balance`) は掛からない)
+                    Verse if p.genre.arrange.verse_tease == Tease::Long && s.bars >= 32 => {
+                        let at = s.t() + (s.bars - 16) as i32 * BAR;
+                        let mut r = Rng::new(p.seed, "verse-tease");
+                        let v: Vec<Note> = (0..4)
+                            .flat_map(|k| tease(&mut r, st, h, &base, BAR, at + 4 * k * BAR, 1))
+                            .collect();
+                        mel.add(
+                            "keys",
+                            VERSE_TEASE,
+                            &shift(&v, -at, 0),
+                            at,
+                            16,
+                            2 * BAR,
+                            oct,
+                        );
+                    }
                     _ => {}
                 }
             }
@@ -2780,6 +2801,8 @@ const ROLL_MATERIAL: &str = stats::ROLL_PREFIX;
 const ROLL_VEL: (f64, f64) = (70.0, 110.0);
 /// ロールのあるビルドの vox (ロングトーン) の強さ (-3.1 dB。ロールを主役にする)
 const ROLL_VOX_VEL: u8 = 70;
+/// 長いヴァースの主題の断片 ([`Tease::Long`]) の素材名 (clip の名前の頭。強弱の揺らぎは専用の系列: `sound::expression`)
+pub const VERSE_TEASE: &str = "vtease";
 
 /// ハモリの最低音 (MIDI)。これより下は厚いリードで濁るので重ねない
 const HARM_FLOOR: i32 = 55;
