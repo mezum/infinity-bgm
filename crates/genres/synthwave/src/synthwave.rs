@@ -426,7 +426,7 @@ const FORMS: &[FormTemplate] = &[
                 energy: (2, 2),
                 ..S
             },
-            // スネアロールに、最後の小節のゲートリバーブのタムの下行を重ねる (`verse_beat`)
+            // スネアロールの代わりにゲートリバーブのタムロール (`verse_beat`。issue #15)
             FormSec {
                 part: Part::Build,
                 name: "ビルド (タムロール)",
@@ -646,14 +646,57 @@ pub fn verse_beat(b: &mut Builder, p: &Plan) {
     for bar in toms {
         b.put("toms", "fill_sw_tom", bar, 1);
     }
-    // 器楽型のビルドはタムロールで戻る (構成の回答の型 1 ではゲートリバーブのかかったタムロール): ビルドの最後の小節に
-    // タムの下行を重ねる (スネアロールはそのまま)
-    if riff_song(p) && !p.genre.form_templates.is_empty() {
+    // 器楽型のビルドはタムロール (構成の回答の型 1「ビルド (タムロール)」。issue #15): 共通のビルドのスネアロール (32 分まで
+    // 詰めてピッチを 7 半音上げる EDM 式) とその音量・フィルタ・ピッチのランプを外し、同じ長さ (最後の 8 小節まで) の
+    // タムロールに替える。ライザーはそのまま。転調の直前ならスネアのフィル (転調をドラムで知らせる) も残す
+    if p.genre.form.shape == super::Shape::Progressive {
         for s in p.secs.iter().filter(|s| s.part == Part::Build) {
-            b.put("toms", "fill_sw_tom", s.end() - 1, 1);
+            let (a, e) = (s.at, s.end());
+            let snare = b.tracks.iter_mut().find(|t| t.name == "snare").unwrap();
+            snare.clips.retain(|c| !(a..e).contains(&c.at.bar));
+            let n = s.bars.min(8);
+            tom_roll(b, p, e - n, n);
+            if p.mods.iter().any(|m| m.bar == e) {
+                b.put("snare", "fill", e - 1, 1);
+            }
+        }
+    }
+    // 歌もの型 (型 2) の間奏 → 大サビ: ドラムの無い間奏から何も無しで入っていたので、最後の 2 小節にゲートリバーブのタムの
+    // フィル、最後の 4 小節にライザー (ノイズのスイープ) を必ず置く (表の行は足さない。issue #15)
+    if p.genre.form.shape == super::Shape::Song {
+        for w in p.secs.windows(2) {
+            if w[0].part == Part::Break && w[1].part == Part::Drop {
+                let e = w[0].end();
+                tom_roll(b, p, e - 2, 2);
+                let r = crate::compose::riser(b, 4);
+                b.put("riser", &r, e - 4, 1);
+                b.sweep("riser", "fx.phaser.freq", e - 4, 4, 400.0, 6000.0);
+            }
         }
     }
     intro_arp(b, p);
+}
+
+/// ゲートリバーブのタムロール (`n` 小節、`at` から): 4 分 → 8 分 → 16 分と詰め、最後の小節は 16 分で高い方から
+/// 下りる (80 年代のタムのフィル)。音量を上げていき、次のセクションの頭で戻す
+fn tom_roll(b: &mut Builder, p: &Plan, at: u32, n: u32) {
+    let bars: Vec<&str> = (0..n)
+        .map(|i| match (i + 1 == n, i * 4 / n) {
+            (true, _) => "8:16 8 8 8 5 5 5 5 3 3 3 3 1 1 1 1@120",
+            (_, 0) => "8:4 5 8 5",
+            (_, 1) => "8:8 5 8 5 8 5 8 5",
+            _ => "8:16 8 5 5 8 8 5 5 8 8 5 5 8 8 5 5",
+        })
+        .collect();
+    // 名前の fill_ は 4 小節の格子の検査で飾り扱い
+    let clip = b.notes(&format!("fill_sw_tom_roll{n}"), &bars.join(" | "));
+    b.put("toms", &clip, at, n);
+    // 音量のランプは 4 小節の格子から (2 小節のフィルは最後の 4 小節のランプの後半で鳴る)
+    let (e, r) = (at + n, n.max(4));
+    b.ramp("toms", "volume", e - r, r, 0.12, 0.26, false);
+    if e <= p.bars {
+        b.hold("toms", "volume", e, 0.2);
+    }
 }
 
 /// ドラムを抜いたイントロ (雛形の `plays` にアルペジオのある行。表の「アルペジオ」の導入。issue #15): イントロの頭から
