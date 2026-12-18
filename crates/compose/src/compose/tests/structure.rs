@@ -62,9 +62,15 @@ fn generate_roundtrip_and_structure() {
             for w in s.sections.windows(2) {
                 assert_eq!(w[0].at + w[0].bars, w[1].at);
             }
-            // intro の頭からキックが鳴る (ビートが明確)
+            // intro の頭からキックが鳴る (ビートが明確)。セットアップを続く行に合わせてキックを抜くジャンル (`setup_follow`。
+            // issue #7〜#9・#15) は除く
             let kick = s.tracks.iter().find(|t| t.name == "kick").unwrap();
-            assert_eq!(kick.clips[0].at, Pos::START);
+            if !form::setup_cuts(
+                &plan_for(g.def(), seed, &Options::default()),
+                form::Role::Kick,
+            ) {
+                assert_eq!(kick.clips[0].at, Pos::START);
+            }
             // clip の使い回し: 配置数に比べて clip が少なく、巨大な clip が無い
             let placements: usize = s.tracks.iter().map(|t| t.clips.len()).sum();
             assert!(s.clips.len() < placements, "{g:?} {seed}");

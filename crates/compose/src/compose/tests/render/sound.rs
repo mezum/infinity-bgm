@@ -207,7 +207,7 @@ fn break_build_kick_fade() {
                     if bar_rms(a) >= bar_rms(e) - 3.0 {
                         bad.push(format!("{g:?} {seed}: キックがビルドの頭で小さくない"));
                     }
-                    if x.nan > 0 || !(-17.0..=-14.0).contains(&rms) || peak > -0.9 {
+                    if x.nan > 0 || !(rms_floor(g)..=-14.0).contains(&rms) || peak > -0.9 {
                         bad.push(format!("{g:?} {seed}: RMS {rms:.1} peak {peak:.1}"));
                     }
 
@@ -308,7 +308,7 @@ fn master_highs() {
             } else {
                 MIN_4K
             };
-            (hi < min_4k || b[8] > MAX_ULTRA || !(-17.0..=-14.0).contains(&x.rms_db) || x.nan > 0)
+            (hi < min_4k || b[8] > MAX_ULTRA || !(rms_floor(g)..=-14.0).contains(&x.rms_db) || x.nan > 0)
                 .then(|| {
                     format!(
                         "{g:?} {seed}: 4–22k {hi:.1} dB、>22k {:.1} dB、RMS {:.2} dBFS、NaN {}",
@@ -485,7 +485,7 @@ fn step_lfo_loudness() {
         println!("{line}");
         // ソロの基準: peak の増え 3 dB・RMS の減り 4 dB・6 kHz 超の瞬間の最大の増え 6 dB まで (実測は docs/preset_plan.md 5.6)
         if parts.is_empty()
-            || !(-17.0..=-14.0).contains(&x.rms_db)
+            || !(rms_floor(g)..=-14.0).contains(&x.rms_db)
             || x.peak_db > -1.0 + 1e-3
             || x.mono_db < -1.5
             || x.nan > 0

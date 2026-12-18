@@ -185,7 +185,7 @@ pub struct GenreDef {
     /// セットアップのリズムの役 (キック・ハット・クラップ・ベース) を、続くセクション (雛形の行) の `plays` に合わせる (無い役は
     /// 鳴らさない。キックが無ければ `setup.pad` のパッドを頭から)。アウトロの行がキックを抜くなら終わりの合図のキックも鳴らさない。
     /// future-bass・trap の共通のハーフタイム (`parts::future_bass`) はセットアップ・イントロ・アウトロも 4 つ打ちにしない
-    /// (issue #5〜#9・#15。docs/form_per_genre.md 17 章)。既定 false は今まで通り
+    /// (issue #5〜#9・#15。docs/form_per_genre.md 19 章)。既定 false は今まで通り
     pub setup_follow: bool,
     /// ドロップの直前の全体の無音の上限 (拍。ユーザーの決定 2)。既定 2、ジャンルの表に 1 小節の無音があるジャンルは 4
     pub silence_max: u8,

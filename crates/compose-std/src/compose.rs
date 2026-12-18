@@ -4441,7 +4441,14 @@ fn kick_fade_in(b: &mut Builder, p: &Plan, s: &Sec) -> Option<KickFade> {
 /// フィル・キメ・アプローチの飾りは除き、4 小節目の終わりを空けた版 `*_f` は元の型に戻す)
 fn prev_bass(b: &Builder, p: &Plan, s: &Sec) -> Option<String> {
     let i = p.secs.iter().position(|x| x.at == s.at)?;
-    let last = p.secs.get(i.checked_sub(1)?)?.end() - 1;
+    let prev = p.secs.get(i.checked_sub(1)?)?;
+    // 雛形の行がベースを抜くセクションの後は、鳴っていないものとして扱う (`GenreDef::setup_follow` のジャンル。trap のイントロ)
+    if p.genre.setup_follow
+        && form::plays_of(p, prev).is_some_and(|x| !x.contains(&form::Role::Bass))
+    {
+        return None;
+    }
+    let last = prev.end() - 1;
     let t = b.tracks.iter().find(|t| t.name == "bass")?;
     t.clips
         .iter()

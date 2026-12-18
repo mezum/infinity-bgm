@@ -1425,6 +1425,15 @@ pub fn half_of(p: &Plan, s: &Sec) -> Option<(u32, u32, u32)> {
     row_span(p, s)
 }
 
+/// セクション `s` の雛形の `plays` (`half` を持つ行の後半は `Half::plays`)。None は Part の既定の編曲 (雛形の無いセクションも)
+pub fn plays_of(p: &Plan, s: &Sec) -> Option<&'static [Role]> {
+    let t = s.tpl?;
+    match (t.half, half_of(p, s)) {
+        (Some(h), Some((_, mid, _))) if s.at >= mid => h.plays,
+        _ => t.plays,
+    }
+}
+
 /// 雛形の `plays` を読む: `plays` を持つセクションで、そこに無い役のトラックの音の配置を抜く (編曲・旋律・変わり目の後)。
 /// `half` を持つ行は、後半 (行の小節数の半分から) を `Half::plays` で読む。
 /// 足すのはキック抜きの Part (ブレイク・落ちサビ) のキック (4 つ打ち) だけ。
@@ -1505,11 +1514,14 @@ pub fn apply_plays(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// セットアップが鳴らさないリズムの役 (`GenreDef::setup_follow` のジャンルで、続くセクションの雛形の行の `plays` に無い
-/// キック・ハット・クラップ・ベース)。それ以外は false (今まで通り)
+/// セットアップが鳴らさない役 (`GenreDef::setup_follow` のジャンルで、続くセクションの雛形の行の `plays` に無い
+/// キック・ハット・クラップ・ベースと、パッド (`SetupDef::pad`) の和音の役)。それ以外は false (今まで通り)
 pub fn setup_cuts(p: &Plan, r: Role) -> bool {
     p.genre.setup_follow
-        && matches!(r, Role::Kick | Role::Hat | Role::Clap | Role::Bass)
+        && matches!(
+            r,
+            Role::Kick | Role::Hat | Role::Clap | Role::Bass | Role::Chords
+        )
         && p.secs.first().is_some_and(|s| s.part == Setup)
         && p.secs
             .get(1)
