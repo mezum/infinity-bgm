@@ -3836,6 +3836,61 @@ mod tests {
         }
     }
 
+    /// 導入の短い曲・無い曲 (`form::Trick::Setup`。余韻が残る繋ぎで入る曲は 4 小節、切る繋ぎ・最初の曲は無し) へ繋ぐ:
+    /// ミックスイン位置・B の入る位置はセクションから決まり (切る種類はセットアップを飛ばし、無ければ曲頭から)、
+    /// どの種類も最後まで回る (NaN 無し、B は入る位置から鳴る)
+    #[test]
+    fn short_or_no_setup_entry() {
+        use crate::score::SectionKind as S;
+        use TransitionKind as K;
+        let a = sectioned(
+            140.0,
+            &[(S::Setup, 1, 8), (S::Drop, 9, 48), (S::Outro, 57, 8)],
+        );
+        // (曲, ミックスインから続く長さ, 切る種類の入る小節)
+        let short = sectioned(
+            140.0,
+            &[
+                (S::Setup, 1, 4),
+                (S::Intro, 5, 4),
+                (S::Drop, 9, 48),
+                (S::Outro, 57, 8),
+            ],
+        );
+        let none = sectioned(
+            140.0,
+            &[(S::Intro, 1, 8), (S::Drop, 9, 48), (S::Outro, 57, 8)],
+        );
+        for (b, len, clean) in [(short, 8, 4), (none, 8, 0)] {
+            assert_eq!((b.mix_in_bar(), b.mix_in_len()), (0, len));
+            for k in [K::LongMix, K::FilterSweep, K::EchoOut, K::ReverbOut] {
+                assert_eq!(b.entry_bar(k), 0, "{k:?}");
+            }
+            for k in [K::Cut, K::Scratch, K::Roll] {
+                assert_eq!(b.entry_bar(k), clean, "{k:?}");
+            }
+            for k in K::ALL {
+                let mut dj = Dj::new(1);
+                dj.set_transition(Some(k));
+                dj.push(a.clone());
+                dj.seek(a.meta.bars[a.mix_out_bar() - 10] as f64);
+                dj.push(b.clone());
+                let mut buf = [0f32; 256];
+                let mut n = 0;
+                while dj.completed() == 0 {
+                    dj.process(&mut buf);
+                    assert!(buf.iter().all(|v| v.is_finite()), "{k:?}");
+                    if let Some(t) = dj.tr.as_ref().filter(|t| t.entered) {
+                        assert!(t.fb >= -1.0, "{k:?} {clean}: {}", t.fb);
+                    }
+                    n += 1;
+                    assert!(n < 10_000_000, "{k:?} {clean}");
+                }
+                assert_eq!(dj.last_transition().unwrap().kind, k, "{clean}");
+            }
+        }
+    }
+
     // -----------------------------------------------------------------------
     // 音程を保ったテンポの変更 (伸縮)
     // -----------------------------------------------------------------------
