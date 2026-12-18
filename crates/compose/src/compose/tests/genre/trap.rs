@@ -34,7 +34,7 @@ fn half(k: K) -> bool {
 }
 
 /// トラップの形 (20 曲、docs/genres/trap.md): 140〜150 BPM、2:00〜5:00、ドロップとヴァースはハーフタイム
-/// (4 つ打ちのキック `four` が無い)、ビルド・セットアップ・イントロは 4 つ打ちのまま。ドロップのベースは 808 の型で、
+/// (4 つ打ちのキック `four` が無い)、ビルドは 4 つ打ちのまま、セットアップ・イントロ・アウトロにキックは無い (issue #7・#9)。ドロップのベースは 808 の型で、
 /// ハットのロールがある。同じ seed で同じ譜面
 #[test]
 fn trap_shape() {
@@ -55,7 +55,10 @@ fn trap_shape() {
         }
         for (bar, clip) in bars_of(&s, "kick") {
             let Some(x) = sec_of(&s, bar) else { continue };
-            let four = matches!(x.kind, K::Build | K::Setup | K::Intro);
+            let four = x.kind == K::Build;
+            if matches!(x.kind, K::Setup | K::Intro | K::Outro) {
+                bad.push(format!("{seed}: {} の {bar} 小節にキック {clip}", x.name));
+            }
             // ドロップの後半はダブルタイム (4 つ打ち) にしてよい (ユーザーの仕様 11 章の 4。`trap_spec`)
             let late = x.kind == K::Drop && bar >= x.at + x.bars / 2;
             if matches!(x.kind, K::Drop | K::Verse) && clip == "four" && !late {
