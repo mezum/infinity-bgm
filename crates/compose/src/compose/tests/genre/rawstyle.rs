@@ -391,7 +391,7 @@ fn raw_metrics(s: &crate::score::Score) -> Raw {
 }
 
 /// 本場との照合 (30 曲、同じ seed の euphoric と。docs/genres/rawstyle.md 10 章・11 章): 本当のドロップの 4 割以上が主旋律の無い
-/// アンチクライマックスで euphoric より多く (euphoric も 1 回目は全曲アンチクライマックス。docs/genres/euphoric.md 14 章)、ドロップで旋律の鳴る小節が euphoric の 0.75 倍以下、曲全体で旋律の鳴る小節が 0.8 倍以下、
+/// アンチクライマックスで euphoric より多く (euphoric は 3 曲に 1 曲が 1 回目をアンチクライマックスに。docs/genres/euphoric.md 16 章)、ドロップで旋律の鳴る小節が euphoric の 0.75 倍以下、曲全体で旋律の鳴る小節が 0.8 倍以下、
 /// ドロップの全小節でスクリーチが鳴り、キックのロールが 1 曲に 2 小節以上。`--nocapture` で値と旋法の分布を出す
 #[test]
 fn rawstyle_source() {
@@ -434,8 +434,9 @@ fn rawstyle_source() {
     }
     let (r, e) = (sums[0], sums[1]);
     let checks = [
-        // euphoric も構成の雛形で 1 回目のドロップが全曲アンチクライマックス (docs/genres/euphoric.md 14 章) なので、
-        // 以前の「euphoric は 1/4 以下」「旋律の小節 0.6 倍以下」は「rawstyle のほうが多い / 0.75 倍以下」に (rawstyle.md 14 章)
+        // euphoric の構成の雛形で 1 回目のドロップが全曲アンチクライマックスだった時 (docs/genres/euphoric.md 14 章) に、
+        // 以前の「euphoric は 1/4 以下」「旋律の小節 0.6 倍以下」を「rawstyle のほうが多い / 0.75 倍以下」にした (rawstyle.md 14 章)。
+        // いまは 3 曲に 1 曲 (euphoric.md 16 章)
         (
             "アンチクライマックスの割合",
             r.anti / r.drops >= 0.4 && r.anti / r.drops > e.anti / e.drops,

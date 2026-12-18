@@ -293,7 +293,8 @@ pub const DEF: GenreDef = GenreDef {
     }),
     peak_tension: 0.5,
     space: Some(&SPACE),
-    // 構成の雛形 (構成の回答 3 回目「3. Euphoric Hardstyle」の表。docs/genres/euphoric.md 14 章)。型 1 (約 85 %) だけなので 100 %。
+    // 構成の雛形 (構成の回答 3 回目「3. Euphoric Hardstyle」の表。docs/genres/euphoric.md 14・16 章)。ドロップ 1 がクライマックスの型 0.67・
+    // アンチクライマックスの型 0.33 (ユーザーの決定 2026-12-19)。
     // セットアップは 8 小節のドラムのまま (4 つ打ち)。無音は 2 拍まで (表の 1〜2 小節のキック抜きは全体の無音ではないと読んだ)
     form_templates: FORMS,
     ..GenreDef::DEFAULT
@@ -320,17 +321,22 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }
     anti_drone(b, p, &anti);
     build_sub(b, p);
-    // 1 オクターブ上の層 (`lead_oct`) はクライマックス (アンチクライマックスでない本当のドロップの続き) の後半からだけ
-    // (後半で厚くする。docs/genres/euphoric.md 15 章)
-    let climax: Vec<(u32, u32)> = real_drops(p)
-        .into_iter()
-        .filter(|d| !anti.contains(d))
+    // 1 オクターブ上の層 (`lead_oct`) は最後のクライマックス (雛形の行 [`CLIMAX2`]) の後半からだけ (後半で厚くする。
+    // docs/genres/euphoric.md 15 章)。クライマックスから始まる型のドロップ 1 にも置かない (最後の山を厚く。16 章)
+    let last: Vec<&Sec> = p
+        .secs
+        .iter()
+        .filter(|s| s.tpl.is_some_and(|t| t.name == CLIMAX2.name))
         .collect();
-    if let (Some(a), Some(e)) = (climax.first().map(|d| d.0), climax.last().map(|d| d.1)) {
+    if let (Some(a), Some(e)) = (last.first().map(|s| s.at), last.last().map(|s| s.end())) {
         let h = a + (e - a) / 2;
+        let drops = real_drops(p);
         if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "lead_oct") {
-            t.clips
-                .retain(|c| c.param.is_some() || !(a..h).contains(&c.at.bar));
+            t.clips.retain(|c| {
+                c.param.is_some()
+                    || c.at.bar >= h
+                    || !drops.iter().any(|&(x, y)| (x..y).contains(&c.at.bar))
+            });
         }
     }
     let t = b.tracks.iter_mut().find(|t| t.name == "kick").unwrap();
@@ -509,8 +515,8 @@ fn real_drops(p: &Plan) -> Vec<(u32, u32)> {
 }
 
 /// アンチクライマックス (旋律の無い 1 回目のドロップ。ユーザーの仕様 2、docs/genres/euphoric.md 11 章) の (開始小節, 終わりの次の小節)。
-/// 雛形のアンチクライマックスの行 ([`ANTI_ROW`]) のセクション (32 小節なら 16 + 16 の両方)。雛形は全曲が「アンチクライマックス →
-/// クライマックス」(構成の回答。以前の 3〜4 割は上書き。docs/genres/euphoric.md 14 章)
+/// 雛形のアンチクライマックスの行 ([`ANTI_ROW`]) のセクション (32 小節なら 16 + 16 の両方)。アンチクライマックスから始まる型の
+/// 曲だけ (3 曲に 1 曲。docs/genres/euphoric.md 16 章)
 fn anti_drops(p: &Plan) -> Vec<(u32, u32)> {
     p.secs
         .iter()
@@ -1161,71 +1167,107 @@ const S: FormSec = FormSec::DEFAULT;
 /// 雛形のアンチクライマックスの行の呼び名 ([`anti_drops`] が読む)
 const ANTI_ROW: &str = "アンチクライマックス (ドロップ 1)";
 
-/// 構成の雛形 (構成の回答 3 回目「3. Euphoric Hardstyle」の表のとおり)。ミッドイントロはキックとリバースベース・スクリーチの
+/// クライマックス始まりの型のドロップ 1 の行の呼び名
+const CLIMAX1_ROW: &str = "クライマックス (ドロップ 1)";
+
+/// 雛形の行 (2 つの型で共通。ドロップ 1 の行だけ違う)。ミッドイントロはキックとリバースベース・スクリーチの
 /// 今のヴァース ([`verse`]) として読む。ビルド 2 の「4 小節 (2 割)」は 4 小節のセクション (段 C) まで 8 小節だけ。
 /// ドロップ前の無音は以前の確率 (0.4)・長さ (1〜2 拍) のまま (表の 1〜2 小節のキック抜きは無音ではない、と読んだ。**憶測**)。
 /// 32 小節のドロップは 16 + 16 (クライマックスは今のダブルドロップの山)
-const FORMS: &[crate::compose::form::FormTemplate] = &[crate::compose::form::FormTemplate {
-    weight: 1.0,
-    arc: Arc::Two,
-    secs: &[
-        FormSec {
-            part: Part::Verse,
-            name: "イントロ (ミッドイントロ)",
-            bars: &[(16, 0.7), (32, 0.3)],
-            energy: (3, 4),
-            ..S
-        },
-        FormSec {
-            part: Part::Break,
-            name: "ブレイクダウン",
-            bars: &[(16, 0.7), (32, 0.3)],
-            energy: (2, 2),
-            ..S
-        },
-        FormSec {
-            part: Part::Build,
-            name: "ビルドアップ",
-            bars: &[(8, 0.8), (16, 0.2)],
-            energy: (4, 4),
-            gap: 0.4,
-            ..S
-        },
-        FormSec {
-            part: Part::Drop,
-            name: ANTI_ROW,
-            bars: &[(16, 0.7), (32, 0.3)],
-            energy: (5, 5),
-            ..S
-        },
-        FormSec {
-            part: Part::Break,
-            name: "セカンド・ブレイク",
-            bars: &[(16, 0.8), (8, 0.2)],
-            energy: (2, 3),
-            ..S
-        },
-        FormSec {
-            part: Part::Build,
-            name: "ビルドアップ 2",
-            bars: &[(8, 1.0)],
-            energy: (4, 4),
-            gap: 0.4,
-            ..S
-        },
-        FormSec {
-            part: Part::Drop,
-            name: "クライマックス (ドロップ 2)",
-            bars: &[(32, 0.8), (16, 0.2)],
-            energy: (5, 5),
-            ..S
-        },
-        FormSec {
-            part: Part::Outro,
-            name: "アウトロ",
-            bars: &[(16, 0.8), (8, 0.2)],
-            energy: (3, 3),
-            ..S
-        },
-    ],
-}];
+const MID_INTRO: FormSec = FormSec {
+    part: Part::Verse,
+    name: "イントロ (ミッドイントロ)",
+    bars: &[(16, 0.7), (32, 0.3)],
+    energy: (3, 4),
+    ..S
+};
+const BREAKDOWN: FormSec = FormSec {
+    part: Part::Break,
+    name: "ブレイクダウン",
+    bars: &[(16, 0.7), (32, 0.3)],
+    energy: (2, 2),
+    ..S
+};
+const BUILD1: FormSec = FormSec {
+    part: Part::Build,
+    name: "ビルドアップ",
+    bars: &[(8, 0.8), (16, 0.2)],
+    energy: (4, 4),
+    gap: 0.4,
+    ..S
+};
+/// ドロップ 1 の行 (呼び名だけ型ごとに替える。小節数は 2 つの型で同じにし、構成の乱数の引き方を揃える)
+const DROP1: FormSec = FormSec {
+    part: Part::Drop,
+    name: ANTI_ROW,
+    bars: &[(16, 0.7), (32, 0.3)],
+    energy: (5, 5),
+    ..S
+};
+const SECOND_BREAK: FormSec = FormSec {
+    part: Part::Break,
+    name: "セカンド・ブレイク",
+    bars: &[(16, 0.8), (8, 0.2)],
+    energy: (2, 3),
+    ..S
+};
+const BUILD2: FormSec = FormSec {
+    part: Part::Build,
+    name: "ビルドアップ 2",
+    bars: &[(8, 1.0)],
+    energy: (4, 4),
+    gap: 0.4,
+    ..S
+};
+const CLIMAX2: FormSec = FormSec {
+    part: Part::Drop,
+    name: "クライマックス (ドロップ 2)",
+    bars: &[(32, 0.8), (16, 0.2)],
+    energy: (5, 5),
+    ..S
+};
+const OUTRO: FormSec = FormSec {
+    part: Part::Outro,
+    name: "アウトロ",
+    bars: &[(16, 0.8), (8, 0.2)],
+    energy: (3, 3),
+    ..S
+};
+
+/// 構成の雛形 (構成の回答 3 回目「3. Euphoric Hardstyle」の表。docs/genres/euphoric.md 14・16 章)。ユーザーの決定 (2026-12-19、
+/// issue #10): ドロップ 1 からクライマックスの型 0.67、アンチクライマックスから始まる型 0.33 (以前の 100 % を上書き)。
+/// 型の選び方は構成の乱数の 1 回 (型が 1 つの時も引いていた) で、2 つの型は行の並び・小節数の候補が同じなので、引く回数は変わらない。
+/// アンチクライマックスの型を先に置く (重みの累積の下側。アンチクライマックスの型になる曲は以前と同じ譜面)
+const FORMS: &[crate::compose::form::FormTemplate] = &[
+    crate::compose::form::FormTemplate {
+        weight: 0.33,
+        arc: Arc::Two,
+        secs: &[
+            MID_INTRO,
+            BREAKDOWN,
+            BUILD1,
+            DROP1,
+            SECOND_BREAK,
+            BUILD2,
+            CLIMAX2,
+            OUTRO,
+        ],
+    },
+    crate::compose::form::FormTemplate {
+        weight: 0.67,
+        arc: Arc::Two,
+        secs: &[
+            MID_INTRO,
+            BREAKDOWN,
+            BUILD1,
+            FormSec {
+                name: CLIMAX1_ROW,
+                ..DROP1
+            },
+            SECOND_BREAK,
+            BUILD2,
+            CLIMAX2,
+            OUTRO,
+        ],
+    },
+];
