@@ -254,6 +254,8 @@ pub const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)
+        share: Some(&crate::compose::sound::space::ShareDef::STD),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {

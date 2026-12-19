@@ -1392,6 +1392,9 @@ pub(super) fn excerpt(s: &Score, from: u32, to: u32) -> Score {
         t.clips.retain_mut(|p| keep(p, &clips));
     }
     s.master.clips.retain_mut(|p| keep(p, &clips));
+    for b in &mut s.buses {
+        b.clips.retain_mut(|p| keep(p, &clips));
+    }
     s.bars = to - off;
     s.sections.retain(|y| y.at >= from && y.at <= to);
     for y in &mut s.sections {

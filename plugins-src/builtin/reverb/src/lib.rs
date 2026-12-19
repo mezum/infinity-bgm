@@ -38,6 +38,8 @@ struct ReverbFx {
     /// plate・hall の本体と前処理 (freeverb なら None)
     nu: Option<Box<Nu>>,
     early: f32,
+    /// 入力の左右の差 (Side) の倍率 (plate・hall だけ。1 で入力の定位のまま、0 でモノにまとめる)
+    spread: f32,
 }
 
 /// plate・hall の本体と、左右別のプリディレイ・ローカット・ハイカットの状態
@@ -70,6 +72,7 @@ impl EffectKind for Reverb {
             num("freeze", 0.0),
             choice("algo", "freeverb", &["freeverb", "plate", "hall"]),
             num("early", 0.0),
+            num("spread", 1.0),
         ];
         P
     }
@@ -105,6 +108,7 @@ impl EffectKind for Reverb {
             env: 0.0,
             nu,
             early: p.num("early")?,
+            spread: p.num("spread")?,
         }))
     }
 }
@@ -113,7 +117,10 @@ impl Effect for ReverbFx {
     fn set(&mut self, i: usize, v: f32) {
         match i {
             0..11 => self.p[i] = v,
-            _ => self.early = v,
+            // 11 は algo (作った時に決まる)
+            11 => {}
+            12 => self.early = v,
+            _ => self.spread = v,
         }
     }
     fn control(&mut self, ctx: &Ctx) {
@@ -167,7 +174,8 @@ impl ReverbFx {
         let sr = ctx.sr;
         let [_, _, mix, width, predelay, lowcut, highcut, dry, _, duck, _] = self.p;
         let nu = self.nu.as_mut().unwrap();
-        let w = width.clamp(0.0, 1.0);
+        // 1 より上は残響の Side をさらに広げる (M/S で Side を width 倍)
+        let w = width.clamp(0.0, 2.0);
         let (w1, w2) = (0.5 + w * 0.5, 0.5 - w * 0.5);
         let pre = (predelay.clamp(0.0, 250.0) * 0.001 * sr) as usize;
         let lc = (lowcut > 0.0).then(|| (-TAU * lowcut.min(sr * 0.45) / sr).exp());
@@ -179,6 +187,10 @@ impl ReverbFx {
         });
         for i in 0..l.len() {
             let mut x = [l[i], r[i]];
+            if self.spread != 1.0 {
+                let (m, s) = ((x[0] + x[1]) * 0.5, (x[0] - x[1]) * 0.5 * self.spread);
+                x = [m + s, m - s];
+            }
             let g = dk.map(|(k, ca, cr)| {
                 let a = (x[0] + x[1]).abs();
                 self.env += (a - self.env) * if a > self.env { ca } else { cr };

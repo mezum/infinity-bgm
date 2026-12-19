@@ -49,9 +49,11 @@ fn uplifting_sound() {
         {
             bad.push(format!("{seed} リードのユニゾン {}", p.unison));
         }
-        for f in &lead.fx {
+        // 共有の空間 (ホール・ディレイのバス) への送りはインサートとして見る
+        for f in &with_space(&s, "lead").unwrap().fx {
             match f {
-                FxSpec::Reverb(r) if r.size < 0.78 => {
+                // 共有のホール (FDN) は size の尺度が違う (0.6 で RT60 3 秒)。ホールへ送っていればよい
+                FxSpec::Reverb(r) if r.algo != crate::fx::ReverbAlgo::Hall && r.size < 0.78 => {
                     bad.push(format!("{seed} リバーブ {}", r.size))
                 }
                 FxSpec::Delay(d) if d.time == 0.75 => dot8 += 1,

@@ -161,7 +161,8 @@ const OUT: &str = "out";
 
 impl Draft {
     /// トラックを除いた後に、残っていないトラックへの経路を外し、入力の無くなったバスを除き、残っていないトラックを
-    /// 検出元にするバスのエフェクトを外す (検査・計測でトラックを絞って描くとき)
+    /// 検出元にするバスのエフェクトを外す。無い clip を指すバスのオートメーションと、無くなったバスへの送る量の
+    /// オートメーションも外す (検査・計測でトラックや clips を絞って描くとき)
     pub fn prune_buses(&mut self) {
         let has = |ts: &[Track], t: &str| ts.iter().any(|x| x.name == t);
         for b in &mut self.buses {
@@ -171,7 +172,16 @@ impl Draft {
         self.buses
             .retain(|b| !b.from.is_empty() || !b.sends.is_empty());
         let names: Vec<String> = self.buses.iter().map(|b| b.name.clone()).collect();
+        for t in &mut self.tracks {
+            t.clips.retain(|c| {
+                c.param
+                    .as_deref()
+                    .and_then(|p| p.strip_prefix("send."))
+                    .is_none_or(|b| names.iter().any(|n| n == b))
+            });
+        }
         for b in &mut self.buses {
+            b.clips.retain(|c| self.clips.contains_key(&c.clip));
             b.fx.retain(|f| {
                 f.source().is_none_or(|x| {
                     x.is_empty() || has(&self.tracks, x) || names.iter().any(|n| n == x)

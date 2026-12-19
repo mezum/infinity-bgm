@@ -513,7 +513,9 @@ fx_params!(
         /// 残響の作り: freeverb (従来、入力をモノにまとめる)・plate (Dattorro)・hall (8 本の FDN)。plate・hall は定位を保つ
         algo: ReverbAlgo = ReverbAlgo::Freeverb,
         /// 初期反射の量 (0〜1。plate・hall だけ)
-        early: f32 = 0.0
+        early: f32 = 0.0,
+        /// 入力の Side の倍率 (plate・hall だけ。1 で入力の定位のまま、0 でモノにまとめる)
+        spread: f32 = 1.0
     }
 );
 
@@ -722,7 +724,8 @@ params!(Reverb {
     modulation,
     duck,
     freeze,
-    early
+    early,
+    spread
 });
 params!(Autopan { period, depth });
 params!(Width { amount, mono_freq });

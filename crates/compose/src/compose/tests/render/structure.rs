@@ -111,11 +111,15 @@ fn gap_one(g: Genre, seed: u64, (first, end, beats): (u32, u32, u8)) -> (bool, V
             }
         }
         t.clips.retain(|c| {
-            !c.param
-                .as_deref()
-                .is_some_and(|q| q.starts_with("fx.reverb") || q.starts_with("fx.delay"))
+            !c.param.as_deref().is_some_and(|q| {
+                q.starts_with("fx.reverb") || q.starts_with("fx.delay") || q.starts_with("send.")
+            })
         });
     }
+    // 共有の空間 (段 7) のバスも外す
+    dry.buses.retain(|b| {
+        !b.fx.iter().any(|f| matches!(f.name(), "reverb" | "delay")) || !b.from.is_empty()
+    });
     let pcm1 = crate::render(&dry).unwrap().pcm;
     let dry_tail = win(&pcm1, start + 0.25, tail_end);
     let dry_last = win(&pcm1, -0.25, 0.0);
