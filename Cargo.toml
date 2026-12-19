@@ -3,9 +3,9 @@
 resolver = "3"
 # plugins-src/{builtin,example}/{プラグイン名} は 1 プラグイン 1 クレート (出来上がりの plugins/builtin/{名前}/・examples/plugins/example/{名前}/ と同じ並び。
 # cdylib のものを cargo xtask wasm が WASM にする)
-members = ["apps/*", "crates/core", "crates/compose", "crates/compose-std", "crates/genres/*", "crates/player", "crates/sdk", "crates/dsp", "crates/osc", "crates/transitions", "crates/xtask", "plugins-src/*/*"]
+members = ["apps/*", "crates/core", "crates/compose", "crates/compose-std", "crates/genres/*", "crates/player", "crates/sdk", "crates/dsp", "crates/xover", "crates/osc", "crates/transitions", "crates/xtask", "plugins-src/*/*"]
 # ルートで cargo build / cargo test したときに対象にするクレート。xtask だけ外す
-default-members = ["apps/*", "crates/core", "crates/compose", "crates/compose-std", "crates/genres/*", "crates/player", "crates/sdk", "crates/dsp", "crates/osc", "crates/transitions", "plugins-src/*/*"]
+default-members = ["apps/*", "crates/core", "crates/compose", "crates/compose-std", "crates/genres/*", "crates/player", "crates/sdk", "crates/dsp", "crates/xover", "crates/osc", "crates/transitions", "plugins-src/*/*"]
 
 [workspace.dependencies]
 ibgm-core = { path = "crates/core" }
@@ -14,6 +14,7 @@ ibgm-compose-std = { path = "crates/compose-std" }
 ibgm-player = { path = "crates/player" }
 ibgm-sdk = { path = "crates/sdk" }
 ibgm-dsp = { path = "crates/dsp" }
+ibgm-xover = { path = "crates/xover" }
 ibgm-osc = { path = "crates/osc" }
 ibgm-transitions = { path = "crates/transitions" }
 dj-brake = { path = "plugins-src/builtin/brake" }

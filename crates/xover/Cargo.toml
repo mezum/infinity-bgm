@@ -1,0 +1,6 @@
+[package]
+name = "ibgm-xover"
+version = "0.1.0"
+edition = "2024"
+# 帯域分割 (4 次 Linkwitz-Riley) の部品。ott・width・saturate のプラグインが共有する。
+# ibgm-dsp に置くと全部の WASM の材料が変わるので分けた (docs/sound_issues_plan.md の P4 の記録)

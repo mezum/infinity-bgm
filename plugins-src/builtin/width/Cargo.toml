@@ -10,3 +10,4 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 ibgm-sdk.workspace = true
 ibgm-dsp.workspace = true
+ibgm-xover.workspace = true

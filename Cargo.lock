@@ -1004,6 +1004,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-ott"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+ "ibgm-xover",
+]
+
+[[package]]
 name = "fx-phaser"
 version = "0.1.0"
 dependencies = [
@@ -1041,6 +1050,7 @@ version = "0.1.0"
 dependencies = [
  "ibgm-dsp",
  "ibgm-sdk",
+ "ibgm-xover",
 ]
 
 [[package]]
@@ -1548,6 +1558,10 @@ version = "0.1.0"
 dependencies = [
  "ibgm-sdk",
 ]
+
+[[package]]
+name = "ibgm-xover"
+version = "0.1.0"
 
 [[package]]
 name = "icu_collections"
