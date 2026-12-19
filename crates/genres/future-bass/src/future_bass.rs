@@ -60,6 +60,8 @@ pub const DEF: GenreDef = GenreDef {
         stair: 0.85,
         // 資料の「6〜7 小節目」(0.625, 0.875) だけでは頂点が 5〜7 小節目に 9 割集まったので、旋律が主役のジャンルと同じ候補 (docs/bar_head_contour.md)
         climaxes: &[(0.5, 0.85), (0.5, 0.85), (0.25, 0.5)],
+        // 反復の単位を原型の形のまま写す (docs/melody_issues_plan.md M1)
+        keep_shape: 0.8,
         ..melody::ThemeDef::DEFAULT
     },
     form: FormDef {

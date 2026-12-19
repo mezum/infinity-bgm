@@ -2938,6 +2938,20 @@ fn keep_shape(st: &Style, h: &Harm, line: &mut [Note], at: i32, form: &[Op]) {
         return;
     }
     let tensions = st.motion.tensions();
+    // 同音の連続の最長と、半音の進行の数 (暗い曲の半音の上限。`mood_levels_keep_limits`)
+    let same_run = |v: &[Note]| {
+        v.windows(2)
+            .fold((1, 1), |(m, r), w| {
+                let r = if w[0].step == w[1].step { r + 1 } else { 1 };
+                (m.max(r), r)
+            })
+            .0
+    };
+    let semitones = |v: &[Note]| {
+        v.windows(2)
+            .filter(|w| (semi(h, &w[1]) - semi(h, &w[0])).abs() == 1)
+            .count()
+    };
     for half in 0..2 {
         let (h0, h1) = (at + half * 8 * BAR, at + (half + 1) * 8 * BAR);
         for k in 0..units {
@@ -3031,6 +3045,10 @@ fn keep_shape(st: &Style, h: &Harm, line: &mut [Note], at: i32, form: &[Op]) {
                         && (tw[i].step - tw[j].step).abs()
                             > (old[i].step - old[j].step).abs().max(st.max_leap)
                 };
+                // 同音の連続は前後 4 音まで含めて見る
+                let (c0, c1) = (a.saturating_sub(4), (b + 5).min(line.len()));
+                let mut ctx = line[c0..c1].to_vec();
+                ctx[w0 - c0..w1 - c0].copy_from_slice(&tw);
                 let ok = ok_range
                     && if climax {
                         top > rest_top
@@ -3039,7 +3057,9 @@ fn keep_shape(st: &Style, h: &Harm, line: &mut [Note], at: i32, form: &[Op]) {
                     }
                     && !(a > 0 && join(0, 1))
                     && !join(b - w0, b + 1 - w0)
-                    && scale_run_len(&tw) <= scale_run_len(old);
+                    && scale_run_len(&tw) <= scale_run_len(old)
+                    && same_run(&ctx) <= same_run(&line[c0..c1]).max(st.max_run)
+                    && semitones(&tw) <= semitones(old);
                 ok.then_some((fixed, tw))
             };
             // 直す音が最も少ない (同じなら今の高さに近い) ずらし方。直すのは単位の音の 4 分の 1 まで (1 音は許す)
