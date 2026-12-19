@@ -1,5 +1,5 @@
 //! 作曲の側からシンセの差し込み口にオシレータを差す (`Draft::oscs`・`sound::wavetable`。docs/osc_plugin.md 7.1 の段 5)。
-//! どのジャンルもまだ使っていないので、作った曲に検査の中でだけ差す
+//! melodic-dubstep のウォブルの曲は bass に差す (`parts::growl`)。ここではリースの曲 (seed 1。差さない) に検査の中でだけ差す
 
 use crate::compose::internals::sound::wavetable;
 use crate::compose::public::*;
