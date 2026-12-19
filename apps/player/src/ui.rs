@@ -1515,6 +1515,7 @@ fn resume_state(st: &Status, volume: f32, mute: bool) -> crate::resume::ResumeSt
             st.genres.clone()
         },
         mood: st.mood,
+        playing: !st.paused && !st.stopped,
     }
 }
 
@@ -1555,8 +1556,9 @@ fn view(
             let last = Cell::new(Instant::now() - STATE_EVERY);
             Rc::new(move || {
                 let st = status();
-                // 曲が鳴り出すまでは書かない (再開した曲の描画中に終わっても、前回の状態を残す)
-                if st.current.is_some() && last.get().elapsed() >= STATE_EVERY {
+                // 曲が鳴り出すまでは書かない (再開した曲の描画中に終わっても、前回の状態を残す)。
+                // 停止中は曲なし・止まった状態として書く (再開しても新しい曲で止まったまま)
+                if (st.current.is_some() || st.stopped) && last.get().elapsed() >= STATE_EVERY {
                     last.set(Instant::now());
                     let rs = resume_state(&st, vol.level.get_untracked(), vol.mute.get_untracked());
                     // ponytail: 書けなくても再生は止めない (再開できないだけ)。警告は出さない
@@ -2867,6 +2869,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     let mut resumed_genres = None;
     // 前回までに鳴った曲 (再開した曲の前。次の曲が直近の曲と似ないように覚えておく)
     let mut history = vec![];
+    // 手で起動したときは止まった状態で待つ (再生ボタンで鳴る)。--resume は前回の状態に従う
+    // (状態を読めないときは配信の自動更新で音を止めないよう再生する)
+    let mut start_paused = !resume;
     if resume {
         // 前回の続き: 音量・ミュート・つなぎ・ジャンル・明るさは状態ファイルの値 (引数より優先)。
         // 曲は保存した譜面から描画し直し、その位置を含む小節の頭から始める
@@ -2875,6 +2880,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
                 (cfg.volume, mute, mood) = (rs.volume, rs.mute, rs.mood);
                 cfg.transition = rs.transition.as_deref().and_then(TransitionKind::parse);
                 resumed_genres = Some(rs.genres.clone());
+                start_paused = !rs.playing;
                 match rs.score.as_ref().map(|p| (p, engine::load_score(p))) {
                     Some((p, Ok(_))) => {
                         eprintln!("前回の続きから: {} の {:.0} 秒付近", rs.title, rs.position);
@@ -2909,6 +2915,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
             (Engine::start(null, sup(cfg.seed))?, Some(msg))
         }
     };
+    if start_paused {
+        engine.send(Command::SetPaused(true));
+    }
     let tx = engine.sender();
     let engine = Rc::new(engine);
     let e = engine.clone();
