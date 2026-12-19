@@ -5,7 +5,7 @@ edition = "2024"
 # 第三者が書くのと同じ形の音源プラグイン (docs/plugins.md の「音源プラグインの書き方」)。依存は ibgm-sdk と共有の DSP の部品 (フィルタ・4 倍のオーバーサンプリング)
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 ibgm-sdk.workspace = true

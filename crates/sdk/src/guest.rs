@@ -517,89 +517,107 @@ pub fn render(n: u32, flags: u32, sr: f32, spb: f32, beat: f64, cframe: u64) {
 }
 
 /// プラグインのクレートの `lib.rs` に書く: `ibgm_sdk::export_plugin!(register);`。
-/// `wasm32` でビルドしたときだけ、本体から呼ぶ関数 (`ibgm_*`) を公開する (ネイティブのビルドには何も足さない)
+/// `wasm32` でビルドしたときだけ、本体から呼ぶ関数 (`ibgm_*`) を公開する (ネイティブのビルドには何も足さない)。
+/// この crate の feature `static-builtin` (Web 版。ibgm-core の同名の feature が有効にする) では公開しない
+/// (組み込みを 1 つの wasm にまとめると名前がぶつかるため。切り替えはこの crate の中で決まるので、プラグインの crate に feature は要らない)
 #[macro_export]
 macro_rules! export_plugin {
     ($register:path) => {
-        #[cfg(target_arch = "wasm32")]
-        mod __ibgm_exports {
-            use super::*;
-            use $crate::guest as g;
-            #[unsafe(no_mangle)]
-            extern "C" fn ibgm_init() -> u64 {
-                g::init($register)
-            }
-            #[unsafe(no_mangle)]
-            extern "C" fn ibgm_alloc(n: u32) -> *mut u8 {
-                g::alloc(n)
-            }
-            #[unsafe(no_mangle)]
-            unsafe extern "C" fn ibgm_create(
-                kind: u32,
-                sr: f32,
-                seed: u32,
-                pp: *const u8,
-                pn: u32,
-            ) -> u64 {
-                unsafe { g::create(kind, sr, seed, pp, pn) }
-            }
-            #[unsafe(no_mangle)]
-            extern "C" fn ibgm_io() -> *mut f32 {
-                g::io_ptr()
-            }
-            #[unsafe(no_mangle)]
-            extern "C" fn ibgm_run(n: u32, flags: u32, nev: u32) {
-                g::run(n, flags, nev)
-            }
-            #[unsafe(no_mangle)]
-            extern "C" fn ibgm_node_io() -> *const u32 {
-                g::node_io()
-            }
-            #[unsafe(no_mangle)]
-            extern "C" fn ibgm_node_run(n: u32, nev: u32, nin: u32) -> u32 {
-                g::node_run(n, nev, nin)
-            }
-            #[unsafe(no_mangle)]
-            extern "C" fn ibgm_set(i: u32, v: f32) {
-                g::set(i, v)
-            }
-            #[unsafe(no_mangle)]
-            extern "C" fn ibgm_control(sr: f32, spb: f32, beat: f64, frame: u64) {
-                g::control(sr, spb, beat, frame)
-            }
-            #[unsafe(no_mangle)]
-            extern "C" fn ibgm_process(
-                n: u32,
-                flags: u32,
-                sr: f32,
-                spb: f32,
-                beat: f64,
-                frame: u64,
-                cframe: u64,
-            ) {
-                g::process(n, flags, sr, spb, beat, frame, cframe)
-            }
-            #[unsafe(no_mangle)]
-            extern "C" fn ibgm_note_on(id: u32, midi: f32, vel: f32, legato: u32, len: u32) {
-                g::note_on(id, midi, vel, legato, len)
-            }
-            #[unsafe(no_mangle)]
-            extern "C" fn ibgm_note_off(id: u32) {
-                g::note_off(id)
-            }
-            #[unsafe(no_mangle)]
-            extern "C" fn ibgm_render(
-                n: u32,
-                flags: u32,
-                sr: f32,
-                spb: f32,
-                beat: f64,
-                cframe: u64,
-            ) {
-                g::render(n, flags, sr, spb, beat, cframe)
+        $crate::__exports_unless_static! {
+            #[cfg(target_arch = "wasm32")]
+            mod __ibgm_exports {
+                use super::*;
+                use $crate::guest as g;
+                #[unsafe(no_mangle)]
+                extern "C" fn ibgm_init() -> u64 {
+                    g::init($register)
+                }
+                #[unsafe(no_mangle)]
+                extern "C" fn ibgm_alloc(n: u32) -> *mut u8 {
+                    g::alloc(n)
+                }
+                #[unsafe(no_mangle)]
+                unsafe extern "C" fn ibgm_create(
+                    kind: u32,
+                    sr: f32,
+                    seed: u32,
+                    pp: *const u8,
+                    pn: u32,
+                ) -> u64 {
+                    unsafe { g::create(kind, sr, seed, pp, pn) }
+                }
+                #[unsafe(no_mangle)]
+                extern "C" fn ibgm_io() -> *mut f32 {
+                    g::io_ptr()
+                }
+                #[unsafe(no_mangle)]
+                extern "C" fn ibgm_run(n: u32, flags: u32, nev: u32) {
+                    g::run(n, flags, nev)
+                }
+                #[unsafe(no_mangle)]
+                extern "C" fn ibgm_node_io() -> *const u32 {
+                    g::node_io()
+                }
+                #[unsafe(no_mangle)]
+                extern "C" fn ibgm_node_run(n: u32, nev: u32, nin: u32) -> u32 {
+                    g::node_run(n, nev, nin)
+                }
+                #[unsafe(no_mangle)]
+                extern "C" fn ibgm_set(i: u32, v: f32) {
+                    g::set(i, v)
+                }
+                #[unsafe(no_mangle)]
+                extern "C" fn ibgm_control(sr: f32, spb: f32, beat: f64, frame: u64) {
+                    g::control(sr, spb, beat, frame)
+                }
+                #[unsafe(no_mangle)]
+                extern "C" fn ibgm_process(
+                    n: u32,
+                    flags: u32,
+                    sr: f32,
+                    spb: f32,
+                    beat: f64,
+                    frame: u64,
+                    cframe: u64,
+                ) {
+                    g::process(n, flags, sr, spb, beat, frame, cframe)
+                }
+                #[unsafe(no_mangle)]
+                extern "C" fn ibgm_note_on(id: u32, midi: f32, vel: f32, legato: u32, len: u32) {
+                    g::note_on(id, midi, vel, legato, len)
+                }
+                #[unsafe(no_mangle)]
+                extern "C" fn ibgm_note_off(id: u32) {
+                    g::note_off(id)
+                }
+                #[unsafe(no_mangle)]
+                extern "C" fn ibgm_render(
+                    n: u32,
+                    flags: u32,
+                    sr: f32,
+                    spb: f32,
+                    beat: f64,
+                    cframe: u64,
+                ) {
+                    g::render(n, flags, sr, spb, beat, cframe)
+                }
             }
         }
     };
+}
+
+/// `export_plugin!` の中身を、feature `static-builtin` でなければそのまま置き、そうなら捨てる
+#[cfg(not(feature = "static-builtin"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __exports_unless_static {
+    ($($t:tt)*) => { $($t)* };
+}
+#[cfg(feature = "static-builtin")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! __exports_unless_static {
+    ($($t:tt)*) => {};
 }
 
 #[cfg(test)]

@@ -4,7 +4,7 @@ README から移した説明。入口は [README](../README.md)。
 
 ## クレートの構成
 
-コードは Cargo のワークスペースで、次のクレートに分かれている (`docs/crate_split.md`)。依存の向きは sdk ← dsp ← osc・プラグイン、sdk ← dsp ← core ← compose-std ← genre-<id> ← compose ← player ← アプリ、sdk ← transitions ← player (本体はプラグインに依存しない。テストと dj-brake を除く):
+コードは Cargo のワークスペースで、次のクレートに分かれている (`docs/crate_split.md`)。依存の向きは sdk ← dsp ← osc・プラグイン、sdk ← dsp ← core ← compose-std ← genre-<id> ← compose ← player ← アプリ、sdk ← transitions ← player (本体はプラグインに依存しない。テストと dj-brake、Web 版の feature `static-builtin` を除く。docs/web_player.md 15 章):
 
 | クレート | 場所 | 中身 |
 |---|---|---|

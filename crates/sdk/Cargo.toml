@@ -3,3 +3,7 @@ name = "ibgm-sdk"
 version = "0.3.0"
 edition = "2024"
 # 第三者のプラグインが依存するのはこのクレートだけ (docs/plugins.md 2.1)。依存は持たない
+
+[features]
+# 静的な構成 (Web 版): `export_plugin!` が `ibgm_*` を公開しない。ibgm-core の feature static-builtin だけが有効にする
+static-builtin = []

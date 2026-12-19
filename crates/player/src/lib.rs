@@ -4,6 +4,8 @@
 //! - `dj`: DJ ミキサー (2 曲をビートマッチして繋ぐ。cpal に依存しない決定的な処理)
 //! - `engine`: 再生エンジン (ワーカー / ミキサー / cpal 出力のスレッド構成と GUI 向け API)
 //! - `startup`: アプリ (GUI・CLI) の起動時の共通の処理 (プラグインの読み込み・デバッグビルドの警告)
+//!
+//! `engine`・`startup` は feature `native-output` (既定) のときだけ。外すと cpal・rtrb に依存しない (Web 版)
 
 // 中のコードの `crate::score::…`・`crate::render(…)`・`crate::compose::…` をそのまま通す
 use ibgm_compose as compose;
@@ -12,7 +14,9 @@ use ibgm_core::test_jobs;
 use ibgm_core::{fx, render, score, synth};
 
 pub mod dj;
+#[cfg(feature = "native-output")]
 pub mod engine;
+#[cfg(feature = "native-output")]
 pub mod startup;
 /// 時間伸縮 (音程を保ったままテンポを変える)
 pub mod stretch;

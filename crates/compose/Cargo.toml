@@ -7,6 +7,8 @@ edition = "2024"
 # ジャンル専用の検査・ダイジェスト・描画の検査)。中身は ibgm-compose-std とジャンルの crate。docs/compose_split_plan.md 5.3
 [dependencies]
 ibgm-compose-std.workspace = true
+# feature static-builtin で同名の feature を有効にするためだけ (ibgm-compose-std 経由で既に依存している)
+ibgm-core.workspace = true
 genre-acid-house = { path = "../genres/acid-house" }
 genre-acid-techno = { path = "../genres/acid-techno" }
 genre-big-room = { path = "../genres/big-room" }
@@ -48,3 +50,9 @@ serde-saphyr.workspace = true
 [features]
 # 計測のレポート (src/compose/tests/reports/、全部 #[ignore]) をテストに入れる。毎回のビルドには入れない
 reports = []
+# 静的な構成 (Web 版) の検査 tests/static_builtin.rs を流す (docs/web_player.md の「実装の記録」)。毎回のビルドには入れない
+static-builtin = ["ibgm-core/static-builtin"]
+
+[[test]]
+name = "static_builtin"
+required-features = ["static-builtin"]

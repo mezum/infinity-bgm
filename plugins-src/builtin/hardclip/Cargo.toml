@@ -5,7 +5,7 @@ edition = "2024"
 # 第三者が書くのと同じ形のエフェクトプラグイン (docs/plugins.md の「エフェクトプラグインの書き方」)。依存は ibgm-sdk と、4 倍オーバーサンプリングの部品の ibgm-dsp
 
 [lib]
-crate-type = ["cdylib"]
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 ibgm-sdk.workspace = true
