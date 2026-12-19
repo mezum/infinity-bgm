@@ -1,0 +1,97 @@
+/* 色・大きさはデスクトップ版 (apps/player/src/ui.rs) の値から: 見出し 11 px、曲名 15 px、薄い文字 12 px、セクション 13 px、
+   カードの余白 10 px・間 6 px、カードどうし 8 px、全体波形の高さ 14 px、波形の背景 #0d1117、ゲージ #262c36 */
+:root { color-scheme: dark; --bg: #0d1117; --card: #151b23; --line: #30363d; --btn: #212830; --btn-line: #3d444d; --fg: #e6edf3; --muted: #8b949e; --accent: #1f6feb; --bar: #262c36; }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body { background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, -apple-system, "Segoe UI", "Hiragino Sans", sans-serif; }
+.app { display: flex; flex-direction: column; gap: 8px; padding: 8px; min-height: 100%; height: 100%; min-width: 0; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.head { display: flex; align-items: center; gap: 4px; font-size: 11px; font-weight: 600; color: var(--muted); }
+.row { display: flex; gap: 8px; flex: none; }
+.row > .card { flex: 1 1 0; }
+.muted { color: var(--muted); font-size: 12px; }
+.line { white-space: nowrap; overflow: hidden; text-overflow: clip; min-width: 0; }
+.grow { flex: 1; }
+.titlerow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.title { font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; min-width: 0; }
+.badge { flex: none; font-size: 12px; color: var(--muted); border: 1px solid var(--btn-line); border-radius: 999px; padding: 1px 8px; opacity: .8; }
+.badge:empty { display: none; }
+.place { font-size: 13px; overflow-wrap: anywhere; }
+.hbar { height: 4px; border-radius: 2px; background: var(--bar); overflow: hidden; }
+.hbar > div { height: 100%; width: 0; background: #8957e5; }
+.hbar > div.tr { background: #f0883e; }
+.footer { color: #f85149; font-size: 12px; padding: 0 4px; white-space: nowrap; overflow: hidden; flex: none; }
+.footer:empty { display: none; }
+
+/* 波形とメーターのカード: 余った高さを全部使う (開いているとき 240 px 以上) */
+.viz { flex: 1 1 auto; min-height: 240px; }
+.viz.closed { flex: none; min-height: 0; }
+.viz.closed .arrow { transform: rotate(-90deg); }
+.fold { background: none; border: 0; color: inherit; font: inherit; display: flex; align-items: center; gap: 2px; padding: 0 4px 0 0; cursor: pointer; }
+.fold .arrow { width: 16px; height: 16px; fill: currentColor; }
+.vizbody { display: flex; flex: 1; min-height: 0; gap: 4px; }
+.viz.closed .vizbody { display: none; }
+.meter { width: 10px; flex: none; background: var(--bar); }
+.meter.off { opacity: .45; cursor: not-allowed; }
+.meterpad { width: 6px; flex: none; }
+.panel { position: relative; flex: 1; min-height: 0; min-width: 0; }
+.panel canvas { position: absolute; inset: 0; width: 100%; height: 100%; }
+.seekbar { position: absolute; cursor: pointer; touch-action: none; }
+.seekfill { display: none; }
+/* OffscreenCanvas を使えないとき: A の全体波形の場所に、位置だけの帯を出す (シークはできる) */
+.panel.nocanvas .seekbar { background: var(--bg); }
+.panel.nocanvas .seekfill { display: block; height: 100%; width: 0; background: #6e7681; border-right: 2px solid #fff; }
+.panel.nocanvas::before { content: "このブラウザでは波形を描けません (OffscreenCanvas が無い)"; position: absolute; left: 8px; top: 8px; color: var(--muted); font-size: 12px; }
+.refused { position: absolute; color: var(--muted); font-size: 12px; pointer-events: none; display: none; }
+.refused.on { display: block; }
+
+/* ボタン */
+button { font: inherit; color: var(--fg); background: var(--btn); border: 1px solid var(--btn-line); border-radius: 6px; padding: 4px 12px; cursor: pointer; }
+button:hover:not(:disabled) { background: #2a313c; }
+button:disabled, select:disabled { opacity: .45; cursor: not-allowed; }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.primary:hover { background: #2f81f7; }
+.icon { display: inline-flex; align-items: center; justify-content: center; padding: 6px 9px; }
+.icon svg { width: 20px; height: 20px; fill: currentColor; }
+.icon.wide { width: 56px; }
+button.help { background: none; border: 0; padding: 1px 3px; font-size: 13px; font-weight: 700; color: var(--fg); line-height: 1; }
+button.small { padding: 2px 7px; font-size: 12px; display: inline-flex; align-items: center; gap: 4px; flex: none; }
+button.small svg { width: 16px; height: 16px; fill: currentColor; }
+.buttons { display: flex; gap: 8px; }
+.volrow, .moodrow, .genrerow, .autorow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.genrerow { gap: 6px; }
+.moodrow { gap: 6px; font-size: 12px; }
+.autorow label { display: flex; align-items: center; gap: 4px; font-size: 12px; flex: none; }
+.val { font-size: 12px; width: 36px; flex: none; }
+.val.wide { width: 48px; }
+input[type=range] { flex: 1; min-width: 0; accent-color: var(--accent); }
+input[type=range].auto { opacity: .4; }
+select { font: inherit; font-size: 12px; color: var(--fg); background: var(--btn); border: 1px solid var(--btn-line); border-radius: 6px; padding: 3px 6px; flex: 1; min-width: 0; max-width: 180px; }
+.lbl { font-size: 12px; flex: none; }
+input[type=checkbox] { accent-color: var(--accent); margin: 0; }
+
+/* ジャンルのダイアログ (系統ごとに 1 行: 左に系統、右にトグル) */
+dialog { background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 10px; padding: 16px; width: min(820px, calc(100vw - 32px)); max-height: calc(100vh - 32px); }
+dialog::backdrop { background: rgba(0, 0, 0, .5); }
+.dhead { display: flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; margin-bottom: 6px; }
+.dhead span { flex: 1; }
+.grp { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 6px; }
+.grp .chips { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+.toggle { padding: 2px 7px; font-size: 12px; }
+.toggle[aria-pressed=true] { background: var(--accent); border-color: var(--accent); color: #fff; }
+.toggle.group { width: 150px; flex: none; text-align: left; }
+hr { border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+.note { white-space: normal; }
+
+/* 「?」の吹き出し */
+.bubble { position: fixed; z-index: 10; max-width: 280px; padding: 6px 10px; border-radius: 6px; background: #e6edf3; color: #0d1117; font-size: 12px; display: flex; flex-direction: column; gap: 3px; white-space: pre-wrap; }
+.bubble[hidden] { display: none; }
+.bubble hr { border-top-color: rgba(13, 17, 23, .35); margin: 0; }
+
+/* 狭い画面: デスクトップ版と同じ境目で A・B (幅 720 未満)、操作のカード (476 未満) を縦に積む。低い画面はスクロール */
+/* 操作のカード 4 枚は同じ幅 (幅 940 以上で 1 段、476〜940 で 2 枚ずつ、それ未満は 1 枚ずつ) */
+.controls { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 939px) { .controls { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 719px) { .decks { flex-direction: column; } }
+@media (max-width: 475px) { .controls { grid-template-columns: minmax(0, 1fr); } }
+@media (max-height: 560px), (max-width: 719px) { .app { height: auto; } }

@@ -1,0 +1,16 @@
+[package]
+name = "infinity-bgm-web"
+version = "0.2.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+# Web 版 (docs/web_player.md の 16 章)。wasm32 だけで中身がある。ビルドは `cargo xtask web` (target/web-player/ に出す)
+
+[lib]
+crate-type = ["cdylib"]
+
+# 依存は wasm32 のときだけ。ネイティブのルートの `cargo build`・`cargo test` では空の crate になり、
+# ibgm-core の static-builtin もネイティブの本体へ漏れない (resolver 3 はビルドしない target の依存の feature を統合しない)
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+ibgm-core = { workspace = true, features = ["static-builtin"] }
+ibgm-compose.workspace = true
+ibgm-player = { workspace = true, default-features = false }

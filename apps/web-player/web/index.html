@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>infinity-bgm</title>
+<link rel="stylesheet" href="style.css?v=__VERSION__">
+<script type="module" src="player.js?v=__VERSION__"></script>
+</head>
+<body>
+<!-- 並びはデスクトップ版 (apps/player の GUI、docs/ui_layout.md) と同じ: 波形 → A・B のカード → 操作のカード → エラーの行 -->
+<div class="app">
+  <section class="card viz" id="viz">
+    <div class="head">
+      <button type="button" class="fold" id="fold" aria-expanded="true"><svg class="arrow" viewBox="0 0 24 24"><path d="M7 10l5 5 5-5z"/></svg>波形</button>
+      <button type="button" class="help" data-help="・上が A (再生中)、下が B (次の曲)&#10;・中央の白線: 再生ヘッド&#10;・B は、A の OUT と同時に IN が中央に来る位置で流れる&#10;---&#10;波形&#10;・青: 全体&#10;・橙: 低域&#10;・上下の目盛り: 拍&#10;・白線: 小節&#10;・黄: セクション&#10;---&#10;操作&#10;・クリック: A の全体波形 (A の下の細い帯) の位置へ飛ぶ" data-above aria-label="説明">?</button>
+    </div>
+    <div class="vizbody">
+    <div class="meter off" title="Web 版では使えません (メーター)" aria-hidden="true"></div>
+    <div class="meter off" title="Web 版では使えません (メーター)" aria-hidden="true"></div>
+    <div class="meterpad"></div>
+    <div class="panel" id="panel">
+      <div class="seekbar" id="seekbar"><div class="seekfill" id="seekfill"></div></div>
+      <div class="refused" id="refused">つなぎ中・スキップ待ちはシークできません</div>
+    </div>
+    </div>
+  </section>
+
+  <div class="row decks">
+    <section class="card">
+      <div class="head"><span>再生中</span><button type="button" class="help" data-help="A: いま鳴っている曲" aria-label="説明">?</button></div>
+      <div class="titlerow"><span class="title" id="aTitle">-</span><span class="badge" id="aGenre"></span></div>
+      <div class="muted line" id="aLine"></div>
+      <div class="place" id="aPlace"></div>
+    </section>
+    <section class="card">
+      <div class="head"><span>次の曲</span><button type="button" class="help" data-help="B: 次に流す曲" aria-label="説明">?</button></div>
+      <div class="titlerow"><span class="title" id="bTitle">(未定)</span><span class="badge" id="bGenre"></span></div>
+      <div class="muted line" id="bLine"></div>
+      <div class="grow"></div>
+      <div class="muted line" id="foot">作曲中</div>
+      <div class="hbar"><div id="footBar"></div></div>
+    </section>
+  </div>
+
+  <div class="row controls">
+    <section class="card">
+      <div class="head"><span>再生</span><button type="button" class="help" data-help="再生 / 一時停止ボタン: 曲も位置も止める&#10;---&#10;スキップボタン: 次の小節頭から次の曲へつなぐ (つなぎ中は押せない)" aria-label="説明">?</button></div>
+      <div class="buttons">
+        <button type="button" class="icon" aria-label="停止" title="Web 版では使えません" aria-disabled="true" disabled><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button>
+        <button type="button" class="icon primary wide" id="play" aria-label="再生 / 一時停止"><svg viewBox="0 0 24 24" id="playIcon"><path d="M8 5v14l11-7z"/></svg></button>
+        <button type="button" class="icon" id="skip" aria-label="スキップ" disabled><svg viewBox="0 0 24 24"><path d="M6 6v12l8.5-6zM16 6h2v12h-2z"/></svg></button>
+      </div>
+      <div class="volrow">
+        <button type="button" class="icon" aria-label="ミュート" title="Web 版では使えません" aria-disabled="true" disabled><svg viewBox="0 0 24 24"><path d="M3 9v6h4l5 5V4L7 9zm13.5 3A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4zM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6z"/></svg></button>
+        <input type="range" id="volume" min="0" max="100" value="80" aria-label="音量">
+        <span class="val" id="volText">80%</span>
+      </div>
+    </section>
+    <section class="card off">
+      <div class="head"><span>次の曲の操作</span><button type="button" class="help" data-help="Web 版では使えません (作り直す・譜面を開く・つなぎ方の固定)" aria-label="説明">?</button></div>
+      <div class="buttons">
+        <button type="button" class="icon" aria-label="次の曲を作り直す" title="Web 版では使えません" aria-disabled="true" disabled><svg viewBox="0 0 24 24"><path d="M12 6v3l4-4-4-4v3a8 8 0 0 0-6.8 12.2l1.5-1.5A6 6 0 0 1 12 6zm6.8 1.8-1.5 1.5A6 6 0 0 1 12 18v-3l-4 4 4 4v-3a8 8 0 0 0 6.8-12.2z"/></svg></button>
+        <button type="button" class="small" title="Web 版では使えません" aria-disabled="true" disabled><svg viewBox="0 0 24 24"><path d="M20 6h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm0 12H4V8h16z"/></svg>譜面を開く…</button>
+      </div>
+      <div class="muted line">キュー 0 曲</div>
+      <div class="genrerow"><span class="lbl">つなぎ方</span><select title="Web 版では使えません" aria-disabled="true" disabled><option>自動</option></select></div>
+    </section>
+    <section class="card">
+      <div class="head"><span>楽曲の設定</span><button type="button" class="help" data-help="これから作曲する曲のジャンルと明るさ&#10;・ジャンルを全部 OFF にすると全ジャンル&#10;・選択はこのブラウザに保存して、次に開いたときも使う" aria-label="説明">?</button></div>
+      <div class="genrerow">
+        <button type="button" class="small" id="genreOpen"><svg viewBox="0 0 24 24"><path d="M3 17v2h6v-2zm0-12v2h10V5zm10 16v-2h8v-2h-8v-2h-2v6zM7 9v2H3v2h4v2h2V9zm14 4v-2H11v2zm-6-4h2V7h4V5h-4V3h-2z"/></svg>ジャンル…</button>
+        <span class="muted line" id="genreSummary">全ジャンル</span>
+      </div>
+      <div class="moodrow">
+        <span>明るさ</span>
+        <button type="button" class="help" data-help="次に作曲する曲の明るさ (長調・短調への寄せ方)&#10;・-2: とても暗い&#10;・+2: とても明るい&#10;・おまかせ: 曲ごとに選ぶ&#10;作曲済み・レンダリング中の次の曲には効かない" aria-label="説明">?</button>
+        <input type="range" id="mood" min="-2" max="2" step="1" value="0" aria-label="明るさ">
+        <span class="val wide" id="moodText">おまかせ</span>
+      </div>
+      <div class="autorow">
+        <label><input type="checkbox" id="moodAuto" checked> おまかせ</label>
+        <span class="muted line" id="moodNote">次の曲から反映</span>
+      </div>
+    </section>
+    <section class="card off">
+      <div class="head"><span>システムの設定</span><button type="button" class="help" data-help="Web 版では使えません (出力デバイス・表示タイミングはブラウザが決める)" aria-label="説明">?</button></div>
+      <div class="muted line">出力: Web Audio (48000 Hz)</div>
+      <div class="muted line">表示タイミング: +0 ms</div>
+      <div class="buttons"><button type="button" class="small" title="Web 版では使えません" aria-disabled="true" disabled><svg viewBox="0 0 24 24"><path d="M19.4 13a7.5 7.5 0 0 0 0-2l2.1-1.6-2-3.5-2.5 1a7 7 0 0 0-1.7-1L15 3h-4l-.4 2.7a7 7 0 0 0-1.7 1l-2.5-1-2 3.5L6.6 11a7.5 7.5 0 0 0 0 2l-2.1 1.6 2 3.5 2.5-1a7 7 0 0 0 1.7 1L11 21h4l.4-2.7a7 7 0 0 0 1.7-1l2.5 1 2-3.5zM13 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/></svg>設定…</button></div>
+    </section>
+  </div>
+
+  <div class="footer" id="error"></div>
+</div>
+
+<dialog id="genreDialog">
+  <div class="dhead"><span>ジャンルを選ぶ</span><button type="button" id="genreClose">閉じる</button></div>
+  <div id="genreRows"></div>
+  <hr>
+  <div class="muted note">全部 OFF は全ジャンル扱い。選択はこのブラウザに保存する</div>
+</dialog>
+<div class="bubble" id="bubble" hidden></div>
+</body>
+</html>

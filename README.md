@@ -45,6 +45,12 @@ cargo run --release -p infinity-bgm   # GUI を起動
 先に `cargo xtask plugins` を流しておく。配る形 (実行ファイル + 横の `plugins/`) は `cargo xtask dist` で `target/dist/` に作れる。
 探す場所の順と `--plugin-dir` は [docs/development.md](docs/development.md) の「組み込みの音源・エフェクトの場所」。
 
+### Web 版
+
+`cargo xtask web` で、作曲・描画・再生をすべてブラウザで行う静的なページが `target/web-player/` にできる (wasm-opt があれば使う)。
+中身をそのままサイトの好きなフォルダへ写せば動く (サーバーの設定は要らない)。手元では `python3 -m http.server -d target/web-player` などで開く。
+作りと制限は [docs/web_player.md](docs/web_player.md) の 16 章。
+
 ### GUI
 
 ```sh
