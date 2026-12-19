@@ -9,7 +9,7 @@ const { instance } = await WebAssembly.instantiate(readFileSync(path), {});
 const w = instance.exports;
 const ok = (c, m) => { if (!c) { console.error("NG:", m); process.exit(1); } };
 const str = (p, n) => new TextDecoder().decode(new Uint8Array(w.memory.buffer, p, n));
-const status = () => JSON.parse(str(w.status(), w.out_len()));
+const status = () => JSON.parse(str(w.status(0), w.out_len()));
 const run = (f) => { try { return f(); } catch (e) { console.error(str(w.panic_msg(), w.panic_len())); throw e; } };
 
 ok(Object.keys(WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(path)))).length === 0, "import が 0 個");
@@ -23,8 +23,7 @@ w.set_options(name.length, 99);
 // 1 曲目を描き切る
 let t = performance.now();
 while (run(() => w.work(4096)) !== 2);
-console.log(`1 曲目: ${status().song.title} (${((performance.now() - t) / 1000).toFixed(1)} s)`);
-ok(w.wave_len() > 0, "波形");
+console.log(`1 曲目: ${status().a.title} (${((performance.now() - t) / 1000).toFixed(1)} s)`);
 
 // 10 秒鳴らす
 const CH = 1024;
@@ -41,17 +40,20 @@ const mix = (frames) => {
 };
 mix(48000 * 10);
 ok(peak > 0.01, `無音でない (ピーク ${peak})`);
+ok(status().decks[0], "デッキ A"); // 波形・目盛りは直前の status のデッキから引く
+const marks = JSON.parse(str(w.wave_marks(0), w.out_len()));
+ok(w.wave_len(0) > 0 && marks.bars.length > 8, "波形と目盛り");
 
 // シーク
-const before = status().song.pos;
+const before = status().decks[0].frame;
 run(() => w.seek(48000 * 60, 0));
 mix(48000);
-const after = status().song.pos;
+const after = status().decks[0].frame;
 ok(after > before + 48000 * 30, `シークで進む (${before} → ${after})`);
 
 // スキップで 2 曲目へ
-const id = status().song.id;
+const id = status().a.title;
 run(() => w.skip());
-for (let i = 0; i < 120 && status().song.id === id; i++) mix(48000);
-ok(status().song.id !== id, "スキップで 2 曲目へ");
-console.log(`2 曲目: ${status().song.title}。OK (ピーク ${peak.toFixed(3)})`);
+for (let i = 0; i < 120 && status().a.title === id; i++) mix(48000);
+ok(status().a.title !== id, "スキップで 2 曲目へ");
+console.log(`2 曲目: ${status().a.title}。OK (ピーク ${peak.toFixed(3)})`);

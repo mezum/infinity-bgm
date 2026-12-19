@@ -1,35 +1,49 @@
 // 画面 (メインスレッド): worker.js (作曲・描画・ミキサー) と AudioWorklet (worklet.js)、波形の Worker (wave.js) をつなぐ。
-// ここでは重い処理をしない。保存するのは音量とジャンルの選択だけ (localStorage)。パスはすべてこのファイルからの相対
+// 並びと文言はデスクトップ版 (apps/player の GUI) に合わせる。ここでは重い処理をしない。
+// 保存するのは音量とジャンルの選択だけ (localStorage)。パスはすべてこのファイルからの相対
 const V = "__VERSION__";
 const url = (f) => new URL(`./${f}?v=${V}`, import.meta.url).href;
 const $ = (id) => document.getElementById(id);
 const KEY = "infinity-bgm/web-player";
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify(saved)); } catch {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ volume: saved.volume, genres: saved.genres })); } catch {} };
 
 let groups = [];
-let enabled = new Set(saved.genres || []); // 空 = 全ジャンル (ネイティブの GUI と同じ)
+let enabled = new Set(saved.genres || []); // 空 = 全ジャンル (デスクトップ版と同じ)
 let ctx = null, node = null, playing = false, st = null;
 let waveWorker = null;
+const canWave = "transferControlToOffscreen" in HTMLCanvasElement.prototype;
 
 const worker = new Worker(url("worker.js"));
 const seed = crypto.getRandomValues(new Uint32Array(2));
-const mood = () => Number($("mood").value);
-const genreList = () => [...enabled];
-worker.postMessage({ type: "init", wasm: url("infinity-bgm.wasm"), seed: [seed[0], seed[1]], genres: genreList(), mood: mood() });
-const sendOptions = () => worker.postMessage({ type: "options", genres: genreList(), mood: mood() });
+const mood = () => ($("moodAuto").checked ? 99 : Number($("mood").value));
+worker.postMessage({ type: "init", wasm: url("infinity-bgm.wasm"), seed: [seed[0], seed[1]], genres: [...enabled], mood: mood() });
+const sendOptions = () => worker.postMessage({ type: "options", genres: [...enabled], mood: mood() });
 
-// 音量 (0〜100 の 2 乗で、小さい音量を細かく)
+// 波形の並び (wave.js と同じ): デッキごとに拡大波形と全体波形 (高さ 14 px)。デッキの中の間 4 px、デッキどうし 8 px
+function geom(w, h) {
+  const zh = Math.max(16, (h - 8 - 2 * (4 + 14)) / 2);
+  return [0, 1].map((i) => {
+    const y = i * (zh + 4 + 14 + 8);
+    return { zy: y, zh, oy: y + zh + 4, oh: 14 };
+  });
+}
+
+// ---- 再生 ----
+const PLAY = "M8 5v14l11-7z", PAUSE = "M6 5h4v14H6zm8 0h4v14h-4z";
 $("volume").value = saved.volume ?? 80;
-const vol = () => (Number($("volume").value) / 100) ** 2;
+const vol = () => (Number($("volume").value) / 100) ** 2; // 小さい音量を細かく
+const volText = () => { $("volText").textContent = `${$("volume").value}%`; };
+volText();
 $("volume").oninput = () => {
   saved.volume = Number($("volume").value);
   save();
+  volText();
   node?.port.postMessage({ vol: vol() });
 };
 
-// 再生 / 一時停止。AudioContext はクリックの中で作る (自動再生の制限)。描画は 48 kHz 固定
+// AudioContext はクリックの中で作る (自動再生の制限)。描画は 48 kHz 固定
 $("play").onclick = async () => {
   if (!ctx) {
     ctx = new AudioContext({ sampleRate: 48000, latencyHint: "playback" });
@@ -37,7 +51,7 @@ $("play").onclick = async () => {
     try {
       await ctx.audioWorklet.addModule(url("worklet.js"));
     } catch (e) {
-      $("error").textContent = `AudioWorklet を使えません: ${e}`;
+      $("error").textContent = `エラー: AudioWorklet を使えません: ${e}`;
       return;
     }
     node = new AudioWorkletNode(ctx, "infinity-bgm-out", { outputChannelCount: [2] });
@@ -50,94 +64,132 @@ $("play").onclick = async () => {
   if (playing) ctx.resume();
   node.port.postMessage({ playing });
   worker.postMessage({ type: "playing", v: playing });
-  $("play").textContent = playing ? "一時停止" : "再生";
+  $("playIcon").firstElementChild.setAttribute("d", playing ? PAUSE : PLAY);
 };
 $("skip").onclick = () => worker.postMessage({ type: "skip" });
-$("mood").onchange = sendOptions;
 
-// タイムラインのクリック・ドラッグでシーク (描き終えた再生中の曲の中。次の繋ぎの少し手前まで)
-const seekAt = (e) => {
-  const s = st?.song;
-  if (!s || s.limit < 0) return;
-  const r = $("timeline").getBoundingClientRect();
-  const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * s.total;
-  worker.postMessage({ type: "seek", frame: Math.min(f, s.limit) });
-};
-$("timeline").onpointerdown = (e) => {
-  $("timeline").setPointerCapture(e.pointerId);
-  seekAt(e);
-};
-$("timeline").onpointerup = seekAt;
+// ---- 明るさ (スライダー + おまかせ。おまかせの間はスライダーを薄く、動かすとおまかせが外れる) ----
+function moodShow() {
+  const auto = $("moodAuto").checked;
+  const v = Number($("mood").value);
+  $("mood").classList.toggle("auto", auto);
+  $("moodText").textContent = auto ? "おまかせ" : v === 0 ? "0" : (v > 0 ? "+" : "") + v;
+}
+$("mood").oninput = () => { $("moodAuto").checked = false; moodShow(); sendOptions(); };
+$("moodAuto").onchange = () => { moodShow(); sendOptions(); };
+moodShow();
 
-// 波形: OffscreenCanvas を波形の Worker に渡して描く。使えない・切ったときは帯の塗りだけ
+// ---- 波形: OffscreenCanvas を波形の Worker に渡して描く。見出しで畳むと Worker ごと止める ----
 function setWave(on) {
   waveWorker?.terminate();
   waveWorker = null;
-  $("timeline").querySelector("canvas")?.remove();
-  $("timeline").classList.toggle("wave-on", false);
-  if (!on || !("transferControlToOffscreen" in HTMLCanvasElement.prototype)) return;
+  $("panel").querySelector("canvas")?.remove();
+  $("panel").classList.toggle("nocanvas", on && !canWave);
+  if (!on || !canWave) return;
   const cv = document.createElement("canvas");
-  $("timeline").prepend(cv);
+  $("panel").prepend(cv);
   const off = cv.transferControlToOffscreen();
   waveWorker = new Worker(url("wave.js"));
   const ch = new MessageChannel(); // worker.js → wave.js を直接
   waveWorker.postMessage({ canvas: off, port: ch.port2 }, [off, ch.port2]);
   worker.postMessage({ type: "wave", port: ch.port1 }, [ch.port1]);
-  const resize = () => {
-    const r = cv.getBoundingClientRect();
-    waveWorker?.postMessage({ size: { w: r.width, h: r.height, dpr: devicePixelRatio || 1 } });
-  };
-  new ResizeObserver(resize).observe(cv);
-  resize();
-  $("timeline").classList.toggle("wave-on", true);
+  layout();
 }
-$("wave").onchange = () => setWave($("wave").checked);
-if (!("transferControlToOffscreen" in HTMLCanvasElement.prototype)) {
-  $("wave").checked = false;
-  $("wave").disabled = true;
-  $("wave").parentElement.title = "このブラウザは OffscreenCanvas を使えないので波形を出しません";
+function layout() {
+  const r = $("panel").getBoundingClientRect();
+  const g = geom(r.width, r.height)[0];
+  Object.assign($("seekbar").style, { left: "0", width: "100%", top: `${g.oy}px`, height: `${g.oh}px` });
+  Object.assign($("refused").style, { left: `${Math.round(r.width / 2 + 12)}px`, top: `${Math.round(g.zh / 2 - 6)}px` });
+  waveWorker?.postMessage({ size: { w: r.width, h: r.height, dpr: devicePixelRatio || 1 } });
 }
-setWave($("wave").checked);
+new ResizeObserver(layout).observe($("panel"));
+$("fold").onclick = () => {
+  const open = !$("viz").classList.toggle("closed");
+  $("fold").setAttribute("aria-expanded", open);
+  setWave(open);
+};
+setWave(true);
 
-// ジャンルの選択 (系統ごと。系統の行のチェックでまとめて切り替え)
-function renderGenres() {
-  const root = $("genres");
-  root.textContent = "";
-  for (const g of groups) {
-    const d = document.createElement("details");
-    const sum = document.createElement("summary");
-    const all = document.createElement("input");
-    all.type = "checkbox";
-    const on = g.genres.filter((x) => enabled.has(x.id)).length;
-    all.checked = on === g.genres.length;
-    all.indeterminate = on > 0 && on < g.genres.length;
-    all.onclick = (e) => e.stopPropagation();
-    all.onchange = () => {
-      for (const x of g.genres) all.checked ? enabled.add(x.id) : enabled.delete(x.id);
-      changed();
-    };
-    sum.append(all, ` ${g.group} (${on}/${g.genres.length})`);
-    const list = document.createElement("div");
-    list.className = "list";
-    for (const x of g.genres) {
-      const l = document.createElement("label");
-      const c = document.createElement("input");
-      c.type = "checkbox";
-      c.checked = enabled.has(x.id);
-      c.onchange = () => {
-        c.checked ? enabled.add(x.id) : enabled.delete(x.id);
-        changed();
-      };
-      l.append(c, ` ${x.label}`);
-      list.append(l);
-    }
-    d.append(sum, list);
-    root.append(d);
+// A の全体波形をクリックすると、その位置へ飛ぶ (描き終えた再生中の曲の中。次の繋ぎの少し手前まで)
+let refusedTimer = 0;
+$("seekbar").onpointerdown = (e) => {
+  const a = st?.a;
+  if (!a) return;
+  if (a.limit < 0) {
+    $("refused").classList.add("on");
+    clearTimeout(refusedTimer);
+    refusedTimer = setTimeout(() => $("refused").classList.remove("on"), 1500);
+    return;
   }
-  const note = document.createElement("div");
-  note.className = "small muted";
-  note.textContent = enabled.size ? `${enabled.size} ジャンルから選びます` : "どれも選ばないときは全ジャンルから選びます";
-  root.append(note);
+  const r = $("seekbar").getBoundingClientRect();
+  const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * a.total;
+  worker.postMessage({ type: "seek", frame: Math.min(f, a.limit) });
+};
+
+// ---- 「?」の説明 (押すと開き、もう一度押すか外側を押すと閉じる。同時に開くのは 1 つ) ----
+let helpOpen = null;
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("button.help");
+  const bub = $("bubble");
+  if (!b || b === helpOpen) {
+    bub.hidden = true;
+    helpOpen = null;
+    return;
+  }
+  bub.textContent = "";
+  for (const l of b.dataset.help.split("\n")) {
+    bub.append(l === "---" ? document.createElement("hr") : Object.assign(document.createElement("div"), { textContent: l }));
+  }
+  bub.hidden = false;
+  const r = b.getBoundingClientRect();
+  const h = bub.getBoundingClientRect();
+  bub.style.left = `${Math.max(4, Math.min(r.left, innerWidth - h.width - 4))}px`;
+  bub.style.top = `${"above" in b.dataset ? Math.max(4, r.top - h.height - 4) : r.bottom + 4}px`;
+  helpOpen = b;
+});
+
+// ---- ジャンル (「ジャンル…」でダイアログ。系統ごとに 1 行、系統の見出しで系統をまとめて ON / OFF) ----
+$("genreOpen").onclick = () => $("genreDialog").showModal();
+$("genreClose").onclick = () => $("genreDialog").close();
+$("genreDialog").onclick = (e) => { if (e.target === $("genreDialog")) $("genreDialog").close(); };
+function toggle(label, pressed, onclick, cls = "") {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = `toggle ${cls}`;
+  b.textContent = label;
+  b.setAttribute("aria-pressed", pressed);
+  b.onclick = onclick;
+  return b;
+}
+function renderGenres() {
+  const rows = $("genreRows");
+  rows.textContent = "";
+  const all = groups.flatMap((g) => g.genres);
+  for (const g of groups) {
+    const on = g.genres.filter((x) => enabled.has(x.id)).length;
+    const row = document.createElement("div");
+    row.className = "grp";
+    row.append(toggle(`${g.group} ${on}/${g.genres.length}`, on === g.genres.length, () => {
+      const set = on !== g.genres.length;
+      for (const x of g.genres) set ? enabled.add(x.id) : enabled.delete(x.id);
+      changed();
+    }, "group"));
+    const chips = document.createElement("div");
+    chips.className = "chips";
+    for (const x of g.genres) {
+      chips.append(toggle(x.label, enabled.has(x.id), () => {
+        enabled.has(x.id) ? enabled.delete(x.id) : enabled.add(x.id);
+        changed();
+      }));
+    }
+    row.append(chips);
+    rows.append(row);
+  }
+  // 設定のカードのまとめ (デスクトップ版の genre_summary と同じ形)
+  const n = enabled.size;
+  $("genreSummary").textContent = n === 0 || n === all.length
+    ? `全ジャンル (${all.length})`
+    : `${n}/${all.length}: ${all.filter((x) => enabled.has(x.id)).map((x) => x.label).join(", ")}`;
 }
 function changed() {
   saved.genres = [...enabled];
@@ -146,31 +198,26 @@ function changed() {
   renderGenres();
 }
 
-const mmss = (f) => {
-  const t = Math.max(0, Math.floor(f / 48000));
-  return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, "0")}`;
-};
-
+// ---- 状態の表示 ----
 function show(s) {
   st = s;
   globalThis.infinityBgmStatus = s; // 確かめ用 (開発者ツールで状態と音切れの数 underruns を見る)
-  const g = s.song;
-  if (g) {
-    $("title").textContent = g.title;
-    const m = g.mood === null ? "" : ` · 明るさ ${g.mood >= 0 ? "+" : ""}${g.mood.toFixed(1)}`;
-    $("meta").textContent = `${g.genre} · ${g.bpm.toFixed(g.speed === 1 ? 0 : 1)} bpm · ${g.key}${m}`;
-    $("place").textContent = s.transition ? "つなぎ中" : g.section || "-";
-    $("time").textContent = `${mmss(g.pos)} / ${mmss(g.total)}`;
-    $("fill").style.width = `${(100 * g.pos) / g.total}%`;
-    $("locked").style.width = g.limit < 0 ? "100%" : `${100 - (100 * g.limit) / g.total}%`;
-    $("timeline").style.cursor = g.limit < 0 ? "default" : "pointer";
-    $("skip").disabled = !playing;
-  } else if (s.next) {
-    $("title").textContent = `1 曲目を準備中… ${Math.round(s.next.progress * 100)}%`;
-  }
-  const n = s.next;
-  $("next").textContent = !n ? "" : n.progress < 1 ? `次: ${n.title} (描画中 ${Math.round(n.progress * 100)}%)` : `次: ${n.title}`;
-  if (s.error) $("error").textContent = s.error;
+  const a = s.a, b = s.b;
+  $("aTitle").textContent = a ? a.title : "-";
+  $("aGenre").textContent = a ? a.genre : "";
+  $("aLine").textContent = a ? a.line : "";
+  $("aPlace").textContent = a ? a.place : "";
+  $("bTitle").textContent = b ? b.title : "(未定)";
+  $("bGenre").textContent = b ? b.genre : "";
+  $("bLine").textContent = b ? b.line : "";
+  $("foot").textContent = s.foot.text;
+  $("footBar").style.width = `${s.foot.p * 100}%`;
+  $("footBar").classList.toggle("tr", s.foot.tr);
+  $("skip").disabled = !a || !playing || a.limit < 0;
+  $("moodNote").textContent = b ? "次の次の曲から反映" : "次の曲から反映";
+  // 波形を描けないとき: A の全体波形の場所の帯に位置だけ
+  if (a && s.decks[0]) $("seekfill").style.width = `${(100 * s.decks[0].frame) / a.total}%`;
+  if (s.error) $("error").textContent = `エラー: ${s.error}`;
 }
 
 worker.onmessage = (e) => {

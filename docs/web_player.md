@@ -402,3 +402,102 @@ cargo test --release -p ibgm-compose --features static-builtin --test static_bui
 - ネイティブの既定のビルド: `scripts/baseline.sh compare` が一致。`fm4`・`hardclip` の `.wasm` のバイト列の変化で描いた PCM が変わらないことは、j-core・euphoric を描いて比べた。
 - `render::default_threads()` は wasm32 では 1 (`available_parallelism` がエラー → 1)。`render::render` は 1 スレッドで描く (`Graph::set_threads` は 1 以下でスレッドを起動しない)。
 - 確かめていない: ブラウザの上での動き、`Dj` を wasm32 で回すこと (コンパイルだけ)、静的な構成で `ibgm-core` 自身の検査 (`wasm.rs` の検査は wasmtime 前提なので外れる)。
+
+## 16. 実装の記録 (issue #36、2026-12-19)
+
+段 W2〜W4 (10 章) の中身。決定 (ユーザー): 1 つの `.wasm` (static-builtin)、wasm-bindgen・バンドラなし、Worker 1 つの単スレッド、
+SharedArrayBuffer なし、simd128、生成物は `target/web-player/`・コマンドは `cargo xtask web`、シードの入力なし、波形は OffscreenCanvas の
+Worker で (外せる形)、保存は音量とジャンルの選択だけ。画面は**デスクトップ版 (apps/player の GUI) と同じ並び**にし、Web 版に無い機能の部品は
+同じ場所に無効の見た目で残す。
+
+### 16.1 構成
+
+```
+メインスレッド (player.js)        画面だけ。重い処理をしない
+  ├─ Worker (worker.js)          infinity-bgm.wasm: 作曲・描画・Dj のミキサー (1 スレッド)
+  │     ├─ MessagePort ──────→ AudioWorklet (worklet.js): 送られた PCM の塊を順に出す。音量・一時停止のフェード
+  │     └─ MessagePort ──────→ 波形の Worker (wave.js): OffscreenCanvas に 2 デッキの波形を描く
+  └─ 状態 (約 10 回 / 秒) ←── Worker
+```
+
+| ファイル (apps/web-player/) | 中身 |
+|---|---|
+| `Cargo.toml` | crate `infinity-bgm-web` (cdylib)。依存は `[target.'cfg(target_arch = "wasm32")'.dependencies]` だけ (`ibgm-core` の `static-builtin`、`ibgm-player` は既定の feature なし)。ネイティブでは空の crate になり、ルートの `cargo build`・`cargo test` に影響しない |
+| `src/lib.rs` | 素の `extern "C"` の export: `init`・`inbuf`・`out_len`・`genres`・`set_options`・`work`・`progress`・`need_in`・`mix`・`skip`・`seek`・`status`・`wave`・`wave_len`・`wave_marks`・`panic_msg`・`panic_len`・`sample_rate`。import は 0 個 |
+| `web/index.html`・`style.css`・`player.js` | 画面 (16.4) |
+| `web/worker.js` | wasm を読み、描画とミキサーの番を回す (16.2) |
+| `web/worklet.js` | AudioWorkletProcessor |
+| `web/wave.js` | 波形の Worker |
+| `check.mjs` | node での確かめ (16.6) |
+
+`crates/xtask` に `cargo xtask web` を足した。core・player・compose の中身は変えていない (Web 版に要る口は既存の公開の API で足りた)。
+
+### 16.2 流れ (ネイティブの再生エンジンの考え方をそのまま)
+
+- 次の曲: `Dj::needs_next` なら `Dj::next_link` で繋ぎの区分を決め、前の曲の `After` に区分を入れて `Endless::next` で作曲 (ネイティブの `ui::supplier` と同じ)。
+  `Renderer::render_block` で少しずつ描き、描き終えたら `Song::new` → `Dj::push`。持つのは再生中 + 次の 2 曲と描きかけの 1 曲 (ネイティブと同じ)。
+- ミキサー: AudioWorklet に先行して送ってある量が 1 秒 (`LEAD`) を切ったら、1024 フレームずつ `Dj::process` で作って送る (転送)。
+  AudioWorklet は塊を出し終えるたびに知らせ、Worker はそれを合図に補う (タイマーに頼らない)。
+- 描画の番: 合間に `work` を呼ぶ。1 区切りは約 20 ms に収まるよう区切りの長さを測りながら変える (ミキサーの番を遅らせない)。
+  速さはネイティブの `render_duty` と同じ: 次の曲が要る時刻 − 15 秒を 1.5 で割った時間で描き終えるペースに落とし (下限 15 %)、間に合わなければ全速。
+- 描画が再生に追いつかないとき: ネイティブと同じく `Dj` が今の曲のミックスアウト位置からループで延長して待つ (音は途切れない。「次の曲」のカードに「ループで延長中」)。
+- 鳴り始めるまで: ページを開いた時点で Worker が 1 曲目の作曲と描画を全速で始める (音を出さないので自動再生の制限を受けない)。
+  1 曲目は描き終えるまで鳴らせない (`Dj` は描き終えた曲だけを扱う)。待つ間は「次の曲」のカードに「レンダリング中 NN%」とゲージ。
+  再生ボタンはいつでも押せ、押したときに `AudioContext` (48 kHz を求める) と AudioWorklet を作る。
+- シーク: A の全体波形のクリックで `Dj::seek_to` (ネイティブの Shift + クリックと同じ。約 30 ms のクロスフェード)。先行して送ってある分は
+  AudioWorklet に捨てさせ、聞こえている位置から飛ぶ。範囲は描き終えた再生中の曲の頭〜次の繋ぎの 0.5 秒手前。繋ぎの最中・スキップの予定があるときは
+  「つなぎ中・スキップ待ちはシークできません」と出して飛ばない。
+- 表示の位置: ミキサーの塊ごとにデッキの状態 (`Dj::view`) を記録し、先行して送ってある分を差し引いた「聞こえている」位置を引く (ネイティブの `heard` と同じ)。
+  AudioWorklet より先 (ブラウザ・OS・機器) の遅延は差し引いていない。
+- タブが裏に回ったとき: AudioWorklet は回り続け、ミキサーは AudioWorklet の知らせで回るので音は続く。描画の休み (`setTimeout`) は Worker なので、
+  ページのタイマーほど遅らされない見込み (遅れても余裕 15 秒の中で全速に切り替わる)。波形の Worker は `requestAnimationFrame` が止まるので描かない。
+- パニック: wasm は止まる (unreachable)。理由はパニックの hook が残し、Worker が `panic_msg` で読んで下端の赤い行に出す。止まった後は鳴らない (ページの再読み込みで戻る)。
+
+### 16.3 ビルドとコピー
+
+```sh
+cargo xtask web          # target/web-player/ にコピーすべきファイルだけ
+```
+
+- wasm32 + `-C target-feature=+simd128` で `target/web-build` に組む (プラグインの `cargo xtask wasm` と RUSTFLAGS が違うので、作り直しを繰り返さないよう別のフォルダ)。
+- `wasm-opt` が入っていれば `-O3` を掛ける (無い・失敗したらそのまま写す)。
+- 生成物: `index.html`・`style.css`・`player.js`・`worker.js`・`worklet.js`・`wave.js`・`infinity-bgm.wasm`・`LICENSES.txt`
+  (`.wasm` に入るほかの crate の名前・版・ライセンスの一覧と、本体の許諾文 2 つ)。
+- 読み込みはすべて相対パスで、`?v=<中身のハッシュ>` を付ける (サイトのキャッシュの設定に頼らない。`__VERSION__` を xtask が置き換える)。
+  `.wasm` は `fetch` → `WebAssembly.instantiate` で読むので、サーバーの MIME (`application/wasm`) に頼らない。`.js` は JavaScript の MIME で配られる前提。
+- コピー: `target/web-player/` の中身をサイトの好きなフォルダ (サブディレクトリでよい) に写すだけ。COOP/COEP のヘッダは要らない。
+- 手元で開く: `python3 -m http.server -d target/web-player 8000` → `http://localhost:8000/` (`file://` では Worker が読めない)。
+
+### 16.4 画面 (デスクトップ版との対応)
+
+上から デスクトップ版と同じ: 波形 (見出しの三角で畳む) → A「再生中」・B「次の曲」のカード → 操作のカード 4 枚 → エラーの赤い行。
+色・文字の大きさ・余白・文言は `apps/player/src/ui.rs` の値から取り、曲の行・つなぎの行 (`track`・`transition_text`・`next_foot`) は同じ文を Rust の側で作る。
+窓の幅の境目もデスクトップ版と同じ (720 未満で A・B を縦に、940 未満で操作のカードを 2 枚ずつ、476 未満で 1 枚ずつ)。
+
+| 部品 | Web 版 |
+|---|---|
+| 波形 (拡大 A/B・全体 A/B) | 同じ (縮尺 790 px = 14 秒、青・橙・拍・小節・セクション・CUE・再生ヘッド・A/B の札)。描くのは波形の Worker、30 Hz |
+| A の全体波形のクリック | シーク (デスクトップ版は Shift + クリック。Web 版は Shift なし) |
+| 再生 / 一時停止・スキップ・音量 | 使える |
+| ジャンル… (ダイアログ)・明るさ (スライダー + おまかせ) | 使える。ダイアログのプリセットの行は無い (保存はジャンルの選択だけの決定) |
+| 無効の見た目で残したもの | メーター (L/R)、停止、ミュート、「次の曲の操作」(作り直す・譜面を開く…・キュー・つなぎ方)、「システムの設定」の「設定…」(出力・表示タイミングの行は固定の文) |
+| 無いもの | スペース + ドラッグ (つかんで動かす)、M キー、ジャンルのタグの説明の吹き出し、高さが低い窓の詰めた構成と横長の帯 (Web 版は縦にスクロール) |
+
+- OffscreenCanvas が無いブラウザでは波形を描かず、A の全体波形の場所に位置だけの帯を出す (シークはできる)。見出しで畳むと波形の Worker を止める (畳んだ状態は保存しない)。
+
+### 16.5 確かめたこと・確かめていないこと
+
+- node (`node apps/web-player/check.mjs`): import 0 個、全ジャンルの一覧、j-core を作曲 → 描画 → `Dj` で鳴らして NaN なし・無音でない、
+  波形と目盛りが取れる、シークで位置が進む、スキップで 2 曲目へ繋がる。
+- Chrome (macOS、最新版、手元の静的サーバーでサブディレクトリに置いて): コンソールにエラーなし、再生で鳴り始め、AudioWorklet の不足 (アンダーラン) 0、
+  2 デッキの波形が描かれる、A の全体波形のクリックでシーク、ジャンルの選択が localStorage に残る、スキップで次の曲へ繋がる (エコーアウト。繋ぎの間も B の波形・「つなぎ: … 進行中」が出る)。
+  デスクトップ版の `docs/gui.png` と並べて見比べた (違いは 16.4 の表)。
+- 確かめていない: Firefox・Safari (道具が無い)、スマートフォン・狭い窓の並び (CSS の境目だけ書いた)、48 kHz を受け付けない環境、長時間の連続再生、タブを裏に回したときの実際の動き、
+  遅い機械での途切れ、メモリの上限。
+
+### 16.6 既知の制限
+
+- 1 曲目は描き終えるまで鳴らない (待つ時間は機械と曲の長さしだい)。
+- シークできるのは再生中の曲の、描き終えた範囲の中だけ (次の曲・前の曲へは行けない)。
+- 1 曲 5 分で PCM が約 115 MB。再生中 + 次 + 描きかけで数百 MB の wasm のメモリを使う (7 章)。
+- 表示の位置はブラウザより先の出力の遅延を含まない (表示がわずかに早い)。

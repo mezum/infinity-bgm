@@ -24,7 +24,7 @@ let playing = false;
 let block = 2048; // 描画の 1 区切りのフレーム数 (BLOCK_MS に合わせて変える)
 let busy = 0; // いま描いている曲に掛けた時間 (ms)
 let lastStatus = 0;
-let songId = 0;
+let sent = new Set(); // 波形の Worker へ送った曲の波形の id
 let underruns = 0;
 let timer = null;
 const wake = new MessageChannel(); // 待たずに次の区切りへ (setTimeout(0) は遅らされることがある)
@@ -55,20 +55,24 @@ function pump() {
   }
 }
 
+// 状態を画面へ (約 10 回 / 秒)。位置は先行して送ってある分だけ戻した「聞こえている」位置。
+// 波形の Worker へは、デッキの位置と、新しい曲の波形 (曲ごとに 1 回) を直接送る
 function status(force) {
   const now = performance.now();
   if (!force && now - lastStatus < STATUS_MS) return;
   lastStatus = now;
-  const s = json(w.status());
-  if (s.song) {
-    // 聞こえている位置: 先行して送ってある分だけ戻す (繋ぎの最中は近似)
-    s.song.pos = Math.max(0, s.song.pos - inflight * CHUNK * s.song.speed);
-    if (s.song.id !== songId && wave) {
-      songId = s.song.id;
-      const peaks = new Float32Array(w.memory.buffer, w.wave(), w.wave_len() * 2).slice();
-      wave.postMessage({ peaks, total: s.song.total, sections: s.song.sections }, [peaks.buffer]);
-    }
-    wave?.postMessage({ pos: s.song.pos, speed: s.song.speed, playing: playing && audio !== null, t: performance.timeOrigin + now });
+  const s = json(w.status(inflight * CHUNK));
+  if (wave) {
+    s.decks.forEach((d, i) => {
+      if (!d || sent.has(d.id)) return;
+      sent.add(d.id);
+      const peaks = new Float32Array(w.memory.buffer, w.wave(i), w.wave_len(i) * 2).slice();
+      const marks = json(w.wave_marks(i));
+      wave.postMessage({ id: d.id, peaks, marks }, [peaks.buffer]);
+    });
+    // 出ていった曲は忘れる (id はメモリの位置なので、後の曲が同じ値になることがある)
+    sent = new Set(s.decks.filter(Boolean).map((d) => d.id));
+    wave.postMessage({ decks: s.decks, playing: playing && audio !== null, t: performance.timeOrigin + now });
   }
   s.underruns = underruns;
   postMessage({ type: "status", s });
@@ -149,7 +153,7 @@ onmessage = async (e) => {
         break;
       case "wave":
         wave = m.port;
-        songId = 0; // 新しい波形の Worker に今の曲を送り直す
+        sent = new Set(); // 新しい波形の Worker に今の曲を送り直す
         break;
       case "playing":
         playing = m.v;
