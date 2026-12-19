@@ -1191,7 +1191,6 @@ dependencies = [
  "ibgm-compose-std",
  "ibgm-core",
  "ibgm-sdk",
- "serde-saphyr",
 ]
 
 [[package]]
@@ -1757,6 +1756,7 @@ dependencies = [
 name = "inst-fm4"
 version = "0.1.0"
 dependencies = [
+ "ibgm-dsp",
  "ibgm-sdk",
 ]
 

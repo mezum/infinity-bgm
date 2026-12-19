@@ -9,4 +9,3 @@ edition = "2024"
 ibgm-compose-std.workspace = true
 ibgm-core.workspace = true
 ibgm-sdk.workspace = true
-serde-saphyr.workspace = true
