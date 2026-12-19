@@ -19,7 +19,7 @@ use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, Weak};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -1300,7 +1300,8 @@ fn run(
     // 再開する位置 (最初の曲だけ)、再開のフェードインの進み (フレーム)、譜面の保存先 (再生中の曲を引くため)
     let mut resume_at = cfg.resume_at;
     let mut fade_in: Option<usize> = None;
-    let mut paths: VecDeque<(Arc<Song>, PathBuf)> = VecDeque::new();
+    // 曲は Weak で持つ (Arc だと鳴り終えた曲の PCM を最大 4 曲ぶん抱え続ける)
+    let mut paths: VecDeque<(Weak<Song>, PathBuf)> = VecDeque::new();
     let mut viz_on = false;
     let mut meter = Meter::default();
     // 波形表示用: ミキサーのブロックごとの (出力フレーム, デッキの状態)。遅延を差し引いた位置を引くため
@@ -1418,7 +1419,7 @@ fn run(
                     st.render_lead = dj.secs_until_needed();
                     let first = dj.now_playing().is_none();
                     if let Some(p) = path {
-                        paths.push_back((song.clone(), p));
+                        paths.push_back((Arc::downgrade(&song), p));
                         if paths.len() > 4 {
                             paths.pop_front();
                         }
@@ -1635,7 +1636,7 @@ fn run(
             st.current_score = dj.now_playing().and_then(|(s, _)| {
                 paths
                     .iter()
-                    .find(|(p, _)| Arc::ptr_eq(p, s))
+                    .find(|(p, _)| std::ptr::eq(p.as_ptr(), Arc::as_ptr(s)))
                     .map(|(_, f)| f.clone())
             });
             {
@@ -1767,6 +1768,60 @@ mod tests {
         assert_eq!(count("_Mini_A.yaml"), 1, "{saved:?}");
         assert!(count("_Mini_B.yaml") >= 2, "{saved:?}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 鳴り終えた曲は解放される (PCM を抱え続けない)。長く動かしてもメモリが増えないように。
+    /// 曲の生死は波形 (曲が持つ Arc) の Weak で見る。最後に生きているのは再生中と次の曲の分だけ
+    #[test]
+    fn finished_songs_are_freed() {
+        let dir = std::env::temp_dir().join(format!("infinity-bgm-free-{}", std::process::id()));
+        let song = Score::from_yaml(include_str!("../../../tests/fixtures/mini_b.yaml")).unwrap();
+        let cfg = Config {
+            device: Some(NULL_DEVICE.into()),
+            save_dir: Some(dir.clone()),
+            ..Config::default()
+        };
+        let e = Engine::start(cfg, Box::new(move |_| Ok(song.clone()))).unwrap();
+        e.send(Command::SetVisualizer(true));
+        let mut seen: Vec<Weak<crate::dj::Waveform>> = vec![];
+        let t0 = Instant::now();
+        // 4 回つないだあと、波形の履歴 (HIST_LEN ブロック) から前の曲が抜けるまで進める
+        let st = loop {
+            let st = e.status();
+            for d in st.viz.iter().flat_map(|v| v.decks.iter().flatten()) {
+                if !seen
+                    .iter()
+                    .any(|w| std::ptr::eq(w.as_ptr(), Arc::as_ptr(&d.wave)))
+                {
+                    seen.push(Arc::downgrade(&d.wave));
+                }
+            }
+            if st.transitions >= 4
+                && st.transition.is_none_or(|t| !t.active)
+                && st.current.as_ref().is_some_and(|c| c.position > 5.0)
+            {
+                break st;
+            }
+            assert!(t0.elapsed() < Duration::from_secs(180), "{st:?}");
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let now: Vec<_> = st
+            .viz
+            .iter()
+            .flat_map(|v| v.decks.iter().flatten())
+            .collect();
+        let stale = seen
+            .iter()
+            .filter(|w| w.strong_count() > 0)
+            .filter(|w| {
+                !now.iter()
+                    .any(|d| std::ptr::eq(w.as_ptr(), Arc::as_ptr(&d.wave)))
+            })
+            .count();
+        e.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(seen.len() >= 4, "見た曲 {}", seen.len());
+        assert_eq!(stale, 0, "鳴り終えた曲がまだ生きている");
     }
 
     /// 波形をつかむ → 動かす → 離す: つかんでいる間は時間が進まず、動かした分だけ位置が変わり、離すと進み出す。
