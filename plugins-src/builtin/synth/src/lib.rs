@@ -7,6 +7,7 @@
 //! 計算の順番は PCM を決めるので、変えると既存の曲の音が変わる (`scripts/baseline.sh` で確かめる)。
 
 mod env;
+mod io;
 mod split;
 
 use env::{Env, EnvC, Stage};
@@ -1565,7 +1566,8 @@ impl Instrument for Synth {
 /// 本体の登録簿に足す: 音源 `synth` と、分けた形のノード・bundle (split.rs)
 pub fn register(r: &mut Registry) -> Result<(), String> {
     r.add_instrument(&SYNTH)?;
-    split::register(r)
+    split::register(r)?;
+    io::register(r)
 }
 
 ibgm_sdk::export_plugin!(register);

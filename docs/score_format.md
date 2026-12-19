@@ -311,6 +311,38 @@ nodes:
 差し込み口が全部空なら、本体はまとめた速いノード 1 つで描く (展開した形と同じ音)。環境変数 `IBGM_EXPAND=1` で必ず展開する。
 展開した中のノードはエラーや配線の表示で `p#a` のように `<bundle の ID>#<中の ID>` で出る。
 
+**オシレータの差し込み** (docs/osc_plugin.md): シンセ (`type: synth`) の `in:` に `osc:`・`osc2:`・`sub:` でオシレータのノードを指すと、主オシレータ・osc2・サブがそのノードに替わる
+(差すとシンセの内側は 4 倍のレート)。osc2・サブは `osc2_level`・`sub` が 0 なら鳴らない。オシレータのノードには `in:` を書かない (シンセがつなぐ)。
+
+```yaml
+- {id: bass/inst, group: bass, type: synth, unison: 3, mods: [{src: lfo1, dst: osc1, depth: 0.45}], in: {notes: bass, osc: bass/osc}}
+- {id: bass/osc, group: bass, type: wavetable, table: growl, position: 0.5, auto: {position: "bass:wt"}}
+```
+
+| ノード | パラメータ | 中身 |
+|---|---|---|
+| `wavetable` (組み込み) | `table` (`basic`・`pwm`・`growl`・`vowel`・`sync`・`clip`)、`position` (0、0〜1。オートメーションできる)、`fm` (0。シンセの `fm_index` に掛ける倍率) | 64 枚の波形を位置で混ぜて読む。シンセの変調の行き先 `osc1` が `position` に足される。表の中身は docs/sound_design.md の「ウェーブテーブル」 |
+| `synth/osc`・`synth/osc2`・`synth/sub` | `osc` などシンセと同じ名前 | 組み込みの 10 種 (差さないときと同じ音) |
+| 第三者の `作者/名前` | プラグインによる | 見本 `example/tables/organ` (表を書くだけのもの)、`example/basic/sine` |
+
+**bundle の外でオシレータを使う**: `voices` → `osc-in` → オシレータ → `osc-out`。`[番号]` を書かずに番号の長さが 1 でない入力 (`inc` など) を書くと、
+番号ごとにつながり (`inc[j] ← 相手:inc[j]`)、声・ユニゾンの数 (`voices`・`lanes`) はつなぐ相手の長さから決まる (長さが合わない配線はエラー)。見本は `examples/osc_io.yaml`。
+
+```yaml
+- {id: pad/voices, group: pad, type: voices, voices: 4, in: {notes: pad}}
+- {id: pad/in, group: pad, type: osc-in, unison: 3, in: {notes: "pad/voices:notes", pitch: "pad/voices:pitch", gate: "pad/voices:gate", velocity: "pad/voices:velocity"}}
+- {id: pad/osc, group: pad, type: wavetable, table: vowel, in: {notes: "pad/in:notes", on: "pad/in:on", inc: "pad/in:inc", base: "pad/in:base", fm: "pad/in:fm", gain: "pad/in:gain"}}
+- {id: pad/out, group: pad, type: osc-out, in: {audio: pad/osc, amp: "pad/in:amp"}}
+```
+
+| ノード | 入力 | 出力 | パラメータ |
+|---|---|---|---|
+| `osc-in` | `notes`・`pitch` (MIDI 番号)・`gate`・`velocity` (声ごと。`voices` の出力) | `notes`・`on`・`amp` (音量の包絡 × ベロシティ)・`inc`・`base`・`duty`・`fm`・`gain` (オシレータの口) | `unison` (1)、`detune` (0.15 半音)、`spread` (0.8)、`duty` (0.5)、`fm` (0)、`attack` (0.005 秒)・`release` (0.15 秒。直線) |
+| `osc-out` | `audio` (オシレータの出力)・`amp` (必須) | `audio` | なし。声ごとに `amp` を掛け、声の番号の順に足して 48 kHz に落とす |
+
+- 内側のレートは 4 倍に固定。`osc-out` は 4 倍から落とす分だけ遅れ、ほかの音と自動で揃う。フィルタなどは `osc-out` の後ろにつなぐ。
+- `osc-in` の `detune`・`spread`・`unison` は作るときの値 (オートメーションは `duty`・`fm` だけ)。
+
 声の割り当ては、閉じてからいちばん経った声 → 全部鳴っていればいちばん前に発音した声を奪う (前のノートの NoteOff を直前に出す)、レガートのノートは開いている声に続ける。
 帰還のループは loopback-send / loopback-receive を通す (それ以外の循環はエラー)。ループの中のノードの遅れ (oversample など) は揃えないので、帰還の音がそのぶん遅れる。
 loopback のある曲は、描画を 256 サンプルずつ区切って回す。

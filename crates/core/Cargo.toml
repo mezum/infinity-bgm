@@ -8,7 +8,7 @@ edition = "2024"
 test-util = []
 # 静的な構成 (Web 版、docs/web_player.md の「実装の記録」): 組み込みのプラグインの crate を本体に直接つなぐ (wasmtime・ファイルの .wasm を使わない)。
 # ネイティブの本体・テストでは有効にしない (feature は足し算で統合されるので、Web 版の crate は wasm32 の target の依存から有効にする)
-static-builtin = ["ibgm-sdk/static-builtin", "dep:fx-autopan", "dep:fx-chorus", "dep:fx-comp", "dep:fx-crush", "dep:fx-delay", "dep:fx-drive", "dep:inst-drum", "dep:fx-duck", "dep:fx-eq", "dep:fx-filter", "dep:fx-flanger", "dep:inst-fm4", "dep:fx-haas", "dep:fx-hardclip", "dep:fx-maximizer", "dep:fx-notepan", "dep:fx-ott", "dep:fx-phaser", "dep:fx-reverb", "dep:fx-ringmod", "dep:fx-saturate", "dep:inst-synth", "dep:fx-tremolo", "dep:fx-transient", "dep:fx-width"]
+static-builtin = ["ibgm-sdk/static-builtin", "dep:fx-autopan", "dep:fx-chorus", "dep:fx-comp", "dep:fx-crush", "dep:fx-delay", "dep:fx-drive", "dep:inst-drum", "dep:fx-duck", "dep:fx-eq", "dep:fx-filter", "dep:fx-flanger", "dep:inst-fm4", "dep:fx-haas", "dep:fx-hardclip", "dep:fx-maximizer", "dep:fx-notepan", "dep:fx-ott", "dep:fx-phaser", "dep:fx-reverb", "dep:fx-ringmod", "dep:fx-saturate", "dep:inst-synth", "dep:fx-tremolo", "dep:fx-transient", "dep:osc-wavetable", "dep:fx-width"]
 
 [dependencies]
 ibgm-sdk.workspace = true
@@ -41,6 +41,7 @@ fx-saturate = { path = "../../plugins-src/builtin/saturate", optional = true }
 inst-synth = { path = "../../plugins-src/builtin/synth", optional = true }
 fx-tremolo = { path = "../../plugins-src/builtin/tremolo", optional = true }
 fx-transient = { path = "../../plugins-src/builtin/transient", optional = true }
+osc-wavetable = { path = "../../plugins-src/builtin/wavetable", optional = true }
 fx-width = { path = "../../plugins-src/builtin/width", optional = true }
 
 # WASM のプラグインのランタイム (docs/plugins.md 4.1.26。組み込みの WASM はリポジトリの plugins/builtin/{名前}/)。wasm32 ではコンパイルできないので外す

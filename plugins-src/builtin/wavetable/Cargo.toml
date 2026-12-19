@@ -1,0 +1,16 @@
+[package]
+name = "osc-wavetable"
+version = "0.1.0"
+edition = "2024"
+# 組み込みのオシレータ `wavetable` (docs/osc_plugin.md 5 章)。SDK の表の補助 (ibgm_sdk::wt) だけで書く (第三者と同じ道)
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ibgm-sdk.workspace = true
+
+[dev-dependencies]
+# 計測の検査 (折り返し・既存の saw との比べ) だけが使う
+ibgm-dsp.workspace = true
+ibgm-osc.workspace = true

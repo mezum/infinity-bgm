@@ -798,6 +798,28 @@ impl EffectKind for Gain {
   - 組み込みの例はシンセの `synth/bundle` (`plugins-src/builtin/synth/src/split.rs`)。差し込み口 `osc`・`osc2`・`sub` に指すオシレータの口
     (入力 `notes`・`on`・`inc`・`base`・`duty`・`fm`・`gain`・`mod1`〜`mod4`、出力 `audio` = 声 × 4 本の内側のサンプル) は docs/osc_plugin.md 2.3。
     差し込むオシレータの見本は `example/basic/sine` (使う入力 `notes`・`on`・`inc`・`gain` だけを宣言する)。
+- **表からオシレータを作る** (SDK の `ibgm_sdk::wt`。docs/osc_plugin.md 5 章、SDK 0.5.1): ウェーブテーブルのオシレータは、表を書くだけで作れる。
+  ポート・声・ユニゾン・声の始まりの初期位相 (シンセと同じ式)・`on`・4 倍の出力・位置の均しは [`TableOsc`] が済ませる。見本は `plugins-src/example/tables`
+  (`examples/plugins/example/tables/tables.wasm`。譜面では `type: example/tables/organ`):
+
+  ```rust
+  use ibgm_sdk::wt::{FRAMES, Table, TableOsc};
+  static ORGAN: TableOsc = TableOsc::new("example/tables/organ", &[("organ", organ)]);   // 表は何個並べてもよい (パラメータ table で選ぶ)
+  pub fn register(r: &mut Registry) -> Result<(), String> { r.add_node(&ORGAN) }
+  fn organ() -> Table {
+      // 倍音から: h[k − 1] に k 本目の (振幅, 位相)。波形は Σ 振幅 · sin(2π k t + 位相)
+      Table::from_harmonics(FRAMES, |frame, h| { h[0] = (1.0, 0.0); h[1] = (frame as f32 / 63.0, 0.0); })
+  }
+  // 1 周期の波形から: Table::from_cycles(FRAMES, 16384, |frame, y| { /* y に 1 周期を書く */ })
+  ```
+
+  - 表 = フレーム (位置 0〜1 で移り変わる 1 周期) × 帯域制限の段 11 (倍音 1024・512・…・1 本)。フレームの数は 1 以上なら自由 (組み込みは 64)。
+    フレームはそれぞれ段 0 のピークを 1 に揃え、直流は捨てる。`from_cycles` は FFT で倍音に分ける (角や段差のある波形は長さを 16384 程度にすると表の中の折り返しが −80 dB 程度)。
+  - 読むとき (`Table::read(位置, 位相, 増分)`) は、いちばん高い倍音が内側のレートのナイキストを超えない段と次の段を増分で混ぜる。1 周期の中は 3 次、フレームの間は直線。
+  - 表は使うときに初めて作り、全部の声で共有する。大きさは 1 つの表 (64 フレーム) で約 2.5 MiB。WASM の `.wasm` から読んだプラグインはインスタンス
+    (= ノード) ごとにメモリが別なので、ノードごとに 1 回作る (使う表だけ)。Web 版 (静的リンク) では全部のノードで 1 つ。
+  - ノードのパラメータは `table`・`position` (0〜1)・`fm` (シンセの `fm` 入力に掛ける倍率。既定 0)。変調の `osc1` (`mod1`) は `position` に足す。`mod2`〜`mod4` は使わない。
+  - 自分で `NodeKind` を書くときも、`Table` と `start_phases` (ユニゾンの初期位相) は使える。
 - 出力の検査 (NaN・無限大・±32 を超えたらそのブロックを無音) は組み込みでないものだけ。ノードは全部の出力を見て、1 つでも外れたらそのブロックの全部を無音にする。
 
 **守られること (本体の扱い)**:

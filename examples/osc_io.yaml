@@ -1,0 +1,78 @@
+# bundle の外でオシレータを使う見本 (docs/osc_plugin.md 2.6、docs/score_format.md の「オシレータの差し込み」)。
+# track → voices (声に分ける) → osc-in (MIDI 番号 → 位相の増分、音量の包絡) → wavetable → osc-out (声ごとに包絡を掛けて足し、48 kHz のステレオへ)
+# → filter → fader。`[番号]` を書かない入力は番号ごとにつながり、声・ユニゾンの数はつなぐ相手から決まる。
+# 声ごとのフィルタの開き具合を変えるなら、osc-out の前ではなく voices の後ろで声ごとに組む (docs/node_graph.md 6.6)。
+title: Oscillator outside the synth
+genre: future-bass
+seed: 1
+bars: 4
+
+tempo:
+  - { at: 1, bpm: 150 }
+
+key:
+  - { at: 1, root: D, scale: major }
+
+chords:
+  - { at: 1, prog: "1 | 5 | 6 | 4" }
+
+clips:
+  pad:
+    notes: "[1 3 5]:4 [1 3 5]:8 [1 3 5]:8 . [1 3 5]:4"
+  talk:
+    env: 0=0 4=1 8=0 12=1 16=0
+
+nodes:
+- id: pad
+  group: pad
+  type: track
+  clips:
+  - {clip: pad, at: 1, loop: 4, follow: chord}
+  - {clip: talk, at: 1, out: vowel}
+- id: pad/voices
+  group: pad
+  type: voices
+  voices: 4
+  in: {notes: pad}
+- id: pad/in
+  group: pad
+  type: osc-in
+  unison: 3
+  detune: 0.15
+  attack: 0.01
+  release: 0.2
+  in: {notes: "pad/voices:notes", pitch: "pad/voices:pitch", gate: "pad/voices:gate", velocity: "pad/voices:velocity"}
+- id: pad/osc
+  group: pad
+  type: wavetable
+  table: vowel
+  in: {notes: "pad/in:notes", on: "pad/in:on", inc: "pad/in:inc", base: "pad/in:base", fm: "pad/in:fm", gain: "pad/in:gain"}
+  auto: {position: pad:vowel}
+- id: pad/out
+  group: pad
+  type: osc-out
+  in: {audio: pad/osc, amp: "pad/in:amp"}
+- id: pad/fx0
+  group: pad
+  type: filter
+  mode: lp
+  cutoff: 4000
+  in: {audio: pad/out}
+- id: pad/fader
+  group: pad
+  type: fader
+  volume: 0.2
+  in: {audio: pad/fx0}
+- id: master/band
+  group: master
+  type: bandlimit
+  in: {audio: pad/fader}
+- id: master/limit
+  group: master
+  type: limiter
+  ceiling: -1.0
+  in: {audio: master/band}
+- id: out
+  group: master
+  type: renderer
+  in: {audio: master/limit}

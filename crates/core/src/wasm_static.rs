@@ -34,6 +34,7 @@ pub(crate) const BUILTIN: &[(&str, Register)] = &[
     ("synth", inst_synth::register),
     ("tremolo", fx_tremolo::register),
     ("transient", fx_transient::register),
+    ("wavetable", osc_wavetable::register),
     ("width", fx_width::register),
 ];
 

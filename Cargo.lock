@@ -1546,6 +1546,7 @@ dependencies = [
  "inst-drum",
  "inst-fm4",
  "inst-synth",
+ "osc-wavetable",
  "serde",
  "serde-saphyr",
  "wasmtime",
@@ -1590,7 +1591,7 @@ dependencies = [
 
 [[package]]
 name = "ibgm-sdk"
-version = "0.5.0"
+version = "0.5.1"
 
 [[package]]
 name = "ibgm-transitions"
@@ -2386,6 +2387,22 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7f59006ce1e204c30956638535b74d317bca99477b9356dfaec54c37f6f600ab"
 dependencies = [
  "num-traits",
+]
+
+[[package]]
+name = "osc-tables"
+version = "0.1.0"
+dependencies = [
+ "ibgm-sdk",
+]
+
+[[package]]
+name = "osc-wavetable"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-osc",
+ "ibgm-sdk",
 ]
 
 [[package]]

@@ -11,6 +11,7 @@
 //!   (差し込んだオシレータが声の数・ユニゾンの数を知るため)。差し込んだ登録簿のノードが宣言していない入力はつながない。
 //! - 音源のシンセ (`type: synth`) は、差し込み口 (`osc`・`osc2`・`sub`) に指したとき (と `IBGM_EXPAND=1`) だけ bundle
 //!   `synth/bundle` に置き換える (差し込むと内側は 4 倍のレート。docs/osc_plugin.md O14)。それ以外は今の音源のまま。
+//! - 譜面の `in:` でも、登録簿のノードの番号の長さが 1 でない入力を `[番号]` なしで書けば番号ごとにつなぐ ([`spread`]。bundle の外のオシレータ)。
 
 use crate::score::{BundleNode, Instrument, Node, NodeKind, PluginNode, PortRef};
 use ibgm_sdk::{Count, Param, ParamDesc, ParamMap, Value};
@@ -384,6 +385,7 @@ pub(crate) fn expand(src: &[Node], force: bool) -> Result<Expanded, String> {
             }
         }
     }
+    spread(&mut nodes, &origin, &mut errs);
     if !errs.is_empty() {
         return Err(errs.join("\n"));
     }
@@ -392,4 +394,128 @@ pub(crate) fn expand(src: &[Node], force: bool) -> Result<Expanded, String> {
         origin,
         inserts,
     })
+}
+
+/// 譜面の `in:` に、登録簿のノードの番号の長さが 1 でない入力ポートを `[番号]` なしで書いたら、番号ごとにつなぐ (`p[j] ← 相手[j]`。
+/// docs/node_graph.md 4.14 の bundle の中の配線と同じ規則。bundle の外でオシレータを使う docs/osc_plugin.md 2.6)。
+/// ポートの長さが整数のパラメータ 1 つ (`voices`) かその定数倍 (`voices*4`) なら、パラメータを相手の長さから決める
+/// (そのノードで最初に決めたポートが勝ち。ほかのポートは長さが合わなければエラー)。相手の長さも同じ規則で決まるときは、相手を先に決める
+fn spread(nodes: &mut [Node], origin: &[usize], errs: &mut Vec<String>) {
+    // 番号ごとにつなぐ入力 (in: の番号)
+    // bundle の中のノード (ID に `#`) は bundle の配線がつなぐので触らない (形の合わない差し込みは下ろしがエラーにする)
+    let pending = |n: &Node| -> Vec<usize> {
+        let NodeKind::Plugin(p) = &n.kind else {
+            return vec![];
+        };
+        if n.id.contains('#') {
+            return vec![];
+        }
+        n.ins
+            .iter()
+            .enumerate()
+            .filter(|(_, (k, _))| {
+                p.kind
+                    .inputs()
+                    .iter()
+                    .any(|d| d.name == k && d.count != Count::Fixed(1))
+            })
+            .map(|(i, _)| i)
+            .collect()
+    };
+    let index: HashMap<String, usize> = nodes
+        .iter()
+        .enumerate()
+        .map(|(i, n)| (n.id.clone(), i))
+        .collect();
+    // 相手の出力の番号の長さ (r.index から先)
+    let len = |n: &Node, r: &PortRef| -> u32 {
+        let all = match &n.kind {
+            NodeKind::Plugin(p) => {
+                let outs = p.kind.outputs();
+                let o = match &r.out {
+                    Some(name) => outs.iter().find(|o| o.name == name),
+                    None => outs.first(),
+                };
+                o.and_then(|o| ibgm_sdk::count(&p.params, o).ok()).unwrap_or(1)
+            }
+            NodeKind::Voices { voices } => *voices,
+            _ => 1,
+        };
+        all.saturating_sub(r.index).max(1)
+    };
+    let mut fixed: Vec<Vec<&'static str>> = vec![vec![]; nodes.len()];
+    loop {
+        let mut progress = false;
+        for i in 0..nodes.len() {
+            let todo = pending(&nodes[i]);
+            let waits = todo.iter().any(|&k| {
+                index
+                    .get(&nodes[i].ins[k].1.node)
+                    .is_some_and(|&j| j != i && !pending(&nodes[j]).is_empty())
+            });
+            if todo.is_empty() || waits {
+                continue;
+            }
+            progress = true;
+            let lens: Vec<u32> = todo
+                .iter()
+                .map(|&k| {
+                    let r = &nodes[i].ins[k].1;
+                    index.get(&r.node).map_or(1, |&j| len(&nodes[j], r))
+                })
+                .collect();
+            let at = format!("nodes[{}] ({})", origin[i], nodes[i].id);
+            let n = &mut nodes[i];
+            let NodeKind::Plugin(p) = &mut n.kind else {
+                unreachable!()
+            };
+            let mut add = vec![];
+            for (&k, &l) in todo.iter().zip(&lens) {
+                let (key, r) = n.ins[k].clone();
+                let d = p.kind.inputs().iter().find(|d| d.name == key).unwrap();
+                if let Count::Param(expr) = d.count {
+                    let (name, mul) = expr.split_once('*').map_or((expr, Some(1)), |(a, b)| (a, b.parse::<u32>().ok()));
+                    if let Some(m) = mul
+                        && !fixed[i].contains(&name)
+                        && l % m == 0
+                        && let Some(x) = p.params.0.iter_mut().find(|x| x.0 == name)
+                        && let Value::Int(v) = &mut x.1
+                    {
+                        *v = (l / m) as i64;
+                        fixed[i].push(name);
+                    }
+                }
+                let c = match ibgm_sdk::count(&p.params, d) {
+                    Ok(c) => c,
+                    Err(e) => {
+                        errs.push(format!("{at}.in.{key}: {e}"));
+                        continue;
+                    }
+                };
+                if c != l {
+                    errs.push(format!(
+                        "{at}.in.{key}: '{r}' の番号の長さ {l} がポート {key} の長さ {c} と違います (番号ごとにつなぐ入力は、つなぐ相手と長さを揃えてください)"
+                    ));
+                }
+                for j in 0..c.min(l) {
+                    add.push((
+                        format!("{key}[{j}]"),
+                        PortRef {
+                            index: r.index + j,
+                            ..r.clone()
+                        },
+                    ));
+                }
+            }
+            let mut k = 0;
+            n.ins.retain(|_| {
+                k += 1;
+                !todo.contains(&(k - 1))
+            });
+            n.ins.extend(add);
+        }
+        if !progress {
+            break;
+        }
+    }
 }

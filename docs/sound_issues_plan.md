@@ -174,7 +174,7 @@ issue の本文は 2026-12-19 に `gh issue view` で読んだ。行番号は本
 | P6 トランジェントシェイパー | attack / sustain の 2 つの包絡 | #27-2 | 新 `plugins-src/builtin/transient` (仮) | 不変 |
 | P7 ドラムの下地 | 声数 4 → 12〜16、クラップ・金物の左右の広がり (項目)、Uplifter / Downlifter の PolyBLEP、ドラムの中の 4 倍 (キックの歪み・金物) | #29-1・#29-4 | `plugins-src/builtin/drum`、`crates/core/src/synth.rs` (`DrumParams`) | Uplifter と声数で一部の曲の PCM が変わる |
 | P8 ドラムの音色 | スネア・タムのモード (減衰する正弦 4〜8 本) + 響き線のノイズ、FM の金物、キックのサブ / アタックの帯域分け。新しいキットの値で | #29-2・#29-3・#29-4 | 同上と `builtin_kit` | 既存のキットは不変 |
-| P9 ウェーブテーブル | 組み込みのオシレータ 1 種 (表は数式・加算で作る、オクターブごとに帯域制限)、変調の行き先 `wt_pos` | #26-1 | `crates/osc`、`plugins-src/builtin/synth`、`crates/core/src/synth.rs` | 不変 |
+| P9 ウェーブテーブル | (2026-12-19 に部品まで実装) オシレータのプラグイン `wavetable` (表 6 つ、64 フレーム、数式で作る、段ごとに帯域制限)、変調の行き先は汎用の `osc1`。docs/osc_plugin.md 7.1 の段 4、表の中身は docs/sound_design.md の「ウェーブテーブル」。作曲・プリセットは次の段 | #26-1 | `crates/sdk` (`wt`)、`plugins-src/builtin/wavetable`、`plugins-src/builtin/synth` (`osc-in`・`osc-out`) | 不変 |
 | P10 EQ・フィルタ | eq の 24 / 48 dB・Notch・M/S、`filter` の Comb / Notch / エンベロープフォロワー | #28-3・#28-4 (filter) | `plugins-src/builtin/eq`・`filter` | 既定で不変 |
 | P11 ディレイ | 小数の遅れ・wow / flutter・ダッキング・帰還の drive・右だけずらす | #28-2 | `plugins-src/builtin/delay` | 既定で不変 |
 | P12 シマー | 新しいリバーブの帰還路に +12 半音 | #28-1 (シマー) | 新プラグイン | 不変 |
