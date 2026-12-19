@@ -39,10 +39,16 @@ function fail(e) {
   postMessage({ type: "error", msg });
 }
 
+// 文字列を wasm の inbuf に書いて長さを返す
+function put(s) {
+  const b = new TextEncoder().encode(s);
+  const p = w.inbuf(b.length); // 先に場所を取る (メモリが伸びると前に作った view は使えない)
+  new Uint8Array(w.memory.buffer, p, b.length).set(b);
+  return b.length;
+}
+
 function setOptions(genres, mood) {
-  const b = new TextEncoder().encode(genres.join(","));
-  new Uint8Array(w.memory.buffer, w.inbuf(b.length), b.length).set(b);
-  w.set_options(b.length, mood);
+  w.set_options(put(genres.join(",")), mood);
 }
 
 // 送ってある量が LEAD 秒を切っていたら補う
@@ -134,11 +140,11 @@ onmessage = async (e) => {
         setOptions(m.genres, m.mood);
         if (m.restore) {
           // 最初の曲を前の曲のジャンルとシードで作り直す (開発用サーバの再読み込みのあと)
-          const g = new TextEncoder().encode(m.restore.genre);
-          new Uint8Array(w.memory.buffer, w.inbuf(g.length), g.length).set(g);
-          w.restore(g.length, Math.floor(m.restore.seed / 2 ** 32), m.restore.seed >>> 0);
+          w.restore(put(m.restore.genre), Math.floor(m.restore.seed / 2 ** 32), m.restore.seed >>> 0);
         }
+        w.set_transition(put(m.transition));
         postMessage({ type: "genres", groups: json(w.genres()) });
+        postMessage({ type: "transitions", kinds: json(w.transitions()) });
         wake.port2.postMessage(0);
         break;
       }
@@ -168,6 +174,16 @@ onmessage = async (e) => {
       case "skip":
         w.skip();
         kick();
+        status(true);
+        break;
+      case "regen":
+        // 次の曲を捨てる (描きかけなら中断)。次の曲は次の区切りから作り直す
+        if (w.regenerate()) busy = 0;
+        kick();
+        status(true);
+        break;
+      case "transition":
+        w.set_transition(put(m.name));
         status(true);
         break;
       case "seek":

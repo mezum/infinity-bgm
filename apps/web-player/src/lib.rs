@@ -13,7 +13,7 @@ use ibgm_compose::{
     parse_genre,
 };
 use ibgm_core::render::{RenderMeta, Renderer, SAMPLE_RATE};
-use ibgm_player::dj::{DeckView, Dj, Song, TransitionInfo};
+use ibgm_player::dj::{DeckView, Dj, Song, TransitionInfo, TransitionKind};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt::Write;
@@ -133,7 +133,8 @@ pub extern "C" fn panic_len() -> usize {
     PANIC.with_borrow(|s| s.len())
 }
 
-/// ジャンルの一覧 (JSON: `[{"group": 系統の表示名, "genres": [{"id", "label"}]}]`。系統の順)
+/// ジャンルの一覧 (JSON: `[{"group": 系統の表示名, "genres": [{"id", "label", "blurb"}]}]`。系統の順。
+/// `blurb` はタグを押すと出す特徴の説明 (`GenreDef::blurb`。デスクトップ版と同じ文。無ければ空)
 #[unsafe(no_mangle)]
 pub extern "C" fn genres() -> *const u8 {
     with(|a| {
@@ -149,6 +150,8 @@ pub extern "C" fn genres() -> *const u8 {
                 js(o, d.id.as_str());
                 o.push_str(",\"label\":");
                 js(o, d.label);
+                o.push_str(",\"blurb\":");
+                js(o, d.blurb);
                 o.push('}');
             }
             o.push_str("]}");
@@ -170,6 +173,50 @@ pub extern "C" fn set_options(len: usize, mood: i32) {
             .collect();
         a.mood = (-2..=2).contains(&mood).then_some(mood as i8);
     });
+}
+
+/// つなぎ方の選択肢 (JSON: `[{"name", "label"}]`。[`TransitionKind::registered`] の順。デスクトップ版の「つなぎ方」と同じ。先頭の「自動」は含まない)
+#[unsafe(no_mangle)]
+pub extern "C" fn transitions() -> *const u8 {
+    with(|a| {
+        let o = &mut a.out;
+        o.clear();
+        o.push('[');
+        for (i, k) in TransitionKind::registered().enumerate() {
+            o.push_str(if i > 0 { ",{\"name\":" } else { "{\"name\":" });
+            js(o, k.name());
+            o.push_str(",\"label\":");
+            js(o, k.label());
+            o.push('}');
+        }
+        o.push(']');
+        o.as_ptr()
+    })
+}
+
+/// 次回以降のつなぎ方を `inbuf` に書いた名前 (`len` バイト) に固定する。空・知らない名前 = 自動
+/// ([`Dj::set_transition`]。ネイティブの `Command::SetTransition` と同じ)
+#[unsafe(no_mangle)]
+pub extern "C" fn set_transition(len: usize) {
+    with(|a| {
+        let k = std::str::from_utf8(&a.input[..len])
+            .ok()
+            .and_then(TransitionKind::parse);
+        a.dj.set_transition(k);
+    });
+}
+
+/// 次の曲を捨てて作り直す (描きかけなら中断して捨てる)。つなぎの最中・曲が無いときは何もしない
+/// ([`Dj::drop_next`]。ネイティブの `Command::Regenerate` と同じ。次の曲は [`work`] がいつもの選び方で作る)。捨てたら 1
+#[unsafe(no_mangle)]
+pub extern "C" fn regenerate() -> u32 {
+    with(|a| {
+        let dropped = a.dj.drop_next();
+        if dropped {
+            a.job = None;
+        }
+        dropped as u32
+    })
 }
 
 /// 最初の曲を、`inbuf` に書いたジャンル (`len` バイト) とシードで作る (明るさは [`set_options`] の値)。
@@ -483,6 +530,7 @@ fn heard(
 /// - `a`: 再生中の曲 (繋ぎの最中は前の曲。無ければ null)。`id`・`seed` は作り直すためのジャンルの名前とシード ([`restore`])。`line` は経過・小節・テンポ・キー・明るさの行、`place` はセクション、
 ///   `limit` はシークできる上限 (曲のフレーム。繋ぎの最中・スキップの予定があれば -1)、`total` は曲の長さ
 /// - `b`: 次の曲 (描画中を含む。無ければ null)。`foot`: 次の曲のカードの下端 (`text`・`p`・`tr` = つなぎか)
+/// - `regen`: 作り直せるか (曲があり、つなぎの最中でない。デスクトップ版の作り直すボタンと同じ条件)
 /// - `done`: 終わったつなぎの数 (増えたら曲の切れ目)
 /// - `decks`: 波形の 2 デッキ (`id` は波形ごとに変わる値、`frame`・`speed`・`jumpy`・`cues` は `DeckView`)
 #[unsafe(no_mangle)]
@@ -578,7 +626,13 @@ pub extern "C" fn status(back: f64) -> *const u8 {
             }
             o.push_str("]}");
         }
-        let _ = write!(o, "],\"done\":{},\"error\":", a.dj.completed());
+        let regen = a.dj.now_playing().is_some()
+            && a.dj.transition_info().is_none_or(|t| !t.active);
+        let _ = write!(
+            o,
+            "],\"regen\":{regen},\"done\":{},\"error\":",
+            a.dj.completed()
+        );
         match a.error.take() {
             Some(e) => js(&mut o, &e),
             None => o.push_str("null"),
