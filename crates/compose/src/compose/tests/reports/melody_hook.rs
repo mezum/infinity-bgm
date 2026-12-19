@@ -27,8 +27,8 @@ fn leap_rate(v: &[Note], k: i32) -> (usize, usize) {
     (iv.iter().filter(|d| d.abs() >= k).count(), iv.len())
 }
 
-/// 単位 u ごとに単位 0 と比べる: (リズムが同じ単位, うち音程も同じ, 比べた単位)
-fn unit_keep(v: &[Note], at: i32, u: i32, units: i32) -> (usize, usize, usize) {
+/// 単位 u ごとに単位 0 と比べる: (リズムが同じ単位, うち音程も同じ, 比べた単位, (リズムが同じ単位の音程のうち原型と同じもの, その音程の数))
+fn unit_keep(v: &[Note], at: i32, u: i32, units: i32) -> (usize, usize, usize, (usize, usize)) {
     let unit = |k: i32| -> Vec<Note> {
         v.iter()
             .filter(|n| (at + k * u..at + (k + 1) * u).contains(&n.start))
@@ -39,7 +39,7 @@ fn unit_keep(v: &[Note], at: i32, u: i32, units: i32) -> (usize, usize, usize) {
             .collect()
     };
     let u0 = unit(0);
-    let (mut rs, mut is, mut all) = (0, 0, 0);
+    let (mut rs, mut is, mut all, mut ivk) = (0, 0, 0, (0, 0));
     for k in 1..units {
         let x = unit(k);
         all += 1;
@@ -47,12 +47,15 @@ fn unit_keep(v: &[Note], at: i32, u: i32, units: i32) -> (usize, usize, usize) {
         let rr = |x: &[Note]| x.iter().map(|n| n.start).collect::<Vec<_>>();
         if rr(&x) == rr(&u0) && !x.is_empty() {
             rs += 1;
-            if ivs(&x) == ivs(&u0) {
+            let (a, b) = (ivs(&x), ivs(&u0));
+            ivk.0 += a.iter().zip(&b).filter(|(p, q)| p == q).count();
+            ivk.1 += b.len();
+            if a == b {
                 is += 1;
             }
         }
     }
-    (rs, is, all)
+    (rs, is, all, ivk)
 }
 
 /// 4 音 (3 音程) の窓のうち、同じ音程の並びが主題の別の位置 (重ならない) にもある割合
@@ -171,6 +174,20 @@ fn song(g: Genre, seed: u64, acc: &mut Acc) {
         .copied()
         .collect();
     let th = main_notes(&all16);
+    // 仕上げ後の主題 16 小節で、単位 0 とリズムが同じ単位のうち音程も同じ割合 (主題の線の規則・頂点・問いと答えの後。聞こえる形)
+    if let Some(i1) = probes.iter().position(|x| x.0 == 2) {
+        let bars = probes[i1].1;
+        let k = unit_keep(&th, at, bars * BAR, 16 / bars);
+        acc.add("B リズムが同じ単位 (主題16小節の最終)", (k.0, k.2));
+        acc.add("B うち音程も同じ (主題16小節の最終)", (k.1, k.0));
+        acc.add("B 音程ごとの一致 (主題16小節の最終)", k.3);
+    }
+    if let Some(i3) = probes.iter().position(|x| x.0 == 3) {
+        let bars = probes[i3].1;
+        let v = main_notes(&probes[i3].2);
+        let k = unit_keep(&v, at, bars * BAR, 16 / bars);
+        acc.add("B うち音程も同じ (theme の出口)", (k.1, k.0));
+    }
     acc.add("A 跳躍>=4度 主題16小節 (最終)", leap_rate(&th, 3));
     acc.add("C 3音程のセルが主題の別の所にもある", cell_cover(&th));
     // 休符・長い音

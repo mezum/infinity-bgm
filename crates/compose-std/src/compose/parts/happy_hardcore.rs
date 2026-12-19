@@ -37,6 +37,8 @@ pub const BASE: GenreDef = GenreDef {
         },
         stair: 0.85,
         climaxes: &[(0.5, 0.85), (0.5, 0.85), (0.25, 0.5)],
+        // 反復の単位を原型の形のまま写す (docs/melody_issues_plan.md M1)
+        keep_shape: 0.8,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

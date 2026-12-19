@@ -117,6 +117,8 @@ const SONG: GenreDef = GenreDef {
             arc: 0.8,
             gap_fill: 0.9,
         },
+        // 反復の単位を原型の形のまま写す (docs/melody_issues_plan.md M1)
+        keep_shape: 0.8,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

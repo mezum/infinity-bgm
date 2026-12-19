@@ -12,10 +12,10 @@ fall_short fe25acd3ea56925e
 gap_kick e5643c5df44c7628
 hat f3b2ad0e3a685629
 impact 9ce434e9a073c2de
-keys cb0a95028e4ec470
+keys ef7a6d5d369b1af8
 kick d7bcac85c53b5c05
-lead 8a827b10c75cc6d8
-lead2 2864e47b7f69f352
+lead f7d14030ffaa8507
+lead2 e9e6566746afae1c
 master 9d4b02ed3c98e6cc
 ohat 3723af377c41850e
 pad a2d86e96a3498bd2
@@ -31,4 +31,4 @@ snare d016185b164b9589
 stab 3e86a746cb7a37ba
 subdrop 10b685dd027d5750
 uplift 466a4cacedae9016
-vox 5e5174e7483ed797
+vox 90258aea7da503ec

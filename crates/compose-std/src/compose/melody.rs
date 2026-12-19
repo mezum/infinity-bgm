@@ -29,7 +29,7 @@ use std::f64::consts::PI;
 #[cfg(feature = "probe")]
 thread_local! {
     pub static PROBE_ON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-    /// (印, モチーフの小節数, 線)。印は 0 = `phrase` の仕上げ前、1 = 仕上げ後、2 = `theme` の主題の 8 小節の後
+    /// (印, モチーフの小節数, 線)。印は 0 = `phrase` の仕上げ前、1 = 仕上げ後、2 = `theme` の主題の 8 小節の後、3 = `theme` の出口
     pub static PROBE: std::cell::RefCell<Vec<(u8, i32, Vec<Note>)>> = const { std::cell::RefCell::new(vec![]) };
 }
 #[cfg(feature = "probe")]
@@ -329,6 +329,8 @@ pub struct ThemeDef {
     pub flourish: f64,
     /// 語尾の飾りでオクターブ跳躍を先に試す割合 (残りは 16 分の駆け上がりを先に試す。できなければもう片方)
     pub flourish_oct: f64,
+    /// 反復の形を保つ ([`keep_shape`]。docs/melody_issues_plan.md M1) 確率 (主題ごと。系列 `melody-shape`)。0 は掛けない
+    pub keep_shape: f64,
 }
 
 impl ThemeDef {
@@ -345,6 +347,7 @@ impl ThemeDef {
         climaxes: &[],
         flourish: 0.0,
         flourish_oct: 0.65,
+        keep_shape: 0.0,
     };
 }
 
@@ -2628,6 +2631,9 @@ pub fn theme(
     probe(2, (8 / form.len() as i32).max(1), &line);
     shape_line(&mut own, st, h, &mut line, at, form, th.line, stair);
     connect(st, h, &mut line);
+    if th.keep_shape > 0.0 && Rng::new(rng.0, "melody-shape").chance(th.keep_shape) {
+        keep_shape(st, h, &mut line, at, form);
+    }
     if th.flourish > 0.0 {
         flourish(
             &mut Rng::new(rng.0, "melody-flourish"),
@@ -2638,6 +2644,7 @@ pub fn theme(
             th.flourish_oct,
         );
     }
+    probe(3, (8 / form.len() as i32).max(1), &line);
     (shift(&line, -at, 0), base)
 }
 
@@ -2909,6 +2916,162 @@ fn stair_line(
         }
     }
     moved
+}
+
+/// 反復の形を保つ (docs/melody_issues_plan.md M1): 主題 (`at` からの 16 小節。絶対位置) の反復の単位 (`Same`・`Hook`・`Seq`・`Up` と、
+/// 後半 8 小節の頭の単位) のうち、原型 (単位 0) と音の頭の位置が同じ単位を、仕上げ後の原型の音程の並びのまま写し直す。
+/// 仕上げ (`connect`・`place_climax` など) が単位ごとに前後の文脈で弱拍を選び直し、同じ形の反復が崩れるため。
+/// ずらす量は今の単位の高さ (線の規則・階段で移した高さ) から ±3 段まで試す。写した音のうち、コードとぶつかる骨格音は隣のコードトーンへ、
+/// 仕上げ (`tidy`) が動かす弱拍の音はその直しのとおりに直し、直した音が最も少ない (単位の音の 4 分の 1 まで) ずらし方を使う。
+/// 各半分の最後の単位は終止の音を残す。頂点 (半分の最高音) を持つ単位は単位ごと移して頂点のままにし、ほかの単位は頂点を超えない。
+/// 繋ぎ目の跳躍を広げず、音階の上り下りを増やさない。乱数は使わない
+fn keep_shape(st: &Style, h: &Harm, line: &mut [Note], at: i32, form: &[Op]) {
+    let units = form.len() as i32;
+    let u = 8 * BAR / units;
+    let unit = |line: &[Note], t0: i32| -> Vec<usize> {
+        (0..line.len())
+            .filter(|&i| (t0..t0 + u).contains(&line[i].start) && line[i].role != Role::Pickup)
+            .collect()
+    };
+    let tmpl: Vec<Note> = unit(line, at).iter().map(|&i| line[i]).collect();
+    if tmpl.len() < 2 {
+        return;
+    }
+    let tensions = st.motion.tensions();
+    // 同音の連続の最長と、半音の進行の数 (暗い曲の半音の上限。`mood_levels_keep_limits`)
+    let same_run = |v: &[Note]| {
+        v.windows(2)
+            .fold((1, 1), |(m, r), w| {
+                let r = if w[0].step == w[1].step { r + 1 } else { 1 };
+                (m.max(r), r)
+            })
+            .0
+    };
+    let semitones = |v: &[Note]| {
+        v.windows(2)
+            .filter(|w| (semi(h, &w[1]) - semi(h, &w[0])).abs() == 1)
+            .count()
+    };
+    for half in 0..2 {
+        let (h0, h1) = (at + half * 8 * BAR, at + (half + 1) * 8 * BAR);
+        for k in 0..units {
+            if !((half == 1 && k == 0) || matches!(form[k as usize], Same | Hook | Seq | Up(_))) {
+                continue;
+            }
+            let t0 = h0 + k * u;
+            let idx = unit(line, t0);
+            if idx.len() != tmpl.len()
+                || idx
+                    .iter()
+                    .zip(&tmpl)
+                    .any(|(&i, n)| line[i].start - t0 != n.start - at)
+            {
+                continue;
+            }
+            let diffs: Vec<i32> = idx
+                .iter()
+                .zip(&tmpl)
+                .map(|(&i, n)| line[i].step - n.step)
+                .collect();
+            if diffs.iter().all(|&d| d == diffs[0]) {
+                continue;
+            }
+            // 今の単位の高さ (ずれの最頻値)
+            let d0 = *diffs
+                .iter()
+                .max_by_key(|&&d| {
+                    (
+                        diffs.iter().filter(|&&x| x == d).count(),
+                        -(d - diffs[0]).abs(),
+                    )
+                })
+                .unwrap();
+            let cur_top = idx.iter().map(|&i| line[i].step).max().unwrap();
+            let rest_top = (0..line.len())
+                .filter(|i| !idx.contains(i))
+                .filter(|&i| (h0..h1).contains(&line[i].start) && line[i].role != Role::Pickup)
+                .map(|i| line[i].step)
+                .max()
+                .unwrap_or(i32::MAX);
+            // 頂点を持つ単位は、単位ごと移して頂点のまま (1 音だけ上げた頂点を、単位の持ち上げにする)
+            let climax = cur_top > rest_top;
+            let keep_last = k == units - 1;
+            let (a, b) = (idx[0], *idx.last().unwrap());
+            let (w0, w1) = (a.saturating_sub(1), (b + 2).min(line.len()));
+            // ずらす量 `d` で写した窓と、コードに合わず直した骨格音の数
+            let try_d = |d: i32| -> Option<(usize, Vec<Note>)> {
+                let mut w: Vec<Note> = line[w0..w1].to_vec();
+                let mut fixed = 0;
+                for (m, (&i, n)) in idx.iter().zip(&tmpl).enumerate() {
+                    if keep_last && m == idx.len() - 1 {
+                        continue;
+                    }
+                    let x = &mut w[i - w0];
+                    let t = x.start;
+                    let mut s = n.step + d;
+                    x.fig = n.fig;
+                    x.role = n.role;
+                    if matches!(n.role, Role::Chord | Role::Tension | Role::Peak) {
+                        // 拍の頭はハモリを重ねる骨格音なので、テンションを使わない型ではコードトーンだけ
+                        let tens = tension_ok(h, t, s) && (tensions || t % (4 * S16) != 0);
+                        x.role = if h.is_ct(t, s) {
+                            Role::Chord
+                        } else if tens {
+                            Role::Tension
+                        } else {
+                            // ぶつかる骨格音だけ、隣のコードトーンへ直す
+                            fixed += 1;
+                            s += [1, -1, 2, -2].into_iter().find(|&e| h.is_ct(t, s + e))?;
+                            Role::Chord
+                        };
+                    }
+                    x.step = s;
+                    x.acc = h.alt(t, s);
+                }
+                // 仕上げ (`tidy`) が動かす音 (別のコードの上で説明の付かない弱拍の音) は、その直しも直した数に入れて使う
+                let mut tw = w.clone();
+                tidy(h, &mut tw);
+                if tw.len() != w.len() || tw.iter().zip(&w).any(|(x, y)| x.len != y.len) {
+                    return None;
+                }
+                fixed += tw.iter().zip(&w).filter(|(x, y)| x.step != y.step).count();
+                let v: Vec<Note> = idx.iter().map(|&i| tw[i - w0]).collect();
+                let top = v.iter().map(|x| x.step).max().unwrap();
+                let ok_range = v.iter().all(|x| x.step >= st.lo - 3 && x.step <= st.hi + 3);
+                // 繋ぎ目 (前の音 → 単位の頭、単位の最後 → 次の音) の跳躍は、今より広げるなら最大跳躍まで
+                let old = &line[w0..w1];
+                let join = |i: usize, j: usize| {
+                    j < tw.len()
+                        && (tw[i].step - tw[j].step).abs()
+                            > (old[i].step - old[j].step).abs().max(st.max_leap)
+                };
+                // 同音の連続は前後 4 音まで含めて見る
+                let (c0, c1) = (a.saturating_sub(4), (b + 5).min(line.len()));
+                let mut ctx = line[c0..c1].to_vec();
+                ctx[w0 - c0..w1 - c0].copy_from_slice(&tw);
+                let ok = ok_range
+                    && if climax {
+                        top > rest_top
+                    } else {
+                        top <= cur_top.max(rest_top - 1)
+                    }
+                    && !(a > 0 && join(0, 1))
+                    && !join(b - w0, b + 1 - w0)
+                    && scale_run_len(&tw) <= scale_run_len(old)
+                    && same_run(&ctx) <= same_run(&line[c0..c1]).max(st.max_run)
+                    && semitones(&tw) <= semitones(old);
+                ok.then_some((fixed, tw))
+            };
+            // 直す音が最も少ない (同じなら今の高さに近い) ずらし方。直すのは単位の音の 4 分の 1 まで (1 音は許す)
+            let best = [0, 1, -1, 2, -2, 3, -3]
+                .into_iter()
+                .filter_map(|o| try_d(d0 + o))
+                .min_by_key(|x| x.0);
+            if let Some((_, w)) = best.filter(|x| x.0 <= (idx.len() / 4).max(1)) {
+                line[w0..w1].copy_from_slice(&w);
+            }
+        }
+    }
 }
 
 /// 同じ向きの順次 (1 段) が 4 音程以上続く所の音程の数 (音階の上り下り。docs/melody.md 1 章)
