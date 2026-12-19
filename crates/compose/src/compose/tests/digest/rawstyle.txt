@@ -14,8 +14,8 @@ hat 109c3eec7157466c
 impact 3781d6bbdd87e778
 keys 2fdc142327690c69
 kick f553883c0fdd8678
-lead db842bfca0e730b4
-lead2 e644487349fd4d1c
+lead f84aa8cd42306e46
+lead2 71207a4c04031602
 master 4692dcf61587b59f
 ohat 06e72730c78f9214
 pad f54f2278a7583ae4
@@ -31,4 +31,4 @@ subdrop 238a38560d50af28
 uplift e2dfb62f0a9f35aa
 verb_hall e8f1b4d5c0357442
 verb_room c20fc901135e7275
-vox 34d01e7194276fb7
+vox d002bfd970f4fbb8

@@ -14,8 +14,8 @@ hat 80584bb63d382e23
 impact 50381b720ab3a296
 keys 2f2729c963306dec
 kick 6ba5fd2c0af01fff
-lead 97bf34884e4ecda0
-lead2 3d85a0d70d2cd8dc
+lead c63dc9e93a87c885
+lead2 48e7a5d26ecc934a
 master 9c7b5f3fbd211f86
 ohat d6079056dca58895
 pad 07409701e0844f22
@@ -31,4 +31,4 @@ snare e594182ce5e3477b
 stab 1e955dc27f845c1c
 subdrop e6db485c220a00c3
 uplift cf31f10e2af8f153
-vox c72b4fee8dcac072
+vox 35ba6de8aa9ee045

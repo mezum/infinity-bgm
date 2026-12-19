@@ -12,12 +12,12 @@ impact 66adafcea7577f7c
 keys 28c93ad8d965907d
 kick 05814771d9bd872b
 kick_sc 41651cc215b85807
-lead bfb10aaec40e33df
-lead2 9760e04fde7d998a
-lead_5th 961b80926dc7954f
-lead_click 70558d4cbd58eff1
-lead_oct 9608c0b777b8f6a1
-lead_pluck a095f7239ed686d4
+lead 2eefad6b1ba9a153
+lead2 9115aa5649998f6e
+lead_5th 24bef28584462cfd
+lead_click 0b01a73bcf4870af
+lead_oct f63ab4cd5d94286c
+lead_pluck 3c9e6c53180d010a
 master 1d5f210831dab410
 ohat 84fa501611cf97d3
 pad 97582c7318a55b32
@@ -33,4 +33,4 @@ shaker 37a687c71055ac9f
 snare ff597f8d6a33cad3
 stab_loop dc826f9a08307cf1
 subdrop c6dfb16027779204
-vox 8484eb6cbfa0d6b4
+vox d088ed2737400c9d

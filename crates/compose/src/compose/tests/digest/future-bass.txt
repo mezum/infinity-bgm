@@ -15,8 +15,8 @@ impact 435b4dd3fbd21ad0
 keys a50c251fd2ab6ad4
 kick f4a1eb4c59294d2e
 kick_sc 1bf54f4dccf34649
-lead 41690696eb1e0cfa
-lead2 d3bb51bef5b50923
+lead 294d73131da9295d
+lead2 3f3c9c3110a01bd9
 master a6d111dce0f28c1d
 ohat 5fc9c73071e7f38d
 pad f66191e05a557b02
@@ -31,4 +31,4 @@ snare 16a1dae81161b994
 sparkle 23c4458123060e8a
 subdrop 85283778c9751ae9
 uplift 50d7dbcaaa0be396
-vox 198517cbd6704d59
+vox 2b59523b5b79b3c1

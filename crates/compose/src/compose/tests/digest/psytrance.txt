@@ -14,8 +14,8 @@ impact 33174cf05a94a085
 keys 9d488bba2c7980cd
 kick 55a2ca51563e0c26
 kick_sc 2d3179a618a11caf
-lead ef10bfe3710f0921
-lead2 2b3d24f420589337
+lead 460c5c291a7cf002
+lead2 8f34de50d7940f54
 lead_click a20623c5d69b0c68
 lead_dbl 056b4a282c4ab50d
 lead_oct e1ea54de20e01291
@@ -33,5 +33,5 @@ shaker fa324726c9d77f7c
 snare cace5557e2088f3c
 sweep c75338bce8835c12
 tex 42933a00e77d2087
-vox ab51f2c22973394d
+vox 2907d7849c36609c
 zap 2a8b49dad47308c0

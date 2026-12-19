@@ -21,6 +21,11 @@ use crate::score::{Instrument, Pitch, Token};
 use crate::synth::{FilterMode, ModDst, ModRoute, ModSrc};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// 主旋律のアクセント (docs/melody_issues_plan.md M8。ユーザーの決定 +10〜15 %): フックの頭 (主題の単位の clip の最初の音)・
+/// 食い (拍の頭の 16 分前に始まり拍の頭をまたぐ音)・頂点 (トラックの最高音) を強くする割合。強弱の深さ
+/// (`SoundDef::expression`) を掛けるので、synthwave・chiptune (深さ 0.5) は半分。2 乗平均は clip ごとに戻す
+const LEAD_ACCENT: f64 = 0.12;
+
 /// ベロシティ → カットオフの深さ (オクターブ、ベロシティ 1.0 あたり)
 const VEL_CUTOFF: f32 = 0.6;
 const VEL_CUTOFF_BASS: f32 = 0.4;
@@ -56,6 +61,28 @@ pub fn apply(b: &mut Builder, p: &Plan) {
     // 鳴らしても lead の付け方で付ける (同じ clip なので写した側も同じ強弱で鳴る。飛ばすと主旋律の強弱が消える)。
     // 乱数は専用の系列 (ほかのトラックの揺らぎが変わらない)
     let lead_shape = shape(g, "lead");
+    // トラックごとの最高音 (主旋律のアクセントの頂点)
+    let tops: Vec<Option<f64>> = b
+        .tracks
+        .iter()
+        .map(|t| {
+            t.clips
+                .iter()
+                .filter(|c| c.param.is_none())
+                .filter_map(|c| b.clips.get(&c.clip)?.notes.as_ref())
+                .flat_map(|s| &s.0)
+                .filter_map(|t| match t {
+                    Token::Note { pitches, .. } => height(pitches),
+                    _ => None,
+                })
+                .reduce(f64::max)
+        })
+        .collect();
+    let lead_top = b
+        .tracks
+        .iter()
+        .position(|t| t.name == "lead")
+        .and_then(|i| tops[i]);
     let mut rl = Rng::new(p.seed, "expression-lead");
     let relead: BTreeSet<String> = b
         .tracks
@@ -71,6 +98,7 @@ pub fn apply(b: &mut Builder, p: &Plan) {
             continue;
         };
         let own = g.backing.is_some() && matches!(name.as_str(), "chords" | "arp");
+        let own_top = if shape == Shape::Lead { tops[ti] } else { None };
         let names: Vec<(String, f64)> = b.tracks[ti]
             .clips
             .iter()
@@ -92,7 +120,7 @@ pub fn apply(b: &mut Builder, p: &Plan) {
                         && !keeps_shape(o, &seq.0)
                     {
                         let r = if own { &mut rb } else { &mut r };
-                        velocity(&mut seq.0, off - pickup, shape, k, chip, r);
+                        velocity(&mut seq.0, off - pickup, pickup, shape, k, chip, None, r);
                     }
                 } else if let Some(seq) = b
                     .clips
@@ -130,7 +158,8 @@ pub fn apply(b: &mut Builder, p: &Plan) {
                 } else {
                     &mut r
                 };
-                velocity(&mut seq.0, off - pickup, shape, k, chip, r);
+                let top = if relead { lead_top } else { own_top };
+                velocity(&mut seq.0, off - pickup, pickup, shape, k, chip, top, r);
             }
         }
     }
@@ -265,17 +294,38 @@ fn z(xs: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-/// 1 つの clip のベロシティを付け直す。`start` は clip の頭の小節内の位置 (拍)
-fn velocity(toks: &mut [Token], start: f64, shape: Shape, k: f64, chip: bool, r: &mut Rng) {
-    // (トークンの番号, 小節内の位置, 長さ, 高さ, 元のベロシティ)
+/// 1 つの clip のベロシティを付け直す。`start` は clip の頭 (アウフタクト `pickup` を含む) の小節内の位置 (拍)。
+/// `top` は主旋律のアクセントの頂点の高さ
+#[allow(clippy::too_many_arguments)]
+fn velocity(
+    toks: &mut [Token],
+    start: f64,
+    pickup: f64,
+    shape: Shape,
+    k: f64,
+    chip: bool,
+    top: Option<f64>,
+    r: &mut Rng,
+) {
+    // (トークンの番号, 小節内の位置, 長さ, 高さ, 元のベロシティ, アクセント)
     let mut ns = vec![];
     let mut t = start;
+    let mut head = true;
+    let eps = 1e-6;
     for (i, tok) in toks.iter().enumerate() {
         match tok {
             Token::Note {
                 pitches, dur, vel, ..
             } => {
-                ns.push((i, t.rem_euclid(4.0), *dur, height(pitches), *vel));
+                let h = height(pitches);
+                let pos = t.rem_euclid(4.0);
+                // フックの頭: アウフタクトの後の最初の音
+                let first = head && t >= start + pickup - eps;
+                head &= !first;
+                // 食い: 拍の頭の 16 分前に始まり、拍の頭をまたぐ
+                let push = (pos.fract() - 0.75).abs() < eps && *dur > 0.25 + eps;
+                let peak = h.is_some() && h == top;
+                ns.push((i, pos, *dur, h, *vel, first || push || peak));
                 t += dur;
             }
             Token::Rest { dur } => t += dur,
@@ -318,6 +368,9 @@ fn velocity(toks: &mut [Token], start: f64, shape: Shape, k: f64, chip: bool, r:
                 w *= (1.0 + 0.05 * zh[j]) * (1.0 + 0.05 * zd[j]);
                 if grid(n.1) == 0 {
                     w *= 1.03;
+                }
+                if n.5 {
+                    w *= 1.0 + LEAD_ACCENT;
                 }
             }
             Shape::Arp => w *= 1.0 + 0.04 * zh[j],
