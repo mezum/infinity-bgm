@@ -2767,7 +2767,7 @@ fn flourish(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64, oct:
 /// 呼吸 (docs/melody_issues_plan.md M3。呼びかけと応え): 主題 (`at` からの 16 小節。絶対位置) の 4 小節の句ごとに、確率 `p` で
 /// 2 小節目 (1 小節目の呼びかけへの応え) の 4 拍目から小節の終わりまでを空ける。型は 2 つで、長い音の割合 `long`:
 /// - 休符: 4 拍目以降の音を消し、4 拍目にかかる音を 4 拍目で切る
-/// - 長い音: 2 拍目の裏〜3 拍目の裏に鳴り始める最後の音 (コードトーン) を小節の終わりまで伸ばす (付点 4 分以上)。置けなければ休符
+/// - 長い音: 2 拍目〜3 拍目の裏に鳴り始める最後の音 (コードトーン) を小節の終わりまで伸ばす (付点 4 分以上)。置けなければ休符
 ///
 /// 主題の最高音 (頂点) は消さない。乱数は専用の系列で、句ごとに必ず 2 回引く
 fn breathe(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64, long: f64) {
@@ -2778,23 +2778,27 @@ fn breathe(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64, long:
         let bar = at + (4 * q + 1) * BAR;
         let (r, e) = (bar + 12 * S16, bar + BAR);
         let hold = (0..line.len())
-            .filter(|&i| main(&line[i]) && (bar + 6 * S16..r).contains(&line[i].start))
+            .filter(|&i| {
+                main(&line[i]) && (bar + 4 * S16..=bar + 10 * S16).contains(&line[i].start)
+            })
             .next_back()
             .filter(|&i| {
                 let n = line[i];
-                lt && n.start <= bar + 10 * S16
+                lt && h.is_ct(n.start, n.step)
                     && (n.start..e)
                         .step_by(S16 as usize)
-                        .all(|t| h.is_ct(t, n.step))
+                        .all(|t| h.is_ct(t, n.step) || !h.rubs(t, n.step))
             });
         let from = hold.map_or(r, |i| line[i].start + 1);
         let gone: Vec<usize> = (0..line.len())
             .filter(|&i| (from..e).contains(&line[i].start) && main(&line[i]))
             .collect();
-        if !go
-            || !gone.iter().any(|&i| line[i].start >= r)
-            || gone.iter().any(|&i| Some(line[i].step) == top)
-        {
+        // 空ける音: 4 拍目以降に鳴り始める音か、4 拍目にかかって鳴っている音 (休符の型で切る)
+        let crossing = line
+            .iter()
+            .any(|n| main(n) && n.start < r && n.end() > r + S16);
+        let busy = gone.iter().any(|&i| line[i].start >= r) || (hold.is_none() && crossing);
+        if !go || !busy || gone.iter().any(|&i| Some(line[i].step) == top) {
             continue;
         }
         match hold {

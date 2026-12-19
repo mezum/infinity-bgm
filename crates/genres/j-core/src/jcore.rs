@@ -62,6 +62,9 @@ pub const DEF: GenreDef = GenreDef {
         climaxes: &[(0.5, 0.85), (0.5, 0.85), (0.25, 0.5)],
         // 4 小節ごとの句末の語尾のオクターブ跳躍・16 分の駆け上がり (8 小節に 1〜2 回。docs/genres/j-core.md 3 章、ユーザーの仕様)
         flourish: 1.0,
+        // 句の 2 小節目の 4 拍目以降を、休符か長い音で空ける (呼びかけと応え。docs/melody_issues_plan.md M3)
+        respond: 0.6,
+        respond_long: 0.7,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
