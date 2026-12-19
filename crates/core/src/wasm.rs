@@ -96,6 +96,7 @@ struct Entry {
     wires: Vec<(&'static str, &'static str)>,
     slots: Vec<Slot>,
     fast: Option<&'static str>,
+    inst_seed: bool,
 }
 
 impl Entry {
@@ -110,6 +111,7 @@ impl Entry {
             wires: vec![],
             slots: vec![],
             fast: None,
+            inst_seed: false,
         }
     }
 }
@@ -218,6 +220,7 @@ pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, Stri
                 node: leak(node),
             }),
             ["bfast", k] => bundle(&mut kinds, "bfast")?.fast = Some(leak(k)),
+            ["binst"] => bundle(&mut kinds, "binst")?.inst_seed = true,
             [io @ ("in" | "out"), name, rest @ ..] => {
                 let port = PortDesc {
                     name: leak(name),
@@ -345,6 +348,7 @@ pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, Stri
             wires: Box::leak(e.wires.into_boxed_slice()),
             slots: Box::leak(e.slots.into_boxed_slice()),
             fast: e.fast,
+            inst_seed: e.inst_seed,
         };
         b.check(&nodes)?;
         out.push(Kind::Bundle(Box::leak(Box::new(b))));
@@ -1188,7 +1192,7 @@ mod tests {
             let mut ev = vec![];
             for j in 0..bl.len().div_ceil(CTRL) {
                 let (at, frame) = ((j * CTRL) as u32, (b * MAX_BLOCK + j * CTRL) as u64);
-                for _ in 0..if many { 70 } else { 1 } {
+                for _ in 0..if many { 140 } else { 1 } {
                     ev.push((at, BlockEvent::Set(4, 300.0 + frame as f32 * 0.1)));
                 }
                 let ctx = Ctx {

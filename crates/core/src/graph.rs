@@ -201,6 +201,8 @@ impl std::fmt::Display for Ref {
 /// 配線のノード 1 つの定義
 pub(crate) struct NodeDef {
     pub id: String,
+    /// 譜面の番号 (エラーの `nodes[番号]`。bundle の中のノードは bundle の番号で、ID が `<bundle>#<中の ID>`)
+    pub at: usize,
     pub node: Box<dyn Node>,
     /// (入力ポートの名前, 相手)
     pub ins: Vec<(String, Ref)>,
@@ -366,7 +368,10 @@ impl Graph {
     /// 配線を確定する: 参照を解決し、型・重複・循環を調べ (見つけたものを全部並べて返す)、揃えの遅れを入れる。
     /// `chunk` は 1 回に描く長さの上限 (`MAX_BLOCK` の倍数、`SEG` 以下)。出力のバッファが予算 [`BUDGET`] を超えるなら短くする
     #[cfg(test)]
-    pub fn new(defs: Vec<NodeDef>, chunk: usize) -> Result<Graph, String> {
+    pub fn new(mut defs: Vec<NodeDef>, chunk: usize) -> Result<Graph, String> {
+        for (i, d) in defs.iter_mut().enumerate() {
+            d.at = i;
+        }
         Self::with_budget(defs, chunk, BUDGET)
     }
 
@@ -378,8 +383,8 @@ impl Graph {
         for (i, d) in defs.iter().enumerate() {
             if let Some(j) = index.insert(d.id.as_str(), i) {
                 errs.push(format!(
-                    "nodes[{i}]: ID '{}' は nodes[{j}] と重複しています",
-                    d.id
+                    "nodes[{}]: ID '{}' は nodes[{}] と重複しています",
+                    d.at, d.id, defs[j].at
                 ));
             }
         }
@@ -389,7 +394,7 @@ impl Graph {
         // チャンネルを付け替える所 (ノード, ポート, ポートのチャンネルごとの (相手, 相手のチャンネル))
         let mut adapters: Vec<(usize, usize, ChanMap)> = vec![];
         for (i, d) in defs.iter().enumerate() {
-            let at = format!("nodes[{i}] ({})", d.id);
+            let at = format!("nodes[{}] ({})", d.at, d.id);
             // ポートごとの (ポートのチャンネル (None = 全部), 相手, 書いた名前)
             let mut by_port: Vec<Vec<(Option<usize>, &Ref, &str)>> = vec![vec![]; ports[i].len()];
             for (name, r) in &d.ins {
@@ -546,8 +551,8 @@ impl Graph {
                 match index.get(f) {
                     Some(&s) if outs[s].is_empty() && ports[s].len() == 1 => back[i] = Some(s),
                     _ => errs.push(format!(
-                        "nodes[{i}] ({}).from: loopback-send のノード '{f}' がありません",
-                        d.id
+                        "nodes[{}] ({}).from: loopback-send のノード '{f}' がありません",
+                        d.at, d.id
                     )),
                 }
             }
@@ -564,8 +569,8 @@ impl Graph {
         {
             let r = renderers[0];
             errs.push(format!(
-                "nodes[{r}] ({}).in.audio: renderer の audio をつないでください",
-                defs[r].id
+                "nodes[{}] ({}).in.audio: renderer の audio をつないでください",
+                defs[r].at, defs[r].id
             ));
         }
         if !errs.is_empty() {
@@ -1851,6 +1856,7 @@ mod tests {
     fn def(id: &str, node: impl Node + 'static, ins: &[(&str, Ref)]) -> NodeDef {
         NodeDef {
             id: id.into(),
+            at: 0,
             node: Box::new(node),
             ins: ins
                 .iter()

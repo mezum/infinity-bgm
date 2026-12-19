@@ -147,6 +147,7 @@ pub enum PortType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Count {
     Fixed(u32),
+    /// 整数のパラメータの名前。`*` でつないだ積も書ける (`voices*unison`・`voices*4`。因子は整数のパラメータか整数)
     Param(&'static str),
 }
 
@@ -468,7 +469,16 @@ pub fn channels(ty: PortType) -> usize {
 pub fn count(p: &ParamMap, d: &PortDesc) -> Result<u32, String> {
     let n = match d.count {
         Count::Fixed(n) => n as i64,
-        Count::Param(name) => p.int(name)?,
+        Count::Param(expr) => {
+            let mut n = 1i64;
+            for f in expr.split('*') {
+                n = n.saturating_mul(match f.parse::<i64>() {
+                    Ok(k) => k,
+                    Err(_) => p.int(f)?,
+                });
+            }
+            n
+        }
     };
     if !(1..=MAX_COUNT as i64).contains(&n) {
         return Err(format!(
@@ -517,6 +527,9 @@ pub struct BundleDesc {
     /// まとめたノードの種類 (展開した形と 1 ビット同じ音を出すもの。入力・出力の宣言は bundle と同じ)。
     /// 差し込み口が全部空なら、本体は展開せずにこれ 1 つを置く
     pub fast: Option<&'static str>,
+    /// 音源として数える (中のノードとまとめたノードの乱数の種を、音源の種の式 (音源の並びの何番目か) で作る。シンセを分けた bundle が
+    /// 今の音源と同じ種を使うため。docs/node_graph.md 4.14)
+    pub inst_seed: bool,
 }
 
 impl BundleDesc {
@@ -767,6 +780,7 @@ mod tests {
             wires: &[],
             slots: &[],
             fast: None,
+            inst_seed: false,
         };
         let e = Registry::new().add_bundle(&B).unwrap_err();
         assert_eq!(

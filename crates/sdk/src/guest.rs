@@ -31,7 +31,7 @@
 //! `param <名前> <num|int|bool|text|choice> <既定値> [<選択肢>…]` / `in <名前> <value2|value1|events> <番号の長さ|param:名前> [required]`
 //! / `out <名前> …` (param・in・out は直前の種類のもの。effect の in は `audio`・数値のパラメータのほかの入力ポート。out は node・bundle だけ)
 //! / `bundle <名前>` (種類の番号を取らない。`param`・`in`・`out` と、`bnode <中のID> <種類>`・`bwire <つなぐ先> <相手>`・
-//! `bslot <ポート> <中のID>`・`bfast <種類>` が続く。[`crate::BundleDesc`])
+//! `bslot <ポート> <中のID>`・`bfast <種類>`・`binst` (音源として数える) が続く。[`crate::BundleDesc`])
 
 use crate::{
     BlockEvent, Channels, Count, Ctx, Effect, Instrument, MAX_BLOCK, Node, NodeIo, Param,
@@ -80,7 +80,7 @@ unsafe impl<T> Sync for Global<T> {}
 
 static G: Global<Option<Guest>> = Global(UnsafeCell::new(None));
 /// `ibgm_run` で 1 回に渡せる出来事の数の上限 (超えるときは本体が `set`・`control`・`process` などに分けて呼ぶ)
-pub const MAX_EVENTS: usize = 512;
+pub const MAX_EVENTS: usize = 1024;
 /// `ibgm_create` の成功の印 (下位 32 ビットが遅れ。エラー文の位置 (ptr << 32) は 2^63 に届かない)
 pub const CREATED: u64 = 1 << 63;
 
@@ -213,6 +213,9 @@ pub fn init(register: fn(&mut Registry) -> Result<(), String>) -> u64 {
         }
         if let Some(f) = b.fast {
             m.push_str(&format!("bfast\t{f}\n"));
+        }
+        if b.inst_seed {
+            m.push_str("binst\n");
         }
     }
     let ctx = Ctx {

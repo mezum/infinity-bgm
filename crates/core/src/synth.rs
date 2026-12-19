@@ -104,6 +104,12 @@ pub enum ModDst {
     Reso,
     /// フォルマントの母音の位置 (`filter.vowel` に加算。1 で母音 1 つ分)
     Vowel,
+    /// オシレータのノードへ渡す汎用の変調 `mod1`〜`mod4` (組み込みのオシレータは使わない。差し込んだオシレータが決める。
+    /// docs/osc_plugin.md O4)
+    Osc1,
+    Osc2,
+    Osc3,
+    Osc4,
 }
 
 /// モジュレーション割り当て 1 本 (`{ src: lfo1, dst: pitch, depth: 0.3 }`)

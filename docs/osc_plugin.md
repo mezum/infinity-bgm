@@ -431,6 +431,45 @@ pub fn osc_node(name: &'static str, tables: &'static [(&'static str, fn() -> Tab
 - 中のノードの種は bundle の位置のプラグインのノードの式 (段 3 でシンセの bundle を置き換えるときは、音源の種 (N3) を中のノードへ渡す決まりが要る)。
 - まとめたノード・中のノードはノードの種類 (`NodeKind`) だけ。今のシンセは音源 (`InstrumentKind`) なので、段 3 では `synth/whole` をノードの形でも登録する必要がある。
 
+#### 実装の記録: 段 3 (シンセを分ける、2026-12-19)
+
+- 登録 (`plugins-src/builtin/synth/src/split.rs`): ノード `synth/whole`・`synth/ctl`・`synth/osc`・`synth/osc2`・`synth/sub`・`synth/out` と bundle `synth/bundle`
+  (中の ID `ctl`・`osc`・`osc2`・`sub`・`post`。`out` は外向きの出力の予約語なので後半は `post`)。名前 `synth` は音源が使っている (登録簿は音源・ノード・bundle で
+  名前を共有する) ので、bundle は `synth/bundle`。
+- 難所 1 (音源とノードの種類): 譜面の `type: synth` は音源のまま。展開の頭 (`bundle.rs` の `synth_bundle`) で、差し込み口 (`osc`・`osc2`・`sub`) を `in:` に書いたときと
+  `IBGM_EXPAND=1` のときだけ `synth/bundle` に置き換える (差し込んだら `oversample: true` を入れて 4 倍。O14)。差し込み口が空なら今の音源のノードのままなので、
+  音も速さも今と同じ。`synth/whole` は bundle を直に置いたとき (`type: synth/bundle`) のまとめたノード。
+- 難所 2 (種): `BundleDesc::inst_seed` (SDK 0.5、マニフェストの `binst`)。下ろしが音源の並びを譜面の順に数え (音源と `inst_seed` の bundle)、
+  中のノードとまとめたノードに音源の種 (`| 1` まで同じ) を渡す。
+- 難所 3: `synth/whole` の入力・出力は bundle と同じ (`notes` → `audio`)。
+- 難所 4: 配線の確定のエラーの `nodes[番号]` は `NodeDef::at` (譜面の番号) から出す。中のノードは `nodes[bundle の番号] (<bundle>#<中の ID>)`。
+- 難所 5: `render::tests::synth_bundle_matches_instrument` を feature `static-builtin` でも流す (組み込みの bundle を静的な構成で置いて描く)。
+- 同じ関数を呼ぶ形: シンセの中を 前半 `Ctl` (声の割り当て・包絡・LFO・変調・`voice_control`)・`Bank` (オシレータ)・後半 `Post`
+  (量子化・osc2 / ノイズ / サブの和・歪み・フィルタ・amp / pan・声の和・`Down4`) に分け、まとめた形 (`Synth`) と分けた形のノードが同じ関数を呼ぶ。
+  違うのは受け渡しだけ (まとめた形は声ごとに直に、分けた形は 1 サンプルごとの値のポートで)。
+- 2.3 の表からの違い:
+  - 声ごとの出来事は前半の `notes` 1 本 (声ごと)。`legato: false` = 止まっていた声の始まり、`true` = 奪い直し、`id` = 発音の種 (初期位相を引く前)。
+    osc2・サブ・後半も同じ口を受け、osc2・サブは始まりだけ使う (`o2_notes`・`sub_notes` は作らなかった)。後半はノイズの種を `id` から自分で引く。
+  - 変調 `osc1`〜`osc4` の値は `mod1`〜`mod4` (それぞれ声ごと) の 4 本 (声 × 4 の 1 本より、使わないオシレータが宣言を省ける)。
+  - osc2・サブの口に `o2_on`・`sub_on` を足した (`osc2_level`・`sub` が 0 の間は 0)。まとめた形は音量 0 の間 osc2・サブを描かない (位相も進めない) ので、
+    オートメーションで 0 から上げたときに 1 ビット同じにするため。差し込んだ osc2・サブも音量 0 の間は止まる (2.3 の「描画はされる」から変えた)。
+  - 前半の出力は 声 × (3u + 28)。8 声・ユニゾン 7 で 392、オシレータの出力は 3 つで 192 (docs/node_graph.md 5.9)。
+  - 番号の長さの積 (`voices*unison`・`voices*4`) を `Count::Param` に書けるようにした (SDK 0.5)。オシレータのノードの長さは `voices`・`lanes` で、
+    bundle の展開がつなぐ相手から入れる (docs/node_graph.md 4.14)。
+  - 分けた形の前半・後半は `voices` 1〜32・`unison` 1〜16 だけ受ける (まとめた形は範囲の外を丸める。今の譜面に範囲の外は無い)。
+- 変調の行き先 `osc1`〜`osc4` を、シンセ (`MOD_DSTS`) と譜面の型 (`ModDst`) の末尾に足した。組み込みのオシレータは使わない。
+- WASM のノードの出来事の欄を 512 → 1024 (SDK 0.5)。シンセのノードは数値のパラメータが約 80 個あり、1 ブロックの `Set` が 512 に入らないため。
+- 差し込みの見本: `example/basic/sine` (声 × ユニゾンのサイン。入力は `notes`・`on`・`inc`・`gain` だけ宣言)。
+- 検査:
+  - `split::tests::whole_and_split_match` (シンセのクレート): フィルタの全部の型を含む 10 通りの音色 (ユニゾン・osc2・サブ・FM・ks・ノイズ・歪みの 4 倍・
+    グライド・声の奪い合い・LFO・ステップ・量子化・amp / pan / decay / detune の変調・アルペジオ) と、和音・奪い合い・オートメーションの並びで、
+    まとめたノードと、配線の表 (`WIRES`) のとおりにつないだ 5 つのノードが 1 ビット同じ。ブロックの区切り方を変えても同じ。
+  - `render::tests::synth_bundle_matches_instrument`: 7 通りの音色を、今の音源と `IBGM_EXPAND=1` の形で描いて 1 ビット同じ。チャンクの長さ・スレッド数でも同じ。
+    `type: synth/bundle` (まとめたノード) も音源と同じ。ibgm-core のテストは置き場を NaN で汚す (`IBGM_DIRTY=1` と同じ) ので、その上で通る。
+  - `render::tests::synth_bundle_large`: 8 声・ユニゾン 7 を展開して描ける (置き場の本数は docs/node_graph.md 5.9)。
+  - `render::tests::synth_bundle_insert`: `example/basic/sine` を `osc`・`osc2`・`sub` に差すと鳴る。形の合わないノード (`drive`) はエラー。
+- 展開した形は、まとめた形よりはっきり重い (前半の出力を 1 サンプルごとの値として書き、後半がそれを読むため)。差し込まない曲は今のまま。
+
 ### 7.2 あとに回せるもの
 
 - 部品をさらに細かく分ける (2.2 の 2・3・4・9・11〜17 を別のノードに): フィルタのノード、包絡のノード、LFO のノード、ノイズを差し込み口に。
