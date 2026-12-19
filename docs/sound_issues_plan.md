@@ -287,3 +287,62 @@ docs/preset_plan.md 6.2 の表と同じ (音量は同じフレーズのソロで
 - **サブのモノ化**: サブはもともと中央 (ユニゾンの広がりは掛からない)。`dst: pan` の変調だけは声ごと (サブも) 動く。サブだけをパンの変調から外すには
   サブをフィルタの後ろへ分ける必要があり、計算の順番が変わるので見送った (要るなら `sub_pan` と別の項目で)。
 - **osc2 / サブのアタック**: 簡単なエンベロープは減衰だけ (クリックの層・サブのフェードの用途)。立ち上がりの遅いサブが要るなら足す。
+
+### P2 fm4 の拡張と音色の共有 (2026-12-19、#26-4 と #30-4)
+
+足したもの (fm4 のパラメータの並びの末尾。全部省略でき、省略すると今までと 1 ビットも同じ。書き方は [score_format.md](score_format.md) の fm4 の表):
+
+| 項目 | 中身 |
+|---|---|
+| `op{1〜4}_wave` | sine・triangle・saw・square。sine 以外が 1 つでもあれば声を 4 倍のレートで回し、出口で `ibgm-dsp` の `Down4` (遅れは `latency` で申告。シンセの `oversample: true` と同じ)。saw・square の段差は、変調込みの位相の 1 サンプルの進みを幅にした PolyBLEP。三角波は補正なし (PolyBLAMP を足しても折り返しの最大が 0.2 dB しか下がらなかったので外した) |
+| `op{1〜4}_detune` | セント。比率に 2^(セント / 1200) を掛ける |
+| `op{1〜4}_pan` | キャリアの出力の左右 (シンセの `osc2_pan` と同じ掛け方: 中央で 1・1、振ると反対側だけ下がる)。これで出力がステレオになった (`r.copy_from_slice(l)` をやめた) |
+| `filter_mode`・`filter_cutoff`・`filter_reso`・`filter_env`・`filter_attack`〜`filter_release`・`filter_key` | 後段のフィルタ。声ごと・左右別の `ibgm-dsp` の `Svf` (選択肢は `FilterMode::SVF_NAMES` = off・lp・hp・bp・lp24・notch)。包絡とキー追従でカットオフを決め、係数は制御ブロックごと (包絡もブロック単位で進む。ブロックの区切りに依らない) |
+
+- 置き場は fm4 のクレートだけ (`ibgm-dsp` の `Svf`・`Down4` を使う依存を足した。`dsp`・`sdk` は触っていないので、作り直した WASM は fm4 だけ)。
+- 変調の深さの上限 (Carson の目安) は出口のレートのナイキストで決めたまま。4 倍のレートで回しても明るさは変わらず、波形の倍音の折り返しだけが減る。
+- 音色の共有: j-core の fm4 の 12 音色 (`fm_epiano`〜`fm_square_lead`) と `fm()` を `crates/compose-std/src/compose/parts/fm.rs` へ値を変えずに移した。
+  j-core は `pub use` で同じ名前のまま引く (候補の表・`vary_fm`・テストはそのまま)。
+- 新しい音色 5 つ (同じファイルの後ろ。**どのジャンルにも割り当てていない**。「残りの音源」の段で使う)。値の根拠:
+
+| 関数 | 作り | 根拠 |
+|---|---|---|
+| `fm_donk_bass` | 比 3 の変調を頭だけ深く (減衰 70 ms、サステイン 0.04) → 比 1 の胴。lp 260 Hz + 包絡 3.5 オクターブ (減衰 0.12 秒) で頭を通して暗い胴へ | EDMProd の Ableton Operator の解説のドンクベース: サインの 2 オペレータ、変調の比 3 前後 (〜6)、変調の包絡は速い減衰で低いサステイン (頭だけ FM)、胴は丸く、ローパスの包絡で頭を通してから暗い胴へ |
+| `fm_deep_pluck` | 比 1 / 比 2 の変調が音量より速く減衰する 2 対 (三角波のキャリア)、左右 ±0.4 と片側 +7 セント、lp 900 Hz + 包絡 2 オクターブ | Chowning の FM の原則 (変調指数を音量の包絡に連れて動かすと、減衰につれて暗くなる自然な撥弦・打撃になる。CCRMA の FM の解説)。Plugin Boutique の FM の作り方の「変調の減衰はキャリアより短く」 |
+| `fm_crystal_bell` | キャリア : 変調 = 1 : 1.4 (変調のレベル 0.9 ≒ 指数 5.7、減衰 1.5 秒でキャリアの 4 秒より速く 0 へ) + 1 オクターブ上の対 (変調は比 3.5) を短く。左右 ±0.25、+4 セント | Chowning のベル (c : m = 1 : 1.4 = 5 : 7、指数は打った瞬間が最大で 0 へ減衰。ワシントン大の Csound の例は fc 200・fm 280・最大指数 10、コロンビア大の解説は 100 Hz : 280 Hz・指数 6 → 0)。Plugin Boutique の「非整数の比、変調の減衰はキャリアより短く、余韻は 2 秒以上」 |
+| `fm_hard_lead` | 帰還 0.6 の op1 → 鋸歯の op2、比 2 → 鋸歯の op4 (+12 セント) の 2 対を左右 ±0.3。lp 3.5 kHz + 包絡 1 オクターブ | Plugin Boutique の「Filthy Bass」(サイン以外の波形のオペレータで変調し、ローパスで整える) をリードの音域に。既存の `fm_lead` (帰還の鋸歯の芯) に、鋸歯のキャリアとデチューンの 2 対の厚み・広がりを足した |
+| `fm_metallic_stab` | 1 つの変調 (比 1.41 = √2、帰還 0.3) で比 1・1.41・2.76 のキャリアを同時に揺らす (algo 6)。キャリアを左・中央・右、hp 250 Hz、短く切る | 非整数 (無理数) の比は側帯波が倍音に乗らず金属的になる (Chowning 1973 の有理数 / 無理数の比の区別、Apple の EFM1 の解説「奇数・非整数の比はベルや金属の音に向く」) |
+
+  fm4 のレベル 1 の変調は 2π ラジアン (変調指数 I ≒ 6.3 × レベル × ベロシティ) なので、文献の指数 10 は上限 (レベル 1) を超える。ベルはレベル 0.9 にした。
+  出典: [EDMProd: Ableton Operator](https://www.edmprod.com/ableton-operator/)、[Plugin Boutique: FM Synthesis Cookbook](https://www.pluginboutique.com/articles/1873-FM-Synthesis-Cookbook-Five-Classic-FM-Sounds-and-How-They-Work)、
+  [CCRMA (J. O. Smith): FM Brass](https://ccrma.stanford.edu/~jos/sasp/FM_Brass.html)、[Columbia: Music and Computers 4.7](https://sites.music.columbia.edu/cmc/MusicAndComputers/chapter4/04_07.php)、
+  [SFU: FM Tutorial](https://www.sfu.ca/sonic-studio-webdav/handbook/fmtut.html)、[Apple: EFM1 Modulator and Carrier](https://help.apple.com/mainstage/mac/2.2/en/mainstage/logicproinstruments/chapter_6_section_2.html)。
+
+新しい音色の単音 (4 分音符 1 つ、120 BPM、2 小節の描画。`fm4_shared_voices --nocapture` の表):
+
+| 音色 | 音域 | RMS | 帯域 <120/500/2k/8k/> (dB) | 重心 Hz | -20 dB (秒) | 左右の相関 |
+|---|---|---|---|---|---|---|
+| fm_donk_bass | A1 / A2 / A3 | -38.7 / -39.0 / -40.0 | (A2) -5 / -2 / -14 / -29 / -53 | 77 / 170 / 308 | 0.49〜0.51 | 1.00 |
+| fm_deep_pluck | A3 / A4 / A5 | -41.2 / -41.8 / -42.8 | (A4) -39 / -4 / -2 / -19 / -43 | 290 / 611 / 1130 | 0.22〜0.33 | 0.92〜0.97 |
+| fm_crystal_bell | A3 / A4 / A5 | -36.6 | (A4) -22 / -5 / -2 / -9 / -30 | 452 / 780 / 1289 | 1.5〜1.6 | 0.99 |
+| fm_hard_lead | A3 / A4 / A5 | -40.3 / -39.8 / -39.6 | (A4) -27 / -6 / -2 / -8 / -20 | 518 / 927 / 1583 | 0.26〜0.55 | 0.93〜0.95 |
+| fm_metallic_stab | A3 / A4 / A5 | -51.6 / -50.2 / -48.9 | (A4) -30 / -7 / -2 / -8 / -24 | 619 / 959 / 1494 | 0.16〜0.19 | 0.91〜0.92 |
+
+RMS は 2 小節の平均なので短い音色ほど低い (メタリックスタブは 0.2 秒で落ちる)。ジャンルに入れるときは、その段でトラックの音量を既存の音色に揃える。
+
+確かめたこと:
+- 単体テスト (`plugins-src/builtin/fm4` の tests): 波形ごとの倍音 (220 Hz で saw は 1/k、square・triangle は奇数倍音だけで偶数は −60 dB 未満、比は ±0.3 dB)、
+  折り返し (3520 Hz の triangle・saw・square と、saw を FM で鳴らしたもの: 倍音から 100 Hz 以上離れた成分の最大が基音の −65 dB より下。実測は −68〜−75 dB)、
+  パン (片側に振ると反対側は 0、0.5 で左が中央の半分ちょうど、モジュレータのパンは出力を変えない)、デチューン (1200 セント = 比率 2 倍と同じ音)、
+  フィルタ (lp 500 Hz で saw の 10 倍音が −25 dB 以上、hp 2 kHz で基音が −25 dB 以上、包絡で頭が後ろより 20 dB 以上明るい)、
+  波形・パン・フィルタを全部使ってもブロックの長さで出力が変わらない (左右とも)、高い音・強いレゾナンスでも有限。
+- 既定の不変: 足す前の fm4 で描いた出力の FNV-1a (8 つの繋ぎ方 × 3 音域 + 既定) と同じ (`fm4_defaults_match_before_extension`。標準の sin の最後のビットが OS で違いうるので Mac だけで流す)。
+  `scripts/baseline.sh compare` が一致 (530 ファイル)。作曲のダイジェスト (`score_digest`) も変わらない (音色の移動で譜面は不変)。
+- j-core の FM の音色の検査 (`jcore_fm_presets`。折り返し・候補の表の音量) と j-core のジャンルの検査が通る。ibgm-core の fm4・プラグインの検査が通る。
+
+見送ったもの:
+- **op1 以外のフィードバック**: 帰還の鋸歯は op1 で足りており (どの繋ぎ方でも op1 は先頭のモジュレータ)、ほかのオペレータの帰還はキャリアの直接の歪みになって
+  saw の波形で代わりが利く。要る音色が出てから `op4_feedback` などを末尾に足す。
+- **パルス幅**: square は 50% だけ。幅を変えたい音色が出てから `op*_pw` を足す。
+- **ハーフサイン等の OPL の波形**: issue の例に無く、triangle・saw で近い明るさを作れる。
+- **フィルタの係数のサンプルごとの更新**: 包絡は制御ブロック (32 サンプル) ごと。TPT の SVF なので段になっても状態は飛ばない (P1 と同じ判断)。

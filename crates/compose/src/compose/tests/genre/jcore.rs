@@ -180,6 +180,94 @@ fn jcore_fm_presets() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// fm4 の共有の音色 (j-core の音色と同じ置き場) のうち issue #30 の 4 番のもの (`compose::parts::fm`、まだジャンルに割り当てていない): 単音を 3 音域で描画し、
+/// NaN 無し・ピーク 0.02〜0.95 (無音でなく、割れない)、パンを使う音色は左右が違う。`--nocapture` で表 (RMS・帯域・重心・-20 dB まで・
+/// 左右の相関) を出す (ベースは A1・A2・A3、ほかは A3・A4・A5。4 分の 1 音、120 BPM)
+#[test]
+fn fm4_shared_voices() {
+    use ibgm_compose_std::compose::parts::fm::*;
+    type Make = fn() -> crate::score::Instrument;
+    let voices: [(&str, Make, [i32; 3], bool); 5] = [
+        ("fm_donk_bass", fm_donk_bass, [-2, -1, 0], false),
+        ("fm_deep_pluck", fm_deep_pluck, [0, 1, 2], true),
+        ("fm_crystal_bell", fm_crystal_bell, [0, 1, 2], true),
+        ("fm_hard_lead", fm_hard_lead, [0, 1, 2], true),
+        ("fm_metallic_stab", fm_metallic_stab, [0, 1, 2], true),
+    ];
+    let mut bad = vec![];
+    println!(
+        "| 音色 | 音域 | RMS | 帯域 <120/500/2k/8k/> (dB) | 重心 Hz | -20 dB (秒) | 左右の相関 |"
+    );
+    println!("|---|---|---|---|---|---|---|");
+    for (name, make, octs, wide) in voices {
+        for oct in octs {
+            let y = format!(
+                "title: t\ngenre: uplifting\nbars: 2\ntempo: [{{at: 1, bpm: 120}}]\n\
+                 key: [{{at: 1, root: A3, scale: minor}}]\nchords: [{{at: 1, prog: \"1\"}}]\n\
+                 clips:\n  c: {{ notes: \"1:4\" }}\ntracks:\n  - name: p\n    volume: 0.25\n\
+                 \x20   inst: {{type: synth}}\n    clips: [{{clip: c, at: 1, octave: {oct}}}]\n\
+                 master: {{volume: 1.0}}\n"
+            );
+            let mut s = crate::score::Score::from_yaml(&y).unwrap();
+            s.tracks[0].inst = make();
+            let pcm = crate::render(&s).unwrap().pcm;
+            let m = measure(&pcm);
+            let centers = [60.0f64, 250.0, 1000.0, 4000.0, 12000.0];
+            let w: Vec<f64> = m.bands.iter().map(|d| 10f64.powf(d / 10.0)).collect();
+            let c = 2f64.powf(
+                w.iter()
+                    .zip(centers)
+                    .map(|(w, c)| w * c.log2())
+                    .sum::<f64>()
+                    / w.iter().sum::<f64>().max(1e-12),
+            );
+            let fr: Vec<f64> = pcm
+                .chunks(960)
+                .map(|c| c.iter().map(|v| (*v as f64).powi(2)).sum::<f64>())
+                .collect();
+            let (pi, pk) = fr
+                .iter()
+                .enumerate()
+                .fold((0, 0.0), |a, (i, v)| if *v > a.1 { (i, *v) } else { a });
+            let t20 = fr[pi..]
+                .iter()
+                .position(|v| *v < pk * 0.01)
+                .unwrap_or(fr.len() - pi);
+            let (mut lr, mut ll, mut rr) = (0.0, 0.0, 0.0);
+            for f in pcm.chunks(2) {
+                let (l, r) = (f[0] as f64, f[1] as f64);
+                lr += l * r;
+                ll += l * l;
+                rr += r * r;
+            }
+            let corr = lr / (ll * rr).sqrt().max(1e-20);
+            let peak = pcm.iter().fold(0f32, |a, v| a.max(v.abs()));
+            println!(
+                "| {name} | A{} | {:.1} | {:.0} / {:.0} / {:.0} / {:.0} / {:.0} | {c:.0} | {:.2} | {corr:.2} |",
+                3 + oct,
+                m.rms_db,
+                m.bands[0],
+                m.bands[1],
+                m.bands[2],
+                m.bands[3],
+                m.bands[4],
+                t20 as f64 * 0.01
+            );
+            if pcm.iter().any(|v| !v.is_finite()) || !(0.02..=0.95).contains(&peak) {
+                bad.push(format!(
+                    "{name} A{}: peak {peak} RMS {:.1}",
+                    3 + oct,
+                    m.rms_db
+                ));
+            }
+            if wide && corr > 0.999 {
+                bad.push(format!("{name} A{}: 左右が同じ ({corr:.4})", 3 + oct));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// J-core の高域のパッド・ロングトーンの候補 (`jcore::PAD2`・`VOX`、既存のシンセのパッド): 和音の全音符 (pad2) / 4 分の上下
 /// (vox) の RMS が、表の音量の倍率込みで先頭と ±1.5 dB 以内
 #[test]
