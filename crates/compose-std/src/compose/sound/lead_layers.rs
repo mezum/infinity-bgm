@@ -192,7 +192,9 @@ static EURO_WIDE: Layer = Layer {
     track: "lead_wide",
     oct: 0,
     db: -3.0,
-    gain: 1.11,
+    // 1.11 から上げた: 声の頭から音の高さが効くようになって (シンセの声の始まりの修正) 層と芯の位相の揃い方が変わり、
+    // 合計の RMS が基準の組より 1.5 dB を超えて小さくなった
+    gain: 1.3,
     inst: euro_wide,
     later: false,
 };
@@ -320,10 +322,11 @@ fn techno_pluck() -> Instrument {
 }
 // ディープハウス: Wurli の胴・1 オクターブ上のビブラフォン風
 fn deep_wurli() -> Instrument {
-    // 芯 (deep_keys) は暗いので、明るくならないようローパスを 1.4 kHz に
+    // 芯 (deep_keys) は暗いので、明るくならないようローパスを 1.3 kHz に (1.4 kHz は、声の頭から音の高さが効くように
+    // なって芯と位相が揃い、deep_stab との組で 2〜8 kHz が芯 + 3 dB を超えた)
     layer_inst(Preset::Wurli, |s| {
         s.voices = 6;
-        s.filter.cutoff = 1400.0;
+        s.filter.cutoff = 1300.0;
     })
 }
 /// ディープハウス: 1 オクターブ上の撥弦を暗く (減衰を速く)

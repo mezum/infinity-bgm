@@ -12,7 +12,7 @@ lead 3a6fa8b90b276da4
 lead2 24f74ab2cc761fe1
 lead_alt 9570dc7abbda628e
 lead_click eac113cbd9f13fa4
-lead_dbl 514f4525c0ff4cb0
+lead_dbl 00d9b8203acf3e3c
 lead_oct 5b6b88953c3801ea
 lead_pluck 16e789a1cbc264a5
 master ca3010f04ead88c8

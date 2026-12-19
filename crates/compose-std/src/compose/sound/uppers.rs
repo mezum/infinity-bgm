@@ -235,22 +235,28 @@ const TC_BASS: &[Shape] = &[
 
 /// ドローン (techno_drone・techno_pulse_drone): 厚い (5 声で広く) / 静か (揺れを浅く、ノイズ無し、遅い立ち上がり) /
 /// 揺れ (フィルタの LFO を深く、レゾナンスで鳴く)
-const TC_DRONE: &[Shape] = &[
+const TC_DRONE: &[Shape] = &[PLAIN, DRONE_THICK, sh("静か", 1.2, drone_quiet), DRONE_SWAY];
+/// techno_pulse_drone の型。静かの倍率だけ 1.16 (声の頭から音の高さが効くようになって (シンセの声の始まりの修正)
+/// 和音の位相の揃い方が変わり、1.2 では peak が 0.90 になった)
+const TC_PULSE_DRONE: &[Shape] = &[
     PLAIN,
-    sh("厚い", 0.94, |s| {
-        s.unison = 5;
-        s.detune *= 1.4;
-    }),
-    sh("静か", 1.2, |s| {
-        s.filter.lfo_depth *= 0.4;
-        s.noise = 0.0;
-        s.attack = 1.6;
-    }),
-    sh("揺れ", 0.93, |s| {
-        s.filter.lfo_depth *= 1.7;
-        s.filter.reso += 0.15;
-    }),
+    DRONE_THICK,
+    sh("静か", 1.16, drone_quiet),
+    DRONE_SWAY,
 ];
+const DRONE_THICK: Shape = sh("厚い", 0.94, |s| {
+    s.unison = 5;
+    s.detune *= 1.4;
+});
+const DRONE_SWAY: Shape = sh("揺れ", 0.93, |s| {
+    s.filter.lfo_depth *= 1.7;
+    s.filter.reso += 0.15;
+});
+fn drone_quiet(s: &mut SynthParams) {
+    s.filter.lfo_depth *= 0.4;
+    s.noise = 0.0;
+    s.attack = 1.6;
+}
 
 /// スタブ (techno_stab): ダブ (長く尾を引く柔らかい和音) / 硬い (レゾナンスで弾いて短く) / 中空 (1 声 + 上の矩形波を厚く)
 const TC_STAB: &[Shape] = &[
@@ -588,7 +594,7 @@ pub const TABLE: &[(&str, Preset, &[Shape])] = &[
     ("keys", Preset::DiscoKeys, ND_KEYS),
     ("bass", Preset::TechnoBass, TC_BASS),
     ("pad", Preset::TechnoDrone, TC_DRONE),
-    ("pad", Preset::TechnoPulseDrone, TC_DRONE),
+    ("pad", Preset::TechnoPulseDrone, TC_PULSE_DRONE),
     ("chords", Preset::TechnoStab, TC_STAB),
     ("arp", Preset::TechnoPluck, TC_ARP),
     ("arp", Preset::TechnoFmPluck, TC_ARP),
