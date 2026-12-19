@@ -9,7 +9,7 @@
 //!   トラックのものだけを移す
 //! - 替えないもの: バスへ全部送っているトラック (オケヒの層)、変わり目の FX のトラック (ライザー・チャイム・インパクト
 //!   など。1 拍のエコーやチャイムの 1 小節の残響は音作りの一部)、元の音を減らすリバーブ (dry < 1)、同じ種類を 2 つ以上
-//!   挿したトラック、バスに挿したエフェクト
+//!   挿したトラック、バスに挿したエフェクト。アルペジオ ([`OWN_ECHO`]) のディレイ
 //! - ジャンルの `SoundDef::share` が None なら何もしない (出力不変)
 
 use crate::compose::Plan;
@@ -52,6 +52,10 @@ impl ShareDef {
         scale: &[],
     };
 }
+
+/// 自前のディレイのまま残すトラック (アルペジオとその層)。付点などの時間はフレーズの一部なので、共有のディレイ
+/// (リードの時間・帰還) に揃えない (ユーザーの決定 2026-12-19)。リバーブは共有のバスへ送る
+const OWN_ECHO: &[&str] = &["arp", "pizz"];
 
 /// 共有のリバーブへの入力の Side の倍率。送りは fader の後 (トラックの width の後) なので、width で広げたパッド・vox の
 /// Side が大きいまま響き、真ん中の残響が前のトラックのリバーブ (Freeverb は入力をモノにまとめ、width はその後) より
@@ -189,7 +193,9 @@ fn share(s: &mut Draft, d: &ShareDef) {
         .collect();
     let one =
         |t: &crate::score::Track, name: &str| t.fx.iter().filter(|f| f.name() == name).count() == 1;
-    let echo_ok = |t: &crate::score::Track| !skip.contains(&t.name) && one(t, "delay");
+    let echo_ok = |t: &crate::score::Track| {
+        !skip.contains(&t.name) && !OWN_ECHO.contains(&t.name.as_str()) && one(t, "delay")
+    };
     // ディレイのバスの時間・帰還の元: 主旋律、無ければ最初にディレイのあるトラック
     let src = s
         .tracks
@@ -375,19 +381,22 @@ mod tests {
              clips: { n: { notes: \"1\" }, m: { env: 0=0.2 4=0.4 }, g: { env: 0=0.8 4=0 } }\ntracks:\n\
              - { name: lead, inst: { type: synth }, fx: [{ type: delay, time: 0.75, feedback: 0.3, mix: 0.1 }, { type: eq }, { type: reverb, size: 0.8, mix: 0.2 }], clips: [{ clip: n, at: 1 }, { clip: m, at: 2, param: fx.reverb.mix }, { clip: g, at: 3, param: fx.reverb.size }, { clip: m, at: 4, param: fx.eq.low }] }\n\
              - { name: snare, inst: { type: drum, kind: snare }, fx: [{ type: reverb, size: 0.42, mix: 0.14 }], clips: [{ clip: n, at: 1 }, { clip: g, at: 3, param: fx.0.size }] }\n\
-             - { name: riser, inst: { type: synth }, fx: [{ type: delay, time: 1, mix: 0.2 }], clips: [{ clip: n, at: 1 }] }\n",
+             - { name: riser, inst: { type: synth }, fx: [{ type: delay, time: 1, mix: 0.2 }], clips: [{ clip: n, at: 1 }] }\n\
+             - { name: arp, inst: { type: synth }, fx: [{ type: delay, time: 0.75, mix: 0.2 }, { type: reverb, size: 0.8, mix: 0.1 }], clips: [{ clip: n, at: 1 }] }\n",
         )
         .unwrap();
         share(&mut s, &ShareDef::STD);
         let names = |t: usize| -> Vec<&str> { s.tracks[t].fx.iter().map(|f| f.name()).collect() };
         assert_eq!(
-            (names(0), names(1), names(2)),
-            (vec!["eq"], vec![], vec!["delay"])
+            (names(0), names(1), names(2), names(3)),
+            (vec!["eq"], vec![], vec!["delay"], vec!["delay"])
         );
         let bus = |n: &str| s.buses.iter().find(|b| b.name == n).unwrap();
         assert_eq!(bus(ROOM).sends[0].track, "snare");
         assert_eq!(bus(ROOM).sends[0].amount, 0.14);
         assert_eq!(bus(HALL).sends[0].amount, 0.2);
+        // アルペジオはディレイを自前のまま、リバーブだけホールへ
+        assert_eq!(bus(HALL).sends[1].track, "arp");
         assert_eq!((bus(ROOM).volume, bus(HALL).volume), ShareDef::STD.ret);
         assert_eq!(bus(ECHO).sends.len(), 1);
         let FxSpec::Delay(e) = &bus(ECHO).fx[0] else {
