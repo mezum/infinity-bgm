@@ -9,7 +9,7 @@
 //! 拍は常に揃い、T を A のテンポから B のテンポへ寄せるとターンテーブルの可変速と同じく
 //! ピッチも一緒に変わる。トランジションが終わると B は等速 (本来のテンポ) で再生される。
 
-use crate::compose::Link;
+use crate::compose::{After, Link};
 use crate::fx::{BandLimit, Fx, Limiter};
 use crate::render::{Ctx, RenderMeta, SAMPLE_RATE, render};
 use crate::score::{GenreId, Score};
@@ -117,6 +117,8 @@ pub struct Song {
     pub wave: Arc<Waveform>,
     /// 立ち上がり ([`crate::stretch::onsets`]。伸縮でキックを二重にしない・拍をずらさないため)
     pub onsets: Vec<Onset>,
+    /// この曲の終わり (この曲の次に作曲する曲の前提。[`Dj::next_after`]。[`Song::new`] は None で、作曲元が入れる)
+    pub after: Option<After>,
 }
 
 impl Song {
@@ -130,6 +132,7 @@ impl Song {
             pcm,
             wave,
             onsets,
+            after: None,
         }
     }
 
@@ -1184,6 +1187,17 @@ impl Dj {
         };
         self.class = Some(c);
         c
+    }
+
+    /// [`next_link`](Self::next_link) を決め、次の曲の作曲の前提 (いちばん後ろの曲の [`Song::after`] に
+    /// その区分を入れたもの) を返す。[`drop_next`](Self::drop_next) で捨てた曲は前提にしない
+    pub fn next_after(&mut self) -> Option<After> {
+        let link = self.next_link();
+        let last = match &self.tr {
+            Some(t) => t.b.as_ref().unwrap_or(&t.a),
+            None => self.next.as_ref().or(self.cur.as_ref())?,
+        };
+        last.after.clone().map(|a| After { link, ..a })
     }
 
     /// 次回以降のトランジションの種類を固定する (None で自動選択に戻す)
@@ -3588,6 +3602,29 @@ mod tests {
             assert_eq!(p.wanted, (want != K::LongMix).then_some(K::LongMix));
             assert_eq!(dj.next_link(), Link::Overlap);
         }
+    }
+
+    /// 描き終えた次の曲を作り直すと、新しい次の曲は捨てた曲ではなく今の曲の終わりを前提にする
+    #[test]
+    fn regenerated_next_follows_current_song() {
+        let song = |bpm: f64| {
+            let mut s = Arc::into_inner(dummy(bpm, 64)).unwrap();
+            s.after = Some(After {
+                link: Link::Overlap,
+                tail: 0,
+                bpm,
+                genre: s.genre,
+                key_class: 0,
+                bars: vec![],
+            });
+            Arc::new(s)
+        };
+        let mut dj = Dj::new(1);
+        dj.push(song(140.0));
+        assert_eq!(dj.next_after().unwrap().bpm, 140.0);
+        dj.push(song(150.0));
+        assert!(dj.drop_next() && dj.needs_next());
+        assert_eq!(dj.next_after().unwrap().bpm, 140.0);
     }
 
     /// 種類を固定したとき: 重ねる種類に固定ならテンポ差は小さく、その種類のまま。重ねない種類に固定なら

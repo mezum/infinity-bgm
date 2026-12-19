@@ -39,8 +39,6 @@ struct App {
     dj: Dj,
     genres: Vec<GenreId>,
     mood: Option<i8>,
-    /// 直前に描き終えた曲の終わり (次の曲をこれに合わせる)
-    after: Option<After>,
     job: Option<Job>,
     mix: Vec<f32>,
     input: Vec<u8>,
@@ -93,7 +91,6 @@ pub extern "C" fn init(seed_hi: u32, seed_lo: u32) {
             dj: Dj::new(seed),
             genres: vec![],
             mood: None,
-            after: None,
             job: None,
             mix: vec![],
             input: vec![],
@@ -242,8 +239,7 @@ pub extern "C" fn work(frames: usize) -> u32 {
             if !a.dj.needs_next() {
                 return 0;
             }
-            let link = a.dj.next_link();
-            let after = a.after.clone().map(|p| After { link, ..p });
+            let after = a.dj.next_after();
             let score = match a
                 .first
                 .take()
@@ -294,12 +290,12 @@ pub extern "C" fn work(frames: usize) -> u32 {
                 j.r.nonfinite()
             ));
         }
-        a.after = Some(j.after);
         a.seeds.push_back((j.title.clone(), j.seed));
         if a.seeds.len() > 4 {
             a.seeds.pop_front();
         }
-        let song = Song::new(j.title, j.genre, j.r.meta().clone(), j.pcm);
+        let mut song = Song::new(j.title, j.genre, j.r.meta().clone(), j.pcm);
+        song.after = Some(j.after);
         a.dj.push(Arc::new(song));
         2
     })

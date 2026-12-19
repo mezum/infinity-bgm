@@ -612,17 +612,15 @@ struct Worker {
     saved: u64,
     /// いま用意している曲の譜面の保存先
     last_saved: Option<PathBuf>,
-    /// 直前に用意した曲の終わり
-    after: Option<crate::compose::After>,
     priority: Priority,
     render_threads: usize,
 }
 
 impl Worker {
-    /// `jobs` は次の曲の依頼: 前の曲からの繋ぎの区分 ([`Dj::next_link`]) と、依頼したときの [`Shared::cancels`]
-    fn run(mut self, jobs: Receiver<(crate::compose::Link, u64)>) {
+    /// `jobs` は次の曲の依頼: 作曲の前提 ([`Dj::next_after`]) と、依頼したときの [`Shared::cancels`]
+    fn run(mut self, jobs: Receiver<(Option<crate::compose::After>, u64)>) {
         set_thread_priority(self.priority);
-        while let Ok((link, cancels)) = jobs.recv() {
+        while let Ok((after, cancels)) = jobs.recv() {
             // 失敗したら 1 秒おいて次の譜面で再挑戦する
             loop {
                 if self.sh.quit.load(Relaxed) {
@@ -632,7 +630,7 @@ impl Worker {
                 if self.sh.cancels.load(Relaxed) != cancels {
                     break;
                 }
-                match self.next_song(link, cancels) {
+                match self.next_song(&after, cancels) {
                     Ok(Some(song)) => {
                         let path = self.last_saved.take();
                         let _ = self
@@ -654,7 +652,7 @@ impl Worker {
     /// 次の譜面を取って保存し、レンダリングする (終了要求・完全停止なら None)
     fn next_song(
         &mut self,
-        link: crate::compose::Link,
+        after: &Option<crate::compose::After>,
         cancels: u64,
     ) -> Result<Option<Song>, String> {
         let queued = self.queue.lock().unwrap().pop_front();
@@ -662,14 +660,10 @@ impl Worker {
             Some(p) => load_score(p)?,
             None => {
                 let mut opts = self.opts.lock().unwrap().clone();
-                opts.after = self
-                    .after
-                    .clone()
-                    .map(|a| crate::compose::After { link, ..a });
+                opts.after = after.clone();
                 (self.supplier)(&opts)?
             }
         };
-        // 次の曲の作曲に渡す「直前の曲」は、捨てずに届けた曲だけ (下で中断したら変えない)
         let after = crate::compose::After::of(&score);
         let _ = self.tx.send(FromWorker::Started(
             score.title.clone(),
@@ -732,13 +726,9 @@ impl Worker {
             eprintln!("{m}");
             drop(self.tx.send(FromWorker::Error(m)));
         }
-        self.after = Some(after);
-        Ok(Some(Song::new(
-            score.title.clone(),
-            score.genre,
-            r.meta().clone(),
-            pcm,
-        )))
+        let mut song = Song::new(score.title.clone(), score.genre, r.meta().clone(), pcm);
+        song.after = Some(after);
+        Ok(Some(song))
     }
 
     /// 日時 (UTC) + 連番 + タイトルのファイル名で YAML 保存する
@@ -1290,7 +1280,6 @@ fn run(
         tx: wtx,
         saved: 0,
         last_saved: None,
-        after: None,
         priority: cfg.priority,
         render_threads: cfg.render_threads,
     };
@@ -1452,7 +1441,7 @@ fn run(
         }
         if dj.needs_next() && !requested && !stopped {
             requested = job_tx
-                .send((dj.next_link(), sh.cancels.load(Relaxed)))
+                .send((dj.next_after(), sh.cancels.load(Relaxed)))
                 .is_ok();
             render_t0 = Instant::now();
         }
