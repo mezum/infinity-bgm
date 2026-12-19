@@ -12,7 +12,7 @@
 //! `cargo xtask dist [DIR]`: `cargo build --release` して、配布物 (実行ファイル + 横の plugins/) を DIR (既定 target/dist) に作る
 //! `cargo xtask live [--interval 分] [--upstream REF] [-- アプリの引数...]`: 自動更新して動かし続ける監視 (`cargo live` の中身。live.rs)
 //! `cargo xtask web`: Web 版 (apps/web-player) を wasm32 でビルドし、サイトへ写すファイルだけを target/web-player/ に置く
-//!   (docs/web_player.md の 16 章)。profile は web (Cargo.toml。19 章)、wasm-opt があれば使う (無ければそのまま)
+//!   (docs/web_player.md の 16 章)。profile は web (Cargo.toml)、wasm-opt -Oz があれば使う (無ければそのまま。19 章)
 //! `cargo xtask serve [--port N] [--interval 分] [--upstream REF]`: Web 版を手元で配信し、更新を取り込んで作り直す (`cargo web` の中身。serve.rs)
 //! `cargo xtask wavdiff A.wav B.wav`: 2 つの WAV の差の大きさと位置 (wavdiff.rs。描画の変更の前後を比べる)
 
@@ -239,10 +239,10 @@ fn web() -> Result<(), String> {
     std::fs::create_dir_all(&out).map_err(io)?;
     let built = build.join("wasm32-unknown-unknown/web/infinity_bgm_web.wasm");
     let wasm = out.join("infinity-bgm.wasm");
-    // wasm-opt (binaryen) は入っていれば使う。無い・失敗したらそのまま写す
+    // wasm-opt (binaryen) は入っていれば使う (-Oz。-O3 と速さは同じで少し小さい)。無い・失敗したらそのまま写す
     let opt = Command::new("wasm-opt")
         .args([
-            "-O3",
+            "-Oz",
             "--enable-simd",
             "--enable-bulk-memory",
             "--enable-nontrapping-float-to-int",
