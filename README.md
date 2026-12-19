@@ -48,8 +48,9 @@ cargo run --release -p infinity-bgm   # GUI を起動
 ### Web 版
 
 `cargo xtask web` で、作曲・描画・再生をすべてブラウザで行う静的なページが `target/web-player/` にできる (wasm-opt があれば使う)。
-中身をそのままサイトの好きなフォルダへ写せば動く (サーバーの設定は要らない)。手元では `python3 -m http.server -d target/web-player` などで開く。
-作りと制限は [docs/web_player.md](docs/web_player.md) の 16 章。
+中身をそのままサイトの好きなフォルダへ写せば動く (サーバーの設定は要らない)。手元で開くには `cargo web` (ビルドして `http://127.0.0.1:8000/` で配り、
+`cargo live` と同じく上流の更新を取り込んで作り直す。開いているページは曲の切れ目で読み込み直して続きから鳴らす)。
+作りと制限は [docs/web_player.md](docs/web_player.md) の 16・17 章。
 
 ### GUI
 

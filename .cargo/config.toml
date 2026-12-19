@@ -1,5 +1,7 @@
 [alias]
 # 自動更新して再起動する監視コマンド (docs/gui.md の「自動更新して動かし続ける」、中身は crates/xtask/src/live.rs)。例: cargo live -- --volume 0.5
 live = "run -q -p xtask -- live"
+# Web 版を手元で配り、更新を取り込んで作り直す (docs/web_player.md の 17 章、中身は crates/xtask/src/serve.rs)。例: cargo web --port 8080
+web = "run -q -p xtask -- serve"
 # 開発用の手順 (crates/xtask)。例: cargo xtask wasm (組み込みの WASM を作り直す)
 xtask = "run -q -p xtask --"

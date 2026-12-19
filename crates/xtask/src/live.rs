@@ -33,6 +33,8 @@ pub struct Live {
     pub run_copy: PathBuf,
     /// アプリに渡す引数 (再起動では `--resume` を足す)
     pub args: Vec<String>,
+    /// ビルドのあとアプリを起動し直す (false はビルドだけ。`cargo web` は Web 版を作り直すだけで、配信は別のスレッド)
+    pub run_app: bool,
 }
 
 /// 上流を確かめた結果
@@ -126,6 +128,7 @@ impl Live {
             run_copy: target.join("live").join(&exe),
             repo,
             args,
+            run_app: true,
         }
     }
 
@@ -222,7 +225,11 @@ impl Live {
         self.pull();
         log("ビルドしています");
         self.build()?;
-        let mut child = self.start(&self.args)?;
+        let mut child = if self.run_app {
+            Some(self.start(&self.args)?)
+        } else {
+            None
+        };
         let mut pending = false;
         // 端末で r + Enter: 次の確認を待たずに、いますぐ取り込む (差分があればビルドして入れ替える)
         let (tx, rx) = std::sync::mpsc::channel();
@@ -237,7 +244,13 @@ impl Live {
         loop {
             let t0 = Instant::now();
             while t0.elapsed() < self.interval {
-                if let Some(st) = child.try_wait().map_err(|e| e.to_string())? {
+                if let Some(st) = child
+                    .as_mut()
+                    .map(|c| c.try_wait())
+                    .transpose()
+                    .map_err(|e| e.to_string())?
+                    .flatten()
+                {
                     log(&format!("アプリが終了しました ({st})。監視も終わります"));
                     return Ok(st.code().unwrap_or(1));
                 }
@@ -247,23 +260,38 @@ impl Live {
                 }
                 std::thread::sleep(Duration::from_millis(200));
             }
-            if self.check(&mut pending) {
+            if self.check(&mut pending)
+                && let Some(c) = &mut child
+            {
                 log("アプリを再起動します");
                 // ponytail: 強制終了 (状態ファイルは 2 秒ごとに書いているので、位置は最大 2 秒戻る)
-                let _ = child.kill();
-                let _ = child.wait();
-                child = self.start(&restart_args(&self.args))?;
+                let _ = c.kill();
+                let _ = c.wait();
+                *c = self.start(&restart_args(&self.args))?;
             }
         }
     }
 }
 
-fn log(msg: &str) {
+pub(crate) fn log(msg: &str) {
     eprintln!("[live] {msg}");
 }
 
 /// `live [--interval 分] [--upstream REF] [-- アプリの引数...]`
 pub fn main_with(args: &[String]) -> Result<i32, String> {
+    let live = parse(args)?;
+    log(&format!(
+        "{} を {:.1} 分ごとに確認します ({}、アプリの引数 {:?})",
+        live.upstream,
+        live.interval.as_secs_f64() / 60.0,
+        live.repo.display(),
+        live.args
+    ));
+    live.watch()
+}
+
+/// 監視の引数を読む (`cargo web` も使う)
+pub fn parse(args: &[String]) -> Result<Live, String> {
     let (ours, app) = match args.iter().position(|a| a == "--") {
         Some(i) => (&args[..i], args[i + 1..].to_vec()),
         None => (args, vec![]),
@@ -290,14 +318,7 @@ pub fn main_with(args: &[String]) -> Result<i32, String> {
             }
         }
     }
-    log(&format!(
-        "{} を {:.1} 分ごとに確認します ({}、アプリの引数 {:?})",
-        live.upstream,
-        live.interval.as_secs_f64() / 60.0,
-        live.repo.display(),
-        live.args
-    ));
-    live.watch()
+    Ok(live)
 }
 
 #[cfg(test)]

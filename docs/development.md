@@ -24,7 +24,7 @@ README から移した説明。入口は [README](../README.md)。
 | `ibgm-player` | `crates/player` | `stretch`・`dj`・`engine` (時間伸縮・DJ ミキサー・再生エンジン。cpal)・`startup` (2 つのアプリの起動時の共通の処理: プラグインの読み込みとデバッグビルドの警告) |
 | `infinity-bgm` | `apps/player` | GUI のアプリ (実行ファイル `infinity-bgm`)。`ui`・`resume`・`genre_prefs` (ジャンルの選び方の保存) |
 | `infinity-bgm-cli` | `apps/generator` | CLI のアプリ (実行ファイル `infinity-bgm-cli`。`play`・`render`・`mix`・`bench`・`generate`) |
-| `xtask` | `crates/xtask` | 開発用の手順 (`cargo xtask wasm`・`plugins`・`dist`) と `cargo live` の監視 (`live.rs`)。依存は std だけ |
+| `xtask` | `crates/xtask` | 開発用の手順 (`cargo xtask wasm`・`plugins`・`dist`・`web`) と `cargo live` の監視 (`live.rs`)、`cargo web` の配信 (`serve.rs`)。依存は std だけ。別名 (`.cargo/config.toml`): `cargo xtask` = `cargo run -q -p xtask --`、`cargo live` = `cargo xtask live`、`cargo web` = `cargo xtask serve` |
 
 `examples/`・`tests/fixtures/`・`plugins/`・`rust-toolchain.toml`・`.cargo/config.toml`・`Cargo.lock` はルートに 1 つで、全クレートに効く。ルートの `Cargo.toml` はワークスペースだけ (パッケージを持たない)。
 
@@ -85,7 +85,7 @@ IBGM_TEST_JOBS=3 cargo test --release -p ibgm-player -- --test-threads=3    # �
 cargo test --release -p ibgm-core                                           # 譜面・音源・エフェクト・描画
 cargo test --release -p fx-hardclip                                         # プラグインの単体 (パッケージ名は plugins-src/ の各 Cargo.toml)
 cargo test --release -p infinity-bgm                                        # GUI・再開 (apps/player)
-cargo test --release -p xtask                                               # cargo live の監視 (取り込み・ビルド・再起動)
+cargo test --release -p xtask                                               # cargo live の監視 (取り込み・ビルド・再起動)、cargo web の配信
 cargo test --release -- --ignored mood_report --nocapture                  # 計測レポート (名前で絞る。-p ibgm-compose なら --features reports が要る)
 ```
 
