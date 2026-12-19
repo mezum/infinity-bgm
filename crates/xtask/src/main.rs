@@ -11,6 +11,8 @@
 //!   Unix ではリンク (作り直しても古くならない)、Windows では写し。wasm32 のツールは要らない
 //! `cargo xtask dist [DIR]`: `cargo build --release` して、配布物 (実行ファイル + 横の plugins/) を DIR (既定 target/dist) に作る
 //! `cargo xtask live [--interval 分] [--upstream REF] [-- アプリの引数...]`: 自動更新して動かし続ける監視 (`cargo live` の中身。live.rs)
+//! `cargo xtask web`: Web 版 (apps/web-player) を wasm32 でビルドし、サイトへ写すファイルだけを target/web-player/ に置く
+//!   (docs/web_player.md の 16 章)。wasm-opt があれば使う (無ければそのまま)
 //! `cargo xtask wavdiff A.wav B.wav`: 2 つの WAV の差の大きさと位置 (wavdiff.rs。描画の変更の前後を比べる)
 
 use std::path::{Path, PathBuf};
@@ -25,6 +27,7 @@ fn main() {
         Some("wasm") => wasm().and_then(|_| plugins()),
         Some("plugins") => plugins(),
         Some("dist") => dist(args.get(1).map(PathBuf::from)),
+        Some("web") => web(),
         Some("wavdiff") => wavdiff::main(&args[1..]),
         Some("live") => match live::main_with(&args[1..]) {
             Ok(code) => std::process::exit(code),
@@ -32,7 +35,7 @@ fn main() {
         },
         _ => {
             eprintln!(
-                "使い方: cargo xtask wasm | plugins | dist [DIR] | live [...] | wavdiff A.wav B.wav"
+                "使い方: cargo xtask wasm | plugins | dist [DIR] | web | live [...] | wavdiff A.wav B.wav"
             );
             std::process::exit(2);
         }
@@ -64,8 +67,8 @@ fn io(e: std::io::Error) -> String {
     e.to_string()
 }
 
-fn wasm() -> Result<(), String> {
-    let root = root()?;
+/// パスを埋め込まない RUSTFLAGS (どの機械でビルドしても同じバイト列にする)
+fn remap_flags(root: &Path) -> String {
     let home = |var: &str, dir: &str| {
         std::env::var_os(var).map(PathBuf::from).or_else(|| {
             std::env::var_os("HOME")
@@ -73,7 +76,6 @@ fn wasm() -> Result<(), String> {
                 .map(|h| PathBuf::from(h).join(dir))
         })
     };
-    // パスを埋め込まない (どの機械でビルドしても同じバイト列にする)
     let mut flags = format!("--remap-path-prefix={}=.", root.display());
     for (var, dir, to) in [
         ("CARGO_HOME", ".cargo", "cargo"),
@@ -83,6 +85,12 @@ fn wasm() -> Result<(), String> {
             flags += &format!(" --remap-path-prefix={}={to}", p.display());
         }
     }
+    flags
+}
+
+fn wasm() -> Result<(), String> {
+    let root = root()?;
+    let flags = remap_flags(&root);
     let files = xtask::wasm_files(&root).map_err(io)?;
     // 1 回の cargo で全部 (依存のコンパイルは 1 回)
     let pkgs = files.iter().flat_map(|(pkg, _, _)| ["-p", pkg.as_str()]);
@@ -178,5 +186,117 @@ fn dist(dir: Option<PathBuf>) -> Result<(), String> {
     }
     copy_plugins(&root.join("plugins"), &dir.join("plugins"))?;
     println!("{}", dir.display());
+    Ok(())
+}
+
+/// Web 版: target/web-player/ に index.html・style.css・player.js・worker.js・worklet.js・wave.js・infinity-bgm.wasm・LICENSES.txt。
+/// RUSTFLAGS (simd128) がプラグインの wasm32 のビルドと違うので、作り直しを繰り返さないよう target/web-build で組む。
+/// ファイル名は固定で、読み込みに `?v=<中身のハッシュ>` を付ける (`__VERSION__` を置き換える。サイトのキャッシュの設定に頼らない)
+fn web() -> Result<(), String> {
+    let root = root()?;
+    let target = target(&root);
+    let build = target.join("web-build");
+    let ok = cargo()
+        .current_dir(&root)
+        .env(
+            "RUSTFLAGS",
+            format!("{} -C target-feature=+simd128", remap_flags(&root)),
+        )
+        .args(["build", "--release", "--target", "wasm32-unknown-unknown"])
+        .args(["-p", "infinity-bgm-web", "--target-dir"])
+        .arg(&build)
+        .status()
+        .map_err(io)?
+        .success();
+    if !ok {
+        return Err("wasm32 のビルドに失敗しました".into());
+    }
+    let out = target.join("web-player");
+    if out.exists() {
+        std::fs::remove_dir_all(&out).map_err(io)?;
+    }
+    std::fs::create_dir_all(&out).map_err(io)?;
+    let built = build.join("wasm32-unknown-unknown/release/infinity_bgm_web.wasm");
+    let wasm = out.join("infinity-bgm.wasm");
+    // wasm-opt (binaryen) は入っていれば使う。無い・失敗したらそのまま写す
+    let opt = Command::new("wasm-opt")
+        .args([
+            "-O3",
+            "--enable-simd",
+            "--enable-bulk-memory",
+            "--enable-nontrapping-float-to-int",
+            "--enable-sign-ext",
+            "--enable-mutable-globals",
+            "--enable-reference-types",
+            "--enable-multivalue",
+        ])
+        .arg(&built)
+        .arg("-o")
+        .arg(&wasm)
+        .status()
+        .is_ok_and(|s| s.success());
+    if !opt {
+        println!("wasm-opt を使わずに写します");
+        std::fs::copy(&built, &wasm).map_err(io)?;
+    }
+    let web = root.join("apps/web-player/web");
+    let src = [
+        wasm.to_string_lossy().into_owned(),
+        "apps/web-player/web".into(),
+    ];
+    let v = xtask::src_hash(&root, &src).map_err(io)?[..12].to_string();
+    for e in std::fs::read_dir(&web).map_err(io)? {
+        let p = e.map_err(io)?.path();
+        let text = std::fs::read_to_string(&p).map_err(io)?;
+        std::fs::write(
+            out.join(p.file_name().unwrap()),
+            text.replace("__VERSION__", &v),
+        )
+        .map_err(io)?;
+    }
+    // .wasm に入る crate の名前・版・ライセンスの一覧と、本体の許諾文
+    let tree = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+        .current_dir(&root)
+        .args([
+            "tree",
+            "--target",
+            "wasm32-unknown-unknown",
+            "-p",
+            "infinity-bgm-web",
+        ])
+        .args(["-e", "normal", "--prefix", "none", "--format", "{p} ({l})"])
+        .output()
+        .map_err(io)?;
+    let mut crates: Vec<String> = String::from_utf8_lossy(&tree.stdout)
+        .lines()
+        .filter_map(|l| {
+            // この workspace の crate (「名前 v版 (パス) (ライセンス)」) は本体の許諾文に入るので並べない
+            let l = l.trim_end_matches(" (*)");
+            if l.contains(&*root.to_string_lossy()) {
+                return None;
+            }
+            let mut w = l.split_whitespace();
+            let (name, ver) = (w.next()?, w.next()?);
+            let lic = l
+                .rsplit_once(" (")
+                .map_or("", |x| x.1.trim_end_matches(')'));
+            Some(format!("{name} {ver} ({lic})"))
+        })
+        .collect();
+    crates.sort();
+    crates.dedup();
+    let mut lic = String::from(
+        "infinity-bgm (Web 版) は MIT OR Apache-2.0 (下の 2 つの許諾文)。\n\n\
+         infinity-bgm.wasm に入っているほかの crate (名前 版 (ライセンス)):\n",
+    );
+    for c in crates {
+        lic += &format!("  {c}\n");
+    }
+    for f in ["LICENSE-MIT", "LICENSE-APACHE"] {
+        lic += &format!("\n==== {f} ====\n\n");
+        lic += &std::fs::read_to_string(root.join(f)).map_err(io)?;
+    }
+    std::fs::write(out.join("LICENSES.txt"), lic).map_err(io)?;
+    println!("{}", out.display());
     Ok(())
 }

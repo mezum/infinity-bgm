@@ -1,0 +1,178 @@
+// Worker (1 つ、単スレッド): infinity-bgm.wasm で作曲・描画・DJ のミキサーを回す (docs/web_player.md の 16 章)。
+// - ミキサー: AudioWorklet に先行して送ってある量が LEAD 秒を切ったら、CHUNK フレームずつ作って送る (MessagePort、転送)。
+//   AudioWorklet が塊を出し終えるたびに知らせてくるので、それを合図に補う (タイマーに頼らない。タブが裏でも回る)。
+// - 描画: 合間に次の曲を少しずつ描く。1 区切りは BLOCK_MS ほどに収め、ミキサーの番を遅らせない。
+//   描く速さはネイティブの再生エンジンと同じ考え方 (engine.rs の render_duty): 次の曲が要る時刻 − READY_MARGIN 秒を
+//   READY_SAFETY で割った時間で描き終えるペースに落とす (下限 RENDER_DUTY)。間に合わなければ全速。
+//   それでも間に合わなければ、DJ のミキサーが今の曲をループして待つ (ネイティブと同じ。音は途切れない)。
+const CHUNK = 1024;
+const SR = 48000;
+const LEAD = 1.0;
+const BLOCK_MS = 20;
+const RENDER_DUTY = 0.15;
+const READY_MARGIN = 15;
+const READY_SAFETY = 1.5;
+const STATUS_MS = 100;
+
+let w; // wasm の export
+let audio = null; // AudioWorklet へのポート
+let wave = null; // 波形の Worker へのポート
+let inflight = 0; // 送ってまだ出し終えていない塊の数
+let stale = 0; // シークで捨てさせた古い塊のうち、まだ知らせの来ていない数 (知らせはまずこれに充てる)
+let hasSong = false;
+let playing = false;
+let block = 2048; // 描画の 1 区切りのフレーム数 (BLOCK_MS に合わせて変える)
+let busy = 0; // いま描いている曲に掛けた時間 (ms)
+let lastStatus = 0;
+let songId = 0;
+let underruns = 0;
+let timer = null;
+const wake = new MessageChannel(); // 待たずに次の区切りへ (setTimeout(0) は遅らされることがある)
+wake.port1.onmessage = () => tick();
+
+const text = (p, n) => new TextDecoder().decode(new Uint8Array(w.memory.buffer, p, n));
+const json = (p) => JSON.parse(text(p, w.out_len()));
+
+function fail(e) {
+  let msg = String(e && e.message || e);
+  try { if (w && w.panic_len()) msg = text(w.panic_msg(), w.panic_len()); } catch {}
+  postMessage({ type: "error", msg });
+}
+
+function setOptions(genres, mood) {
+  const b = new TextEncoder().encode(genres.join(","));
+  new Uint8Array(w.memory.buffer, w.inbuf(b.length), b.length).set(b);
+  w.set_options(b.length, mood);
+}
+
+// 送ってある量が LEAD 秒を切っていたら補う
+function pump() {
+  if (!audio || !hasSong) return;
+  while (inflight * CHUNK < LEAD * SR) {
+    const c = new Float32Array(w.memory.buffer, w.mix(CHUNK), CHUNK * 2).slice();
+    audio.postMessage(c, [c.buffer]);
+    inflight++;
+  }
+}
+
+function status(force) {
+  const now = performance.now();
+  if (!force && now - lastStatus < STATUS_MS) return;
+  lastStatus = now;
+  const s = json(w.status());
+  if (s.song) {
+    // 聞こえている位置: 先行して送ってある分だけ戻す (繋ぎの最中は近似)
+    s.song.pos = Math.max(0, s.song.pos - inflight * CHUNK * s.song.speed);
+    if (s.song.id !== songId && wave) {
+      songId = s.song.id;
+      const peaks = new Float32Array(w.memory.buffer, w.wave(), w.wave_len() * 2).slice();
+      wave.postMessage({ peaks, total: s.song.total, sections: s.song.sections }, [peaks.buffer]);
+    }
+    wave?.postMessage({ pos: s.song.pos, speed: s.song.speed, playing: playing && audio !== null, t: performance.timeOrigin + now });
+  }
+  s.underruns = underruns;
+  postMessage({ type: "status", s });
+}
+
+function tick() {
+  timer = null;
+  try {
+    pump();
+    const t0 = performance.now();
+    const r = w.work(block);
+    const dt = performance.now() - t0;
+    if (r === 1) {
+      busy += dt;
+      // 1 区切りが BLOCK_MS ほどになるよう区切りの長さを変える
+      block = Math.max(256, Math.min(16384, Math.round(block * BLOCK_MS / Math.max(dt, 0.5))));
+    }
+    if (r === 2) {
+      hasSong = true;
+      busy = 0;
+      status(true);
+    }
+    pump();
+    status(false);
+    if (r === 0) {
+      timer = setTimeout(tick, 200); // 次の曲は要らない: ときどき見に来る (ミキサーは塊の知らせで回る)
+    } else if (r === 1) {
+      // engine.rs の render_duty と同じ: 残りの描画の時間 rest を、要る時刻までの余裕 avail で描き終える割合
+      const p = Math.max(w.progress(), 1e-3);
+      const rest = busy / p * (1 - p) / 1000;
+      const avail = (w.need_in() - READY_MARGIN) / READY_SAFETY;
+      const duty = avail <= 0 ? 1 : Math.min(1, Math.max(RENDER_DUTY, rest / avail));
+      const sleep = dt * (1 / duty - 1);
+      if (sleep >= 4) timer = setTimeout(tick, sleep);
+      else wake.port2.postMessage(0);
+    } else wake.port2.postMessage(0);
+  } catch (e) {
+    fail(e);
+  }
+}
+
+// 区切りを待たずに次を回す (眠っていたら起こす)
+function kick() {
+  if (timer !== null) {
+    clearTimeout(timer);
+    timer = null;
+    wake.port2.postMessage(0);
+  }
+}
+
+onmessage = async (e) => {
+  const m = e.data;
+  try {
+    switch (m.type) {
+      case "init": {
+        const buf = await (await fetch(m.wasm)).arrayBuffer();
+        w = (await WebAssembly.instantiate(buf, {})).instance.exports;
+        w.init(m.seed[0], m.seed[1]);
+        setOptions(m.genres, m.mood);
+        postMessage({ type: "genres", groups: json(w.genres()) });
+        wake.port2.postMessage(0);
+        break;
+      }
+      case "options":
+        setOptions(m.genres, m.mood);
+        kick();
+        break;
+      case "audio":
+        audio = m.port;
+        audio.onmessage = (ev) => {
+          const old = Math.min(stale, ev.data.done);
+          stale -= old;
+          inflight -= ev.data.done - old;
+          if (hasSong && playing) underruns += ev.data.under;
+          pump();
+        };
+        pump();
+        break;
+      case "wave":
+        wave = m.port;
+        songId = 0; // 新しい波形の Worker に今の曲を送り直す
+        break;
+      case "playing":
+        playing = m.v;
+        status(true);
+        break;
+      case "skip":
+        w.skip();
+        kick();
+        status(true);
+        break;
+      case "seek":
+        // 先行して送ってある分 (まだ聞こえていない) を捨て、聞こえている位置から飛ぶ (ネイティブの SeekTo と同じ)
+        // 捨てる分は数え直さずに新しい塊をすぐ送る (AudioWorklet が空になって途切れないように)
+        if (w.seek(m.frame, inflight * CHUNK) && audio && inflight > 0) {
+          audio.postMessage("flush");
+          stale += inflight;
+          inflight = 0;
+        }
+        pump();
+        status(true);
+        break;
+    }
+  } catch (err) {
+    fail(err);
+  }
+};

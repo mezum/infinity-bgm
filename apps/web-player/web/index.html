@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>infinity-bgm</title>
+<link rel="stylesheet" href="style.css?v=__VERSION__">
+<script type="module" src="player.js?v=__VERSION__"></script>
+</head>
+<body>
+<main>
+  <h1>infinity-bgm</h1>
+  <section class="now">
+    <div id="title" class="title">準備中…</div>
+    <div id="meta" class="meta"></div>
+    <div id="timeline" class="timeline" title="クリックでその位置へ">
+      <div id="fill" class="fill"></div>
+      <div id="locked" class="locked"></div>
+    </div>
+    <div class="row small"><span id="place"></span><span id="time"></span></div>
+    <div id="next" class="small muted"></div>
+    <div id="error" class="small error"></div>
+  </section>
+  <section class="controls">
+    <button id="play" type="button">再生</button>
+    <button id="skip" type="button" disabled>次の曲へ</button>
+    <label class="vol">音量 <input id="volume" type="range" min="0" max="100" value="80"></label>
+  </section>
+  <section class="opts">
+    <label>明るさ
+      <select id="mood">
+        <option value="99">おまかせ</option>
+        <option value="-2">-2 (とても暗い)</option>
+        <option value="-1">-1</option>
+        <option value="0">0</option>
+        <option value="1">+1</option>
+        <option value="2">+2 (とても明るい)</option>
+      </select>
+    </label>
+    <label><input id="wave" type="checkbox" checked> 波形</label>
+    <span class="small muted">ジャンル・明るさは次に作曲する曲から効きます</span>
+  </section>
+  <section id="genres" class="genres"></section>
+</main>
+</body>
+</html>
