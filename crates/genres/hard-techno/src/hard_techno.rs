@@ -364,10 +364,7 @@ fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
 
 /// 組み込みのプラグイン `hardclip` (electro_house.rs と同じ書き方)
 fn hardclip(drive: f32, ceiling: f32) -> FxSpec {
-    serde_saphyr::from_str(&format!(
-        "{{type: hardclip, drive: {drive}, ceiling: {ceiling}, bias: 0.0}}"
-    ))
-    .expect("hardclip は組み込みのプラグイン")
+    crate::compose::parts::rawstyle::hardclip(drive, ceiling, 0.0)
 }
 
 fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {

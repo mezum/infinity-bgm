@@ -186,6 +186,41 @@ pub(crate) fn read_params<E: de::Error>(
     Ok(params)
 }
 
+/// プラグインのパラメータを値の並びから組み立てる (作曲が組み込みの音源・エフェクトを作る用。YAML を通さない)。
+/// 書いていない項目は既定値。値は YAML で読んだときと同じに直す: 整数の項目に整数の `Num` を渡してよい。
+/// 知らない名前・合わない型はパニック (組み込みの値の書き間違い)
+pub(crate) fn build_params(desc: &[ParamDesc], items: &[(&str, Value)]) -> ParamMap {
+    let mut params = ParamMap::defaults(desc);
+    for (k, v) in items {
+        let i = desc
+            .iter()
+            .position(|d| d.name == *k)
+            .unwrap_or_else(|| panic!("知らないパラメータ `{k}`"));
+        params.0[i].1 = match (&desc[i].default, v) {
+            (Param::Int(_), Value::Num(x)) if x.fract() == 0.0 => Value::Int(*x as i64),
+            (Param::Num(_), Value::Num(_))
+            | (Param::Int(_), Value::Int(_))
+            | (Param::Bool(_), Value::Bool(_))
+            | (Param::Text(_) | Param::Choice(..), Value::Text(_)) => v.clone(),
+            _ => panic!("パラメータ `{k}` の型が合わない"),
+        };
+    }
+    params
+}
+
+impl FxSpec {
+    /// 登録簿のエフェクト `name` を値の並びから ([`build_params`])。無い名前はパニック
+    pub fn plugin(name: &str, items: &[(&str, Value)]) -> FxSpec {
+        let kind = registry()
+            .effect(name)
+            .unwrap_or_else(|| panic!("{name} は組み込みのプラグイン"));
+        FxSpec::Plugin(PluginFx {
+            kind,
+            params: build_params(kind.params(), items),
+        })
+    }
+}
+
 impl PartialEq for PluginFx {
     fn eq(&self, o: &PluginFx) -> bool {
         self.kind.name() == o.kind.name() && self.params == o.params
@@ -1519,6 +1554,36 @@ mod tests {
         assert!(l[..64].iter().chain(&r[..64]).all(|x| *x == 0.0), "{l:?}");
         assert!(l[64..].iter().chain(&r[64..]).all(|x| *x == 0.5), "{l:?}");
         assert!(!Fx::new(&FxSpec::Drive(Drive::default()), SR).unwrap().guard);
+    }
+
+    /// 値の並びから組み立てたもの (`FxSpec::plugin`・`Instrument::plugin`) が YAML で読んだものと同じ
+    #[test]
+    fn plugin_from_values_matches_yaml() {
+        use Value::{Bool, Num, Text};
+        let a = FxSpec::plugin(
+            "hardclip",
+            &[
+                ("drive", Num(1.7)),
+                ("bias", Num(0.05)),
+                ("oversample", Bool(true)),
+            ],
+        );
+        let b: FxSpec =
+            serde_saphyr::from_str("{type: hardclip, drive: 1.7, bias: 0.05, oversample: true}")
+                .unwrap();
+        assert_eq!(a, b);
+        let a = crate::score::Instrument::plugin(
+            "fm4",
+            &[
+                ("algo", Num(5.0)),
+                ("op1_ratio", Num(1.41)),
+                ("filter_mode", Text("hp".into())),
+            ],
+        );
+        let b: crate::score::Instrument =
+            serde_saphyr::from_str("{type: fm4, algo: 5, op1_ratio: 1.41, filter_mode: hp}")
+                .unwrap();
+        assert_eq!(a, b);
     }
 
     /// オートメーション (`Fx::set`) がプラグインの中の値に届く

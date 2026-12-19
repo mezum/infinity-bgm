@@ -278,6 +278,17 @@ pub struct PluginInst {
     pub params: ParamMap,
 }
 
+impl Instrument {
+    /// 登録簿の音源 `name` を値の並びから (`fx::build_params`。YAML を通さない)。無い名前はパニック
+    pub fn plugin(name: &str, items: &[(&str, ibgm_sdk::Value)]) -> Instrument {
+        let kind = crate::fx::registry()
+            .instrument(name)
+            .unwrap_or_else(|| panic!("{name} は組み込みの音源"));
+        let params = crate::fx::build_params(kind.params(), items);
+        Instrument::Plugin(PluginInst { kind, params })
+    }
+}
+
 impl PartialEq for PluginInst {
     fn eq(&self, o: &PluginInst) -> bool {
         self.kind.name() == o.kind.name() && self.params == o.params
