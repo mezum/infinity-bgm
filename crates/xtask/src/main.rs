@@ -215,11 +215,25 @@ fn web() -> Result<(), String> {
     let build = target.join("web-build");
     let ok = cargo()
         .current_dir(&root)
+        // 標準ライブラリも大きさ優先で組み直し、パニックは理由を残さず止める (nightly。rust-toolchain.toml。19 章)
         .env(
             "RUSTFLAGS",
-            format!("{} -C target-feature=+simd128", remap_flags(&root)),
+            format!(
+                "{} -C target-feature=+simd128 -Zunstable-options -Cpanic=immediate-abort",
+                remap_flags(&root)
+            ),
         )
-        .args(["build", "--profile", "web", "--target", "wasm32-unknown-unknown"])
+        .args([
+            "build",
+            "--profile",
+            "web",
+            "--target",
+            "wasm32-unknown-unknown",
+        ])
+        .args([
+            "-Zbuild-std=std,panic_abort",
+            "-Zbuild-std-features=optimize_for_size",
+        ])
         .args(["-p", "infinity-bgm-web", "--target-dir"])
         .arg(&build)
         // ジャンルの crate も作曲と同じく "z" (ルートの Cargo.toml の profile.web。数が多いのでフォルダから足す)

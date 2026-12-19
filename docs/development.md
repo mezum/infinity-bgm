@@ -165,7 +165,12 @@ AntiWebUI の Windows (DX12) バックエンドは wgpu のフォーク (bea4dev
 - patch の rev を変えたり後から足したりしたときは `cargo update -p wgpu` を実行する。Cargo.lock に crates.io の wgpu (フォークより新しい版) が残っていると、patch は警告だけ出して黙って無視される
 - macOS からは `cargo check --target x86_64-pc-windows-msvc` が通ることまで確認している
 - 必ず `cargo run --release -p …` / `cargo build --release` (デバッグビルドはとても遅い)。自分の機械だけで動かすなら、CPU の命令 (AVX2 など) を使わせると少し速くなることがある: PowerShell で `$env:RUSTFLAGS="-C target-cpu=native"; cargo build --release` (既定は SSE2 までの汎用の x86-64。作った exe は別の CPU では動かないことがある。効果は `bench` で比べる)
-- ツールチェーンは stable (`rust-toolchain.toml`)。nightly の rustc では AntiWebUI の `.gap(8.0)` などの書き方で `float_literal_f32_fallback` の警告が出るので、`apps/player/src/ui.rs` の先頭で allow している (将来の nightly でエラーになる予定の lint)
+- ツールチェーンは**日付で固定した nightly** (`rust-toolchain.toml` の `channel`。2026-12-19 から。それまでは stable)。rustup があれば、初めてビルドするときに
+  その版と部品 (rust-src・wasm32-unknown-unknown など) が自動で入る。Mac・Windows・Linux (LAN のコンテナ) のどこでも同じ版になる。
+  nightly にしたのは Web 版のため: `cargo xtask web` (`cargo web` も) は標準ライブラリを大きさ優先で組み直し (`-Z build-std`)、パニックの文言を捨てる
+  (`-Cpanic=immediate-abort`)。この 2 つは Web 版のビルドの中だけで、デスクトップ版・CLI・テスト・`cargo live` は nightly でコンパイルするだけ (docs/web_player.md 19 章)。
+  版を上げるときは `scripts/baseline.sh` で前の版の基準と比べ、音が 1 ビットも変わらないことを確かめる。
+  nightly の rustc では AntiWebUI の `.gap(8.0)` などの書き方で `float_literal_f32_fallback` の警告が出るので、`apps/player/src/ui.rs` の先頭で allow している (将来の nightly でエラーになる予定の lint)
 
 ## 依存の選定
 

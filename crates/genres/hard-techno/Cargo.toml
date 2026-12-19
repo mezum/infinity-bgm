@@ -8,4 +8,3 @@ edition = "2024"
 [dependencies]
 ibgm-compose-std.workspace = true
 ibgm-core.workspace = true
-serde-saphyr.workspace = true

@@ -20,6 +20,7 @@ use ibgm_sdk::{Channels, PortType};
 use std::collections::HashMap;
 
 /// 下ろしたノードと、警告 (renderer の直前が limiter でない。4.12)
+#[cfg_attr(target_arch = "wasm32", optimize(size))]
 pub(crate) fn lower(
     score: &Score,
     res: &Resolved,

@@ -699,6 +699,7 @@ fn meta_of(score: &Score, res: &Resolved, total: u64) -> RenderMeta {
 
 impl Renderer {
     /// 譜面を検証し、配線に下ろして音源・エフェクトを準備する (メタデータはこの時点で確定)
+    #[cfg_attr(target_arch = "wasm32", optimize(size))]
     pub fn new(score: &Score) -> Result<Renderer, String> {
         Self::with_chunk(score, SEG)
     }

@@ -30,7 +30,7 @@ DJ のように 2 台のデッキで次の曲へ繋いでいく。音は全て�
 
 ## ソースからビルドして使う
 
-必要なもの: Rust (stable。`rust-toolchain.toml` があるので rustup なら自動で入る)。Linux では `libasound2-dev`・`pkg-config` も要る
+必要なもの: Rust (日付で固定した nightly。`rust-toolchain.toml` があるので rustup なら自動で入る)。Linux では `libasound2-dev`・`pkg-config` も要る
 (Linux は GUI を作らないので CLI だけ: `cargo build --release -p infinity-bgm-cli`。[docs/release.md](docs/release.md) の「OS ごとの注意」)。
 
 ```sh

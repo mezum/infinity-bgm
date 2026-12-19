@@ -17,7 +17,7 @@ pub const RATE: &str = "lfo1.sync";
 
 /// `{type: ott, …}` (3 帯域の上下方向のコンプ)。`depth` は効きの深さ
 pub fn ott(depth: f32) -> FxSpec {
-    serde_saphyr::from_str(&format!("{{type: ott, depth: {depth}}}")).expect("ott は組み込み")
+    FxSpec::plugin("ott", &[("depth", ibgm_sdk::Value::Num(depth))])
 }
 
 /// シンセ `inst` を、主のオシレータに表 `growl` (位置 `position`) を差したグロウルベースにしてトラックを作る。

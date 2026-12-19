@@ -376,6 +376,7 @@ impl Graph {
     }
 
     /// [`Graph::new`] の予算 (バイト) を決めた形
+    #[cfg_attr(target_arch = "wasm32", optimize(size))]
     pub fn with_budget(defs: Vec<NodeDef>, chunk: usize, budget: usize) -> Result<Graph, String> {
         assert!(chunk > 0 && chunk <= SEG && chunk.is_multiple_of(MAX_BLOCK));
         let mut errs = vec![];

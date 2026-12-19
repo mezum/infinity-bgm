@@ -570,10 +570,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
 /// ミッドベースの歪み: 前段の tanh (`drive`) で倍音を足し、`hardclip` で頭を潰す (今のエフェクトの組み合わせ。
 /// `drive` の形の追加は要らなかった)
 fn hardclip(drive: f32, ceiling: f32) -> FxSpec {
-    serde_saphyr::from_str(&format!(
-        "{{type: hardclip, drive: {drive}, ceiling: {ceiling}, bias: 0.0}}"
-    ))
-    .expect("hardclip は組み込みのプラグイン")
+    crate::compose::parts::rawstyle::hardclip(drive, ceiling, 0.0)
 }
 
 /// 音程のあるパートのトラック (`Hooks::tracks`)

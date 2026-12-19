@@ -5,9 +5,23 @@
 
 use crate::score::Instrument;
 
-/// `{type: fm4, …}` の音源
+/// fm4 の音源。`params` は `名前: 値` を「,」で区切った並び (YAML の 1 行の写像と同じ書き方。YAML の読み手は通さない。
+/// 数は f64 で読んで f32 に、数でない値は選択肢の文字列)
 pub fn fm(params: &str) -> Instrument {
-    serde_saphyr::from_str(&format!("{{type: fm4, {params}}}")).expect("fm4 は組み込みの音源")
+    use ibgm_sdk::Value::{Num, Text};
+    let items: Vec<(&str, ibgm_sdk::Value)> = params
+        .split(',')
+        .map(|kv| {
+            let (k, v) = kv.split_once(':').expect("fm4 の値は `名前: 値`");
+            let v = v.trim();
+            (
+                k.trim(),
+                v.parse::<f64>()
+                    .map_or_else(|_| Text(v.into()), |x| Num(x as f32)),
+            )
+        })
+        .collect();
+    Instrument::plugin("fm4", &items)
 }
 
 /// FM エレピ (DX のエレピ風): (高い比率のティン → 胴) + (胴の倍音)。高い音はキースケールで柔らかく

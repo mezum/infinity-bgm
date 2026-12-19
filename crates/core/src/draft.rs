@@ -430,6 +430,7 @@ impl Draft {
 
     /// 配線の譜面に下ろす (docs/node_graph.md 4.13・8.1)。トラックの順に音源のノードを並べる (乱数の種が今と同じ。N3)。
     /// マスターの後ろには必ず `bandlimit` → `limiter` → `renderer` を置き、全ノードに `group:` を付ける (D14)
+    #[cfg_attr(target_arch = "wasm32", optimize(size))]
     pub fn lower(&self) -> Result<Score, String> {
         self.validate()?;
         let mut nodes = vec![];
@@ -703,6 +704,7 @@ impl Draft {
     /// エフェクトの `source` (トラック名かバスの名前) を入力ポートの配線にする: comp は相手の fx 通過後の音を `sidechain` へ、
     /// duck・notepan は相手の track の `notes` を `triggers` へ (notepan の省略は自分のトラック。バスにはノートが無いのでエラー)。
     /// `source` は空にする。`me` は自分のトラック・バスの名前 (マスターは None)
+    #[cfg_attr(target_arch = "wasm32", optimize(size))]
     fn wire_source(
         &self,
         spec: &FxSpec,
@@ -754,6 +756,7 @@ impl Draft {
 
     /// 配線の譜面から作曲のまとまりに戻す ([`Draft::lower`] の逆。統計・指紋・繋ぎの情報を、読んだ譜面からも取るため)。
     /// 下ろしの ID の慣習 (6.8) に沿わない譜面はエラー。オートメーションの `param` は `fx.<番号>.<名前>` の形に揃う
+    #[cfg_attr(target_arch = "wasm32", optimize(size))]
     pub fn lift(s: &Score) -> Result<Draft, String> {
         let by_id: HashMap<&str, &Node> = s.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
         let get = |id: &str| by_id.get(id).map(|n| &n.kind);
@@ -953,6 +956,7 @@ type Route = (String, Option<(String, String)>);
 
 /// env の配置の `param` を出力の名前 (`out`) に替えた配置と、出力ごとの行き先 (最初に現れた順 = 今の `set` を送る順)。
 /// 書き方の違う 2 つの `param` が同じパラメータを動かすのはエラー (合流の禁止。決定 6)
+#[cfg_attr(target_arch = "wasm32", optimize(size))]
 fn route_lanes(
     clips: &[Placement],
     fx: &[FxSpec],

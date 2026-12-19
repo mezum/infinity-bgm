@@ -2,6 +2,7 @@
 
 use crate::compose::{Builder, Part, Plan};
 use crate::fx::FxSpec;
+use ibgm_sdk::Value::{Bool, Num};
 
 /// ドロップのキックの音程の型 (2 小節 × 4 拍。コードの根音からのスケールの段)。曲ごとに 1 つ
 pub const PITCH_PATTERNS: &[[i32; 8]] = &[
@@ -15,10 +16,14 @@ pub const PITCH_PATTERNS: &[[i32; 8]] = &[
 
 /// `{type: hardclip, …}` (段 2 のエフェクトプラグイン)
 pub fn hardclip(drive: f32, ceiling: f32, bias: f32) -> FxSpec {
-    serde_saphyr::from_str(&format!(
-        "{{type: hardclip, drive: {drive}, ceiling: {ceiling}, bias: {bias}}}"
-    ))
-    .expect("hardclip は組み込みのプラグイン")
+    FxSpec::plugin(
+        "hardclip",
+        &[
+            ("drive", Num(drive)),
+            ("ceiling", Num(ceiling)),
+            ("bias", Num(bias)),
+        ],
+    )
 }
 
 /// 最後でない 16 小節のドロップで、主旋律の最高音が前半にあるとき、オクターブ上の重ね (`lead2`。共通の処理は後半に置く)
@@ -83,10 +88,15 @@ pub fn climax_layer(b: &mut Builder, p: &Plan) {
 /// `hardclip` の 4 倍オーバーサンプリング版 (`oversample: true`。強い歪みの折り返しを抑える)。hardstyle 系 (euphoric・rawstyle) の
 /// キックと FM のスクリーチが使う (ほかの段は付けても外しても折り返しが変わらなかった。docs/sound_baseline.md「発振器の折り返し」)
 pub fn hardclip_os(drive: f32, ceiling: f32, bias: f32) -> FxSpec {
-    serde_saphyr::from_str(&format!(
-        "{{type: hardclip, drive: {drive}, ceiling: {ceiling}, bias: {bias}, oversample: true}}"
-    ))
-    .expect("hardclip は組み込みのプラグイン")
+    FxSpec::plugin(
+        "hardclip",
+        &[
+            ("drive", Num(drive)),
+            ("ceiling", Num(ceiling)),
+            ("bias", Num(bias)),
+            ("oversample", Bool(true)),
+        ],
+    )
 }
 
 /// hardstyle 系のベースの系統 1 つ: (プリセット, 音量の倍率, 歪み (hardclip) の drive, 歪みの後のローパス Hz)。

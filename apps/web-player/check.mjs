@@ -11,7 +11,7 @@ const w = instance.exports;
 const ok = (c, m) => { if (!c) { console.error("NG:", m); process.exit(1); } };
 const str = (p, n) => new TextDecoder().decode(new Uint8Array(w.memory.buffer, p, n));
 const status = () => JSON.parse(str(w.status(0), w.out_len()));
-const run = (f) => { try { return f(); } catch (e) { console.error(str(w.panic_msg(), w.panic_len())); throw e; } };
+const run = (f) => f(); // パニックは理由を残さず止まる (immediate-abort)
 
 // テーマの色: style.css のカスタムプロパティ (light-dark(ライト, ダーク)) が docs/gui.md の「テーマ」の表 (= apps/player/src/theme.rs) と同じ。
 // 表の名前 `ui.text_muted`・`cue[0]` は --text-muted・--cue-0。Web 版に無い部品の色 (飛ぶ先の線・ミュート中のボタン) だけは無くてよい

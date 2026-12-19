@@ -278,6 +278,17 @@ pub struct PluginInst {
     pub params: ParamMap,
 }
 
+impl Instrument {
+    /// 登録簿の音源 `name` を値の並びから (`fx::build_params`。YAML を通さない)。無い名前はパニック
+    pub fn plugin(name: &str, items: &[(&str, ibgm_sdk::Value)]) -> Instrument {
+        let kind = crate::fx::registry()
+            .instrument(name)
+            .unwrap_or_else(|| panic!("{name} は組み込みの音源"));
+        let params = crate::fx::build_params(kind.params(), items);
+        Instrument::Plugin(PluginInst { kind, params })
+    }
+}
+
 impl PartialEq for PluginInst {
     fn eq(&self, o: &PluginInst) -> bool {
         self.kind.name() == o.kind.name() && self.params == o.params
@@ -1347,6 +1358,7 @@ impl Score {
     }
 
     /// 参照切れ・範囲外などの検証。小節内の拍位置の検証はレンダラ構築時に行う。
+    #[cfg_attr(target_arch = "wasm32", optimize(size))]
     pub fn validate(&self) -> Result<(), String> {
         let bars = self.bars;
         let pos_ok = |p: &Pos, path: &str| -> Result<(), String> {
@@ -1933,6 +1945,7 @@ pub fn link_basses(chords: &mut [(f64, ResolvedChord)], key: impl Fn(f64) -> (i3
 }
 
 impl Chord {
+    #[cfg_attr(target_arch = "wasm32", optimize(size))]
     pub fn parse(s: &str) -> Result<Chord, String> {
         let err = |m: &str| format!("コード '{s}': {m}");
         // 後置のオクターブ記号 (ルート位置のベースの高さ)
@@ -2145,6 +2158,7 @@ impl NoteSeq {
         self.len() == 0.0
     }
 
+    #[cfg_attr(target_arch = "wasm32", optimize(size))]
     pub fn parse(s: &str) -> Result<NoteSeq, String> {
         let mut toks = vec![];
         let mut dur = 1.0; // 音長は省略時に直前の値を引き継ぐ (初期値は 4 分音符)

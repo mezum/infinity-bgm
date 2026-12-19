@@ -80,7 +80,7 @@ pub(super) fn tpl_mean_bars(g: Genre, part: Part) -> Option<f64> {
             w += t.weight;
         }
     }
-    (w > 0.0).then(|| sum / w)
+    (w > 0.0).then_some(sum / w)
 }
 
 /// ドロップ (フェイクを除く) にベースのトラックを鳴らさず、低域をキックの長い尾だけで埋めるジャンル (euphoric。

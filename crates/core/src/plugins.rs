@@ -293,6 +293,7 @@ fn plugin_files(
 }
 
 /// `publish` なら、WASM を読み終えたところで種類を `KINDS` に出す (後のデータのプリセットの試し鳴らしが組み込みのシンセを使うため)
+#[cfg_attr(target_arch = "wasm32", optimize(size))]
 fn read_dirs(dirs: &[PathBuf], publish: bool) -> Store {
     let mut st = Store::default();
     // 無い・読めない (権限など) 探索先は飛ばす (既定の探索先は無いのが普通。--plugin-dir の無いものは main が知らせる)
