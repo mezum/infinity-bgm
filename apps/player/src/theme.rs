@@ -92,24 +92,25 @@ pub const DARK: Palette = Palette {
     next_render: rgb(0x8957e5),
 };
 
-/// ライト。波形はページと同じ明るい地に濃い色 (細い線と小さい文字が読めるように、ダークの色を暗くしたもの)
+/// ライト。波形のまわりは、ダークの色と同じ色相 (OKLCH) のまま、地 (`wave_bg`) に対するコントラスト比が役割ごとの目標
+/// (テストの `LIGHT_WAVE_CONTRAST`。docs/gui.md の表) にちょうど届く所まで明るくした色 (黒っぽくしない)。文字 (A/B・案内) は 4.5:1 以上
 pub const LIGHT: Palette = Palette {
     ui: Theme::light(),
     wave_bg: rgb(0xf6f8fa),
-    wave_peak: rgb(0x0969da),
-    wave_low: rgb(0xf0883e),
-    wave_grid: rgba(0x1f2328a0),
-    wave_section: rgb(0x9a6700),
-    playhead: rgb(0x1f2328),
-    wave_label: rgb(0x1f2328),
-    wave_hint: rgb(0x59636e),
-    overview: rgb(0x8c959f),
-    seek_hover: rgb(0x0969da),
-    cue: [rgb(0xcf222e), rgb(0x1a7f37)],
+    wave_peak: rgb(0x428eff),
+    wave_low: rgb(0xff9852),
+    wave_grid: rgb(0xb8c2cc),
+    wave_section: rgb(0xd19820),
+    playhead: rgb(0x45678f),
+    wave_label: rgb(0x5d666f),
+    wave_hint: rgb(0x69727b),
+    overview: rgb(0xaab3be),
+    seek_hover: rgb(0x3886dd),
+    cue: [rgb(0xee4741), rgb(0x0b9930)],
     cue_text: rgb(0xffffff),
     bar_bg: rgb(0xd1d9e0),
-    meter_peak: rgb(0x8ddb8c),
-    meter_rms: rgb(0x1a7f37),
+    meter_peak: rgb(0x72e87d),
+    meter_rms: rgb(0x36b249),
     next_compose: rgb(0xbc4c00),
     next_render: rgb(0x8250df),
 };
@@ -220,6 +221,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// ライトの波形のまわりの色の、地に対するコントラスト比の目標 (下限。値は docs/gui.md の表と同じ)
+    const LIGHT_WAVE_CONTRAST: [(&str, f64); 12] = [
+        ("wave_peak", 3.0),
+        ("wave_low", 2.0),
+        ("wave_grid", 1.7),
+        ("wave_section", 2.4),
+        ("playhead", 5.5),
+        ("wave_label", 5.5),
+        ("wave_hint", 4.5),
+        ("overview", 2.0),
+        ("seek_hover", 3.5),
+        ("cue", 3.5),
+        ("meter_rms", 2.5),
+        ("meter_peak", 1.45),
+    ];
+
     /// ライトとダークで、小さい文字が地に対して読めるか (WCAG のコントラスト比 4.5:1 の目安)
     #[test]
     fn text_contrast() {
@@ -248,6 +265,40 @@ mod tests {
             ] {
                 assert!(ratio(fg, bg) >= 4.5, "{name}: {:.2}", ratio(fg, bg));
             }
+        }
+        // ライトの波形のまわり: 役割ごとの比の下限 (目標から 0.05 まで)、黒っぽくない (相対輝度 0.12 以上。前の値は
+        // 文字の色 #1f2328 で 0.016)。上限も見る (目標を大きく越えたら、もっと明るくできる)
+        let l = LIGHT;
+        for (name, want) in LIGHT_WAVE_CONTRAST {
+            let cs: Vec<Color> = match name {
+                "wave_peak" => vec![l.wave_peak],
+                "wave_low" => vec![l.wave_low],
+                "wave_grid" => vec![l.wave_grid],
+                "wave_section" => vec![l.wave_section],
+                "playhead" => vec![l.playhead],
+                "wave_label" => vec![l.wave_label],
+                "wave_hint" => vec![l.wave_hint],
+                "overview" => vec![l.overview],
+                "seek_hover" => vec![l.seek_hover],
+                "cue" => l.cue.to_vec(),
+                "meter_rms" => vec![l.meter_rms],
+                "meter_peak" => vec![l.meter_peak],
+                _ => unreachable!(),
+            };
+            for c in cs {
+                let r = ratio(c, l.wave_bg);
+                assert!(
+                    (want - 0.05..want + 0.3).contains(&r),
+                    "{name}: {r:.2} (目標 {want})"
+                );
+                assert!(lum(c) >= 0.12, "{name}: 輝度 {:.3}", lum(c));
+            }
+        }
+        // 低域は全体のピークの上に重ねるので、ピークより明るく見分けがつく
+        assert!(lum(l.wave_low) > lum(l.wave_peak) * 1.4);
+        // CUE の札の文字 (白) が CUE の色の上で読める
+        for c in l.cue {
+            assert!(ratio(l.cue_text, c) >= 3.0);
         }
     }
 }
