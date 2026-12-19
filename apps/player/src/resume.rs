@@ -26,6 +26,8 @@ pub struct ResumeState {
     pub genres: Vec<GenreId>,
     /// 明るさの設定 (-2〜2、None = おまかせ)
     pub mood: Option<i8>,
+    /// 再生中だったか (止めていたら再開しても止まったまま。この項目の無い古い保存は再生中として扱う)
+    pub playing: bool,
 }
 
 impl Default for ResumeState {
@@ -39,6 +41,7 @@ impl Default for ResumeState {
             transition: None,
             genres: vec![],
             mood: None,
+            playing: true,
         }
     }
 }
@@ -123,6 +126,7 @@ mod tests {
             transition: Some("long_mix".into()),
             genres: vec![GenreId::new("piano-house"), GenreId::new("uplifting")],
             mood: Some(-1),
+            playing: false,
         };
         write(&p, &st).unwrap();
         assert_eq!(read(&p).unwrap(), st);
@@ -190,6 +194,8 @@ mod tests {
         let st = read(&p).unwrap();
         assert_eq!((st.volume, st.position, st.mood), (1.0, 0.0, Some(2)));
         assert_eq!(st.score, None);
+        // 再生中かの項目が無い古い保存は再生中
+        assert!(st.playing);
         // 空のファイル (書いている途中で落ちた古い形式など) は既定値かエラー。どちらでも落ちない
         std::fs::write(&p, "").unwrap();
         let _ = read(&p);

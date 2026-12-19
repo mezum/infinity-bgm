@@ -54,7 +54,7 @@ cargo run --release -p infinity-bgm   # GUI を起動
 ### GUI
 
 ```sh
-./target/release/infinity-bgm                              # GUI を開いて無限再生を始める
+./target/release/infinity-bgm                              # GUI を開く (再生ボタンで無限再生を始める)
 ./target/release/infinity-bgm --volume 0.3 --genre deep-house,uplifting
 ./target/release/infinity-bgm --size 900x260               # 横長の帯の窓で
 ./target/release/infinity-bgm --resume                     # 前回の曲の続きから
