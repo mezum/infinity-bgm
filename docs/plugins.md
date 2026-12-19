@@ -766,7 +766,7 @@ impl EffectKind for Gain {
 | ノード | `NodeKind`・`Node` | `inputs()`・`outputs()` で宣言した任意のポート | 複数の入出力が要るもの (M/S の分解、声に分けるもの、将来のオシレータ) |
 
 - ポートの宣言 `PortDesc { name, ty, count, required }`: `ty` は `PortType::Value { channels: Stereo | Mono }` か `PortType::Events`、
-  `count` (番号の長さ) は `Count::Fixed(n)` か `Count::Param("整数のパラメータの名前")` (1〜64。作った後は変わらない)。1 ノードの値のチャンネルの合計は 256 まで。
+  `count` (番号の長さ) は `Count::Fixed(n)` か `Count::Param("整数のパラメータの名前")` (1〜65536。作った後は変わらない)。1 ノードの値のチャンネルの合計に上限は無い (2026-12-19 に撤廃。広い配線は本体がチャンクを短くしてメモリの予算に収める。docs/node_graph.md 5.4)。
   譜面の名前は、番号の長さが 1 なら `名前`、ほかは `名前[番号]` (入力 `in: {copy[1]: …}`、参照 `split.copy[1]`)。数値のパラメータは宣言しなくても入力ポートになる (オートメーション)。
 - 遅れ: `Effect::latency`・`Instrument::latency`・`Node::latency` で、作った後は変わらない値を返す。本体が他の経路に同じだけの遅れを入れて揃え、
   `Ctx` (`ctx.frame` など) は遅れを引いた音楽の時刻で渡す。

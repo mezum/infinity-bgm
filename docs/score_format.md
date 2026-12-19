@@ -291,7 +291,7 @@ nodes:
 | `bandlimit` | `audio` | `audio` | なし。リミッタの前の帯域制限 |
 | `limiter` | `audio` | `audio` | `ceiling` (-1.0 dBFS。出力はこの値を超えない)、`lookahead` (false、下記) |
 | `renderer` | `audio` (必須) | なし | なし。曲に 1 つだけ。届いた NaN・無限大は 0 にして数える |
-| `voices` | `notes` | `notes[i]` (声ごとの単音のイベント)、`pitch[i]` (MIDI 番号)・`gate[i]` (鳴っている間 1)・`velocity[i]` (値) | `voices` (声の数、1〜64。必須) |
+| `voices` | `notes` | `notes[i]` (声ごとの単音のイベント)、`pitch[i]` (MIDI 番号)・`gate[i]` (鳴っている間 1)・`velocity[i]` (値) | `voices` (声の数、1〜65536。必須) |
 | `merge` | `in[0]`・`in[1]` … (イベント) | `notes` | なし。時刻順に 1 本に。id は振り直す |
 | `mux` | `in[0]`・`in[1]` … (音声)、`select` (値) | `audio` | `select` (0。小数を切り捨てた番号の入力を出す、範囲の外は端)、`fade` (0。切り替えを混ぜるサンプル数) |
 | `downmix` | `audio` | `audio` (モノ) | なし。(left + right) × 0.5 |

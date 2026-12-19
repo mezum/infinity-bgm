@@ -704,20 +704,23 @@ impl Renderer {
     }
 
     fn with_chunk(score: &Score, chunk: usize) -> Result<Renderer, String> {
-        Self::build(score, chunk, |_| {})
+        Self::build(score, chunk, crate::graph::BUDGET, |_| {})
     }
 
+    /// `chunk` はチャンクの長さの上限 (出力のバッファが予算 `budget` バイトを超えるなら短くする)。
     /// `edit` は下ろした配線を描く前に書き換える (テストがノードを挟むため)
     fn build(
         score: &Score,
         chunk: usize,
+        budget: usize,
         edit: impl FnOnce(&mut Vec<crate::graph::NodeDef>),
     ) -> Result<Renderer, String> {
         let sr = SAMPLE_RATE as f32;
         let (res, total) = resolve(score)?;
         let (mut defs, warnings) = crate::lower::lower(score, &res, total, sr)?;
         edit(&mut defs);
-        let graph = Graph::new(defs, chunk)?;
+        let graph = Graph::with_budget(defs, chunk, budget)?;
+        let chunk = graph.chunk();
         Ok(Renderer {
             warnings,
             meta: meta_of(score, &res, total),
@@ -1210,7 +1213,7 @@ mod tests {
         }
         let s = wired_score();
         let base = render(&s).unwrap().pcm;
-        let mut r = Renderer::build(&low(&s), SEG, |defs| {
+        let mut r = Renderer::build(&low(&s), SEG, crate::graph::BUDGET, |defs| {
             for d in defs.iter_mut() {
                 for (_, r) in d.ins.iter_mut().filter(|(_, r)| r.node == "bass/inst") {
                     *r = Ref::to("bass/late");
@@ -1620,6 +1623,24 @@ mod tests {
         assert!(base.iter().zip(&two).all(|(a, b)| a * 2.0 == *b));
         let e = Renderer::new(&with(copy(2))).err().unwrap();
         assert!(e.contains("番号は 0〜1 です"), "{e}");
+        // 幅の広い出力 (copies 200 で 401 チャンネル。D12 の 256 は撤廃): WASM の中の置き場もエンジンのバッファも足り、
+        // 出力のバッファの予算を小さくするとチャンクが短くなる (音は同じ)
+        let mut wide = with(copy(199));
+        if let crate::score::NodeKind::Plugin(p) = &mut wide.nodes.last_mut().unwrap().kind {
+            p.params.0[0].1 = ibgm_sdk::Value::Num(0.005);
+            p.params.0[1].1 = ibgm_sdk::Value::Int(200);
+        }
+        let big = super::render(&wide).unwrap().pcm;
+        assert!(
+            base.iter()
+                .zip(&big)
+                .all(|(a, b)| a * (0.005f32 * 200.0) == *b)
+        );
+        let mut r = Renderer::build(&wide, SEG, 600 * 4 * 2 * MAX_BLOCK, |_| {}).unwrap();
+        assert_eq!(r.chunk, 2 * MAX_BLOCK);
+        let mut pcm = vec![0.0; r.total_frames() as usize * 2];
+        r.render_block(&mut pcm);
+        assert!(pcm == big);
     }
 
     #[test]
@@ -2159,14 +2180,10 @@ nodes:
                 got.push(format!("  ^^^ 期待: {want}"));
             }
         }
-        // ポートのチャンネルの上限 (D12)
+        // ポートのチャンネルの上限 (D12) は撤廃: 入力 390 チャンネルの mixer も確定できる
         let many = (0..130).map(|_| "a/fader").collect::<Vec<_>>().join(", ");
-        let e = err("in: [a/fader]", &format!("in: [{many}]"));
-        got.push(format!("130 本 => {e}"));
-        if !e.contains("nodes[4] (master): 入力のチャンネルが 390 本あります (1 ノード 256 本まで)")
-        {
-            got.push("  ^^^ 期待: 256".into());
-        }
+        let wide = BASE.replace("in: [a/fader]", &format!("in: [{many}]"));
+        renderer(&Score::from_yaml(&wide).unwrap()).unwrap();
         let txt = got.join("\n");
         assert!(!txt.contains("^^^"), "{txt}");
     }
@@ -2271,9 +2288,9 @@ nodes:
         let pcm = loop_pcm(nodes, SEG, 1).unwrap();
         assert!(pcm.iter().any(|x| *x != 0.0));
         assert!(pcm.chunks(2).all(|c| c[0] == c[1]));
-        let e = loop_pcm(&nodes.replace("voices: 2,", "voices: 65,"), SEG, 1).unwrap_err();
+        let e = loop_pcm(&nodes.replace("voices: 2,", "voices: 65537,"), SEG, 1).unwrap_err();
         assert!(
-            e.contains("nodes[2] (v).voices: 1〜64 で書いてください"),
+            e.contains("nodes[2] (v).voices: 1〜65536 で書いてください"),
             "{e}"
         );
     }

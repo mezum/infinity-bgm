@@ -404,10 +404,10 @@ pub trait InstrumentKind: Send + Sync {
     fn create(&self, p: &ParamMap, sr: f32, seed: u32) -> Result<Box<dyn Instrument>, String>;
 }
 
-/// 番号の長さの上限 (D12)
-pub const MAX_COUNT: u32 = 64;
-/// 1 ノードの値のチャンネルの合計の上限 (入力と出力のそれぞれ。D12)
-pub const MAX_CHANNELS: usize = 256;
+/// 番号の長さの上限。設計の上の上限ではなく、桁違いの値 (打ち間違い・パラメータの取り違え) が本体の配線の確定 (メモリの予算の検査)
+/// より前に大きく確保するのを防ぐだけ。値 1 チャンネルの置き場は `MAX_BLOCK` × 4 = 1 KiB なので、WASM の 1 インスタンスの
+/// メモリの上限 (64 MiB) に入るのがこの数まで。チャンネルの合計の上限は無い (docs/node_graph.md 10 章 D12。2026-12-19 に撤廃)
+pub const MAX_COUNT: u32 = 1 << 16;
 
 /// 複数の入出力ポートを持つノードの種類 (docs/node_graph.md 7.2。譜面の `type:` に書く名前ごとに 1 つ)。
 /// `audio` を受けて `audio` を出すだけのものは [`EffectKind`]、`notes` を受けて `audio` を出すだけのものは
@@ -479,18 +479,13 @@ pub fn count(p: &ParamMap, d: &PortDesc) -> Result<u32, String> {
     Ok(n as u32)
 }
 
-/// ポートの並びの (値のチャンネルの合計, イベントの口の数)。チャンネルが [`MAX_CHANNELS`] を超えるとエラー
+/// ポートの並びの (値のチャンネルの合計, イベントの口の数)。番号の長さが範囲の外ならエラー (チャンネルの合計の上限は無い)
 pub fn port_sizes(p: &ParamMap, ports: &[PortDesc]) -> Result<(usize, usize), String> {
     let (mut ch, mut ev) = (0, 0);
     for d in ports {
         let n = count(p, d)? as usize;
         ch += n * channels(d.ty);
         ev += if d.ty == PortType::Events { n } else { 0 };
-    }
-    if ch > MAX_CHANNELS {
-        return Err(format!(
-            "値のチャンネルの合計 {ch} は {MAX_CHANNELS} までにしてください"
-        ));
     }
     Ok((ch, ev))
 }

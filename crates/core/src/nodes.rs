@@ -6,7 +6,7 @@ use ibgm_sdk::BlockEvent;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
-/// 番号の長さの上限 (10 章 D12)
+/// 番号の長さの上限 (SDK の `MAX_COUNT`。桁違いの値を確保の前に止めるだけ。10 章 D12)
 pub(crate) const MAX_COUNT: usize = ibgm_sdk::MAX_COUNT as usize;
 /// ループバックの遅れの下限 (10 章 D10 = `MAX_BLOCK`)
 pub(crate) const MIN_LOOP_DELAY: u32 = ibgm_sdk::MAX_BLOCK as u32;

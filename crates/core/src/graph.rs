@@ -215,8 +215,18 @@ type Wire = (usize, usize);
 /// ポートのチャンネルごとの (相手, 相手のチャンネル)。イベントは 1 つ
 type ChanMap = Vec<Option<(Wire, usize)>>;
 
-/// 1 ノードの入力のチャンネルの合計の上限 (docs/node_graph.md 10 章 D12)
-const MAX_CHANNELS: usize = 256;
+/// 出力のバッファ (全部の出力のチャンネル × チャンクの長さ × 4 バイト) の予算。超えるならチャンクを短くする
+/// (docs/node_graph.md 5.4。D12 の撤廃)。Web 版 (wasm32) はブラウザのメモリが先に効くので小さめ
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) const BUDGET: usize = 128 << 20;
+#[cfg(target_arch = "wasm32")]
+pub(crate) const BUDGET: usize = 32 << 20;
+
+/// 予算に入るチャンクの長さ (`MAX_BLOCK` の倍数で `max` 以下)。`MAX_BLOCK` でも入らなければ None
+fn fit_chunk(max: usize, chans: usize, budget: usize) -> Option<usize> {
+    let n = (budget / (chans.max(1) * 4) / MAX_BLOCK * MAX_BLOCK).min(max);
+    (n >= MAX_BLOCK).then_some(n)
+}
 
 /// 打ち間違いの候補: 編集距離が 2 以下でいちばん近い名前
 fn near<'a>(name: &str, all: impl Iterator<Item = &'a str>) -> Option<&'a str> {
@@ -260,6 +270,8 @@ pub(crate) struct Graph {
     width: usize,
     /// 1 回に描く長さ (ループバックがあれば `MAX_BLOCK`。5.6)
     step: usize,
+    /// チャンクの長さ (予算に合わせて短くしたもの)
+    chunk: usize,
     pool: Option<Pool>,
     nonfinite: u64,
 }
@@ -288,8 +300,14 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl Graph {
     /// 配線を確定する: 参照を解決し、型・重複・循環を調べ (見つけたものを全部並べて返す)、揃えの遅れを入れる。
-    /// `chunk` は 1 回に描く長さ (`MAX_BLOCK` の倍数、`SEG` 以下)
+    /// `chunk` は 1 回に描く長さの上限 (`MAX_BLOCK` の倍数、`SEG` 以下)。出力のバッファが予算 [`BUDGET`] を超えるなら短くする
+    #[cfg(test)]
     pub fn new(defs: Vec<NodeDef>, chunk: usize) -> Result<Graph, String> {
+        Self::with_budget(defs, chunk, BUDGET)
+    }
+
+    /// [`Graph::new`] の予算 (バイト) を決めた形
+    pub fn with_budget(defs: Vec<NodeDef>, chunk: usize, budget: usize) -> Result<Graph, String> {
         assert!(chunk > 0 && chunk <= SEG && chunk.is_multiple_of(MAX_BLOCK));
         let mut errs = vec![];
         let mut index = HashMap::new();
@@ -455,13 +473,6 @@ impl Graph {
                 } else {
                     adapters.push((i, pi, map));
                 }
-            }
-            // 1 ノードのチャンネルの合計の上限 (D12)
-            let n: usize = ports[i].iter().map(|p| p.kind.chans().len()).sum();
-            if n > MAX_CHANNELS {
-                errs.push(format!(
-                    "{at}: 入力のチャンネルが {n} 本あります (1 ノード {MAX_CHANNELS} 本まで)"
-                ));
             }
         }
         // ループバックの辺 (receive → 読む send)
@@ -653,6 +664,14 @@ impl Graph {
             level.iter().for_each(|&l| count[l] += 1);
             count.into_iter().max().unwrap_or(0)
         };
+        // チャンクの長さ: 出力のバッファの合計が予算に入るように (チャンクの長さで音は変わらない。5.4)
+        let chans: usize = kinds.iter().flatten().map(|k| k.chans().len()).sum();
+        let chunk = fit_chunk(chunk, chans, budget).ok_or_else(|| {
+            format!(
+                "配線の出力のチャンネルが合計 {chans} 本あり、いちばん短いチャンク ({MAX_BLOCK} サンプル) でも出力のバッファが予算 {:.1} MiB を超えます (番号の長さ・ノードの数を見直してください)",
+                budget as f64 / (1 << 20) as f64
+            )
+        })?;
         let slots = nodes
             .into_iter()
             .zip(kinds)
@@ -681,9 +700,15 @@ impl Graph {
             } else {
                 chunk
             },
+            chunk,
             pool: None,
             nonfinite: 0,
         })
+    }
+
+    /// チャンクの長さ (予算に合わせて短くしたもの。`run` の n はこれ以下)
+    pub fn chunk(&self) -> usize {
+        self.chunk
     }
 
     /// renderer の入力の遅れ (描いた頭のこの長さを捨てる)
@@ -1746,6 +1771,98 @@ mod tests {
         assert_eq!(g.nonfinite(), 2);
         assert_eq!(pcm[..4], [0.0, 2.0, 2.0, 0.0]);
         assert!(pcm[4..].iter().all(|&x| x == 2.0));
+    }
+
+    /// 幅の広いポート (1 ノードの入力・出力が 400 チャンネル。D12 の 256 は撤廃) を確定・描画でき、出力のバッファが予算を超えると
+    /// チャンクを `MAX_BLOCK` の倍数で短くする。短くしても PCM は 1 ビットも変わらない。いちばん短いチャンクでも超えるならエラー
+    #[test]
+    fn wide_ports_shrink_chunk() {
+        const W: usize = 400;
+        /// 曲頭からの位置で決まる値を W 本出す
+        struct Wide;
+        impl Node for Wide {
+            fn inputs(&self) -> Vec<Port> {
+                vec![]
+            }
+            fn outputs(&self) -> Vec<(String, Kind)> {
+                (0..W).map(|k| (format!("v[{k}]"), Kind::Mono)).collect()
+            }
+            fn run(&mut self, ch: &Chunk, _: &[Option<&Buf>], outs: &mut [Buf]) {
+                for (k, o) in outs.iter_mut().enumerate() {
+                    for (i, y) in o.value_mut()[0][..ch.n].iter_mut().enumerate() {
+                        *y = ((ch.p0 as usize + i) as f32 * 0.001 * (k + 1) as f32).sin();
+                    }
+                }
+            }
+        }
+        /// W 本を状態のある和にする (区切り方を変えると壊れる書き方をしていれば違いが出る)
+        struct Sum(f32);
+        impl Node for Sum {
+            fn inputs(&self) -> Vec<Port> {
+                (0..W)
+                    .map(|k| Port::new(format!("in[{k}]"), Kind::Mono))
+                    .collect()
+            }
+            fn outputs(&self) -> Vec<(String, Kind)> {
+                vec![("audio".into(), Kind::Stereo)]
+            }
+            fn run(&mut self, ch: &Chunk, ins: &[Option<&Buf>], outs: &mut [Buf]) {
+                let y = outs[0].value_mut();
+                for i in 0..ch.n {
+                    let x: f32 = ins.iter().map(|b| b.unwrap().value()[0][i]).sum();
+                    self.0 = self.0 * 0.9 + x * 0.01;
+                    (y[0][i], y[1][i]) = (self.0, -self.0);
+                }
+            }
+        }
+        let defs = || {
+            let ins: Vec<_> = (0..W)
+                .map(|k| {
+                    let r = Ref {
+                        index: k as u32,
+                        ..Ref::out("w", "v")
+                    };
+                    (format!("in[{k}]"), r)
+                })
+                .collect();
+            let ins: Vec<_> = ins.iter().map(|(p, r)| (p.as_str(), r.clone())).collect();
+            vec![
+                def("w", Wide, &[]),
+                def("s", Sum(0.0), &ins),
+                def("out", Renderer, &[("audio", Ref::to("s"))]),
+            ]
+        };
+        let pcm = |g: &mut Graph| {
+            let n = 5000;
+            let mut pcm = vec![0.0; 2 * n];
+            let mut i = 0;
+            while i < n {
+                let k = (n - i).min(g.chunk());
+                g.run(i as u64, k, |_| Ctx::default(), &mut pcm[2 * i..]);
+                i += k;
+            }
+            pcm
+        };
+        // 出力は W + 2 (renderer の入力のステレオ) チャンネル
+        let per = (W + 2) * 4;
+        let mut g = Graph::new(defs(), SEG).unwrap();
+        assert_eq!(g.chunk(), SEG);
+        let base = pcm(&mut g);
+        assert!(base.iter().any(|x| *x != 0.0));
+        for (budget, want) in [(per * 1000, 3 * MAX_BLOCK), (per * MAX_BLOCK, MAX_BLOCK)] {
+            let mut g = Graph::with_budget(defs(), SEG, budget).unwrap();
+            assert_eq!(g.chunk(), want);
+            assert!(pcm(&mut g) == base, "チャンク {want} で PCM が変わった");
+        }
+        let e = Graph::with_budget(defs(), SEG, per * MAX_BLOCK - 1)
+            .err()
+            .unwrap();
+        assert!(
+            e.starts_with(
+                "配線の出力のチャンネルが合計 402 本あり、いちばん短いチャンク (256 サンプル) でも"
+            ),
+            "{e}"
+        );
     }
 
     /// mixer の入力の遅れを揃える (遅れの少ない入力に Lag を挟む)。renderer の入力の遅れが head

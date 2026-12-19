@@ -407,6 +407,16 @@ pub fn osc_node(name: &'static str, tables: &'static [(&'static str, fn() -> Tab
 
 - 0 は先に入れる (3 の合格の条件が 0 の後のシンセ)。1 と 2 は互いに独立 (並行できる。0 とも独立)。3 は 0・1・2 の後。4・5 は 3 の後 (オシレータの口が要る。互いに独立)。6 は 3 の後。7 は 5・6 の後。
 
+#### 実装の記録: 段 1 (上限の撤廃とチャンクの自動調整、2026-12-19)
+
+- 消した検査: エンジンの 1 ノードの入力 256 チャンネル (`graph.rs` の `MAX_CHANNELS`)、SDK の `port_sizes` の 256 (ゲストの `create` も本体の `create` も通る)。
+  `ibgm_sdk::MAX_CHANNELS` は消した。
+- 番号の長さの上限 `MAX_COUNT` は 64 → 65536 (WASM の 1 インスタンスのメモリ 64 MiB に値の置き場が入る数。桁違いの値を確保の前に止めるだけ)。
+  `voices`・`merge`・`mux` も同じ値。理由は docs/node_graph.md 5.4。
+- 自動調整: `Graph::with_budget` が、出力のバッファの合計が予算 (ネイティブ 128 MiB・wasm32 32 MiB) に入る `MAX_BLOCK` の倍数までチャンクを短くする。
+  下限 `MAX_BLOCK` でも入らなければエラー。`Renderer` は確定したチャンクの長さで描く。今の曲はどれも `SEG` のまま (PCM も描き方も変わらない)。
+- 検査: `graph::tests::wide_ports_shrink_chunk`・`render::tests::plugin_node_outputs_by_index` (見本の WASM のノードの出力 401 チャンネル)。
+
 ### 7.2 あとに回せるもの
 
 - 部品をさらに細かく分ける (2.2 の 2・3・4・9・11〜17 を別のノードに): フィルタのノード、包絡のノード、LFO のノード、ノイズを差し込み口に。
