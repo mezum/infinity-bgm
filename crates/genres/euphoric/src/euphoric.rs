@@ -64,6 +64,13 @@ pub const DEF: GenreDef = GenreDef {
         climaxes: &[(0.5, 0.85), (0.5, 0.85), (0.25, 0.5)],
         // 反復の単位を原型の形のまま写す (docs/melody_issues_plan.md M1)
         keep_shape: 0.8,
+        // 主題の後半の展開: 持ち上げ・応答 (docs/melody_issues_plan.md M4)
+        second: &[
+            (crate::compose::melody::Second::Tail, 0.0),
+            (crate::compose::melody::Second::Lift, 0.5),
+            (crate::compose::melody::Second::Answer, 0.1),
+            (crate::compose::melody::Second::Both, 0.4),
+        ],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

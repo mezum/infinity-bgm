@@ -63,6 +63,13 @@ pub const DEF: GenreDef = GenreDef {
         // 句の 2 小節目の 4 拍目以降を、休符か長い音で空ける (呼びかけと応え。docs/melody_issues_plan.md M3)
         respond: 0.7,
         respond_long: 0.6,
+        // 主題の後半の展開: 持ち上げ・応答 (docs/melody_issues_plan.md M4)
+        second: &[
+            (crate::compose::melody::Second::Tail, 0.0),
+            (crate::compose::melody::Second::Lift, 0.3),
+            (crate::compose::melody::Second::Answer, 0.25),
+            (crate::compose::melody::Second::Both, 0.45),
+        ],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
