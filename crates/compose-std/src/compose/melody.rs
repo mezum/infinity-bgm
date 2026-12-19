@@ -339,6 +339,9 @@ pub struct ThemeDef {
     /// 主題の後半の展開の型 ([`Second`]) の重み (主題ごとに 1 つ選ぶ。系列 `melody-second`。docs/melody_issues_plan.md M4)。
     /// 空なら選ばない (今までどおり)
     pub second: &'static [(Second, f64)],
+    /// 2 回目以降のドロップの変奏の型 ([`DropVary`]) の重み (ドロップの 8 小節ごとに 1 つ選ぶ。系列 `melody-drop-vary`。
+    /// docs/melody_issues_plan.md M5)。空なら変えない (今までどおり)
+    pub drop_vary: &'static [(DropVary, f64)],
 }
 
 impl ThemeDef {
@@ -359,6 +362,7 @@ impl ThemeDef {
         respond: 0.0,
         respond_long: 0.5,
         second: &[],
+        drop_vary: &[],
     };
 }
 
@@ -2886,6 +2890,111 @@ fn second_half(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i3
             }
         }
     }
+}
+
+/// 2 回目以降のドロップの変奏の型 (docs/melody_issues_plan.md M5。[`ThemeDef::drop_vary`])
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum DropVary {
+    /// 変えない
+    Keep,
+    /// 食い: 6〜8 小節目の頭の音を 16 分前へ食わせる (音の高さはそのまま)
+    Push,
+    /// 応答: 5〜7 小節目を反行 (最初の音を軸に上下反転) にして、コードに合わせ直す
+    Answer,
+}
+
+/// 2 回目以降のドロップの主題 (`at` に置いた絶対位置の `line`) の、8 小節ごとの後半 4 小節を、型の重み `kinds` から選んだ形で
+/// 変奏した写しを返す。最初の 2 小節 (フックの頭) と 8 小節目の終止の音の高さは変えない。`upto` より後ろの 8 小節は変えない
+/// (最後のドロップの登り `climb_last_drop` と重ねない)。型は先に 8 小節 2 つ分を引く (変えない所も引く)。
+/// 仕上げ (`tidy`) が直す音が増える・同じ高さが 5 つ続く・主題の最高音を超える (曲の山は最後のドロップに残す)・`lo - 3` より
+/// 下がる・1・3 拍目の頭のコードトーンでない音が増える・5 段以上の跳躍が増える変奏はしない
+pub fn vary_drop(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    line: &[Note],
+    at: i32,
+    upto: i32,
+    kinds: &[(DropVary, f64)],
+) -> Vec<Note> {
+    let main = |n: &Note| n.role != Role::Pickup;
+    let top = line.iter().filter(|n| main(n)).map(|n| n.step).max();
+    let moved = |v: &[Note]| tidy(h, &mut v.to_vec());
+    let runs = |v: &[Note]| {
+        let mut t = v.to_vec();
+        tidy(h, &mut t);
+        t.windows(5)
+            .any(|w| w.iter().all(|n| (n.step, n.acc) == (w[0].step, w[0].acc)))
+    };
+    let off = |v: &[Note]| {
+        v.iter()
+            .filter(|n| main(n) && n.start % (8 * S16) == 0 && !h.is_ct(n.start, n.step))
+            .count()
+    };
+    let leaps = |v: &[Note]| {
+        let m: Vec<&Note> = v.iter().filter(|n| main(n)).collect();
+        m.windows(2)
+            .filter(|w| (w[1].step - w[0].step).abs() >= 5)
+            .count()
+    };
+    let ks = [*rng.weighted(kinds), *rng.weighted(kinds)];
+    let mut out = line.to_vec();
+    for (half, kind) in (0..).zip(ks) {
+        let h0 = at + half * 8 * BAR;
+        if h0 + 8 * BAR > upto {
+            continue;
+        }
+        let mut v = out.clone();
+        match kind {
+            DropVary::Keep => continue,
+            DropVary::Push => {
+                for b in 5..8 {
+                    let t = h0 + b * BAR;
+                    let Some(i) = v.iter().position(|n| main(n) && n.start == t) else {
+                        continue;
+                    };
+                    if i == 0 || v[i - 1].start >= t - S16 {
+                        continue;
+                    }
+                    v[i].start -= S16;
+                    v[i].len += S16;
+                    v[i - 1].len = v[i - 1].len.min(v[i].start - v[i - 1].start);
+                }
+            }
+            DropVary::Answer => {
+                let (a, b) = (h0 + 4 * BAR, h0 + 7 * BAR);
+                let idx: Vec<usize> = (0..v.len())
+                    .filter(|&i| main(&v[i]) && (a..b).contains(&v[i].start))
+                    .collect();
+                let Some(p0) = idx.first().map(|&i| v[i].step) else {
+                    continue;
+                };
+                let mut w: Vec<Note> = idx
+                    .iter()
+                    .map(|&i| Note {
+                        step: 2 * p0 - v[i].step,
+                        ..v[i]
+                    })
+                    .collect();
+                fit_range(st, &mut w);
+                refit_line(rng, st, h, &mut w);
+                for (&i, n) in idx.iter().zip(w) {
+                    v[i] = n;
+                }
+            }
+        }
+        let ok = v != out
+            && moved(&v) <= moved(&out)
+            && !runs(&v)
+            && v.iter().filter(|n| main(n)).map(|n| n.step).max() <= top
+            && v.iter().all(|n| n.step >= st.lo - 3)
+            && off(&v) <= off(&out)
+            && leaps(&v) <= leaps(&out);
+        if ok {
+            out = v;
+        }
+    }
+    out
 }
 
 /// 呼吸 (docs/melody_issues_plan.md M3。呼びかけと応え): 主題 (`at` からの 16 小節。絶対位置) の 4 小節の句ごとに、確率 `p` で

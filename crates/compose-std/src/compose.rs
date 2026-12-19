@@ -2115,9 +2115,42 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 limit_runs(&short, h, &mut v);
                 shift(&v, -s.t(), 0)
             });
+            // 2 回目以降のドロップの変奏 (docs/melody_issues_plan.md M5)。フェイクドロップは数えず、変えない。
+            // 最後のドロップで登る曲は、登る 8 小節を変えない
+            let mut dv = Rng::new(mixed_seed(p.genre, p.seed), "melody-drop-vary");
+            let last_drop = p
+                .secs
+                .iter()
+                .rfind(|s| s.kind() == SectionKind::Drop)
+                .map(|s| s.at);
+            let mut drops = 0;
             for s in &p.secs {
                 match s.part {
-                    Drop => mel.add("lead", "hook", &hook, s.t(), s.bars, unit, oct),
+                    Drop => {
+                        let fake = s.var == form::Var::Fake;
+                        let line = if drops > 0 && !fake && !th.drop_vary.is_empty() {
+                            let end = s.t() + s.bars as i32 * BAR;
+                            let upto = if Some(s.at) == last_drop && climbs(p) {
+                                end - 8 * BAR
+                            } else {
+                                end
+                            };
+                            let v = vary_drop(
+                                &mut dv,
+                                st,
+                                h,
+                                &shift(&hook, s.t(), 0),
+                                s.t(),
+                                upto,
+                                th.drop_vary,
+                            );
+                            shift(&v, -s.t(), 0)
+                        } else {
+                            hook.clone()
+                        };
+                        drops += !fake as usize;
+                        mel.add("lead", "hook", &line, s.t(), s.bars, unit, oct)
+                    }
                     Verse if song => {
                         if let Some(v) = &amelo {
                             mel.add("vox", "amelo", v, s.t(), s.bars, 2 * BAR, oct);
@@ -2457,21 +2490,27 @@ fn mel_pitch(p: &Plan, mt: &MelTrack, n: &Note) -> i32 {
 /// 長い曲 (3:45 以上で、ドロップ相当が 2 回以上) の最後のドロップで主題を崩して上がる確率
 const CLIMB_P: f64 = 0.6;
 
-/// 長い曲の最後のドロップ (サビ) だけ、最後の 8 小節フレーズの 5〜7 小節目 (山の位置。終止の 8 小節目と前半は主題のまま) を
-/// 2〜4 段 (3〜5 度) か 1 オクターブ上へ移して、曲全体の最高音より上へ上がる (docs/melody.md 6.11)。移した骨格音が
-/// コードトーンでなくなれば近くのコードトーンへ寄せ、弱拍は同じ音型で埋め直す (`refit_line`)。曲全体の最高音を超え、
-/// MIDI 96 とセクション内の音域 2 オクターブを越えず、仕上げの後に同じ高さが 5 つ続かない最小の幅を選ぶ。乱数は専用の系列
-pub fn climb_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) -> bool {
+/// 最後のドロップで主題を崩して上がる曲か ([`climb_last_drop`] が試す曲。長い曲の `CLIMB_P`)
+fn climbs(p: &Plan) -> bool {
     let drops = p
         .secs
         .iter()
         .filter(|s| s.kind() == SectionKind::Drop && s.part != Riff)
         .count();
-    let long = p.bars as f64 * 240.0 / p.bpm >= 225.0 && drops >= 2;
+    p.bars as f64 * 240.0 / p.bpm >= 225.0
+        && drops >= 2
+        && Rng::new(p.seed, "climb").chance(CLIMB_P)
+}
+
+/// 長い曲の最後のドロップ (サビ) だけ、最後の 8 小節フレーズの 5〜7 小節目 (山の位置。終止の 8 小節目と前半は主題のまま) を
+/// 2〜4 段 (3〜5 度) か 1 オクターブ上へ移して、曲全体の最高音より上へ上がる (docs/melody.md 6.11)。移した骨格音が
+/// コードトーンでなくなれば近くのコードトーンへ寄せ、弱拍は同じ音型で埋め直す (`refit_line`)。曲全体の最高音を超え、
+/// MIDI 96 とセクション内の音域 2 オクターブを越えず、仕上げの後に同じ高さが 5 つ続かない最小の幅を選ぶ。乱数は専用の系列
+pub fn climb_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) -> bool {
     let Some(last) = p.secs.iter().rev().find(|s| s.kind() == SectionKind::Drop) else {
         return false;
     };
-    if !long || !Rng::new(p.seed, "climb").chance(CLIMB_P) {
+    if !climbs(p) {
         return false;
     }
     let range = last.t()..last.t() + last.bars as i32 * BAR;
@@ -5064,7 +5103,8 @@ impl Builder {
         };
         *self.oscs[i]
             .slot_mut(slot)
-            .unwrap_or_else(|| panic!("差し込み口 '{slot}' はありません (osc・osc2・sub)")) = Some(node);
+            .unwrap_or_else(|| panic!("差し込み口 '{slot}' はありません (osc・osc2・sub)")) =
+            Some(node);
     }
 
     pub fn has(&self, track: &str) -> bool {
