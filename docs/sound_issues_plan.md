@@ -848,3 +848,62 @@ drum のスイープ系の頭 (2026-12-19、#29):
 - Sound On Sound「Eventide ShimmerVerb」(残響の出力を 2 つのピッチシフタ → 3 帯域の EQ → 残響の入力へ戻す) https://www.soundonsound.com/reviews/eventide-shimmerverb
 - M. Puckette「The Theory and Technique of Electronic Music」7 章の Pitch shifting (遅れを動かす音程のずらし: 2 つの読み出しを半周期ずらして窓で交差フェード) https://msp.ucsd.edu/techniques/latest/book-html/node115.html
 - J. O. Smith「Physical Audio Signal Processing」の Time-Varying Delay Line Reads (読み出しと書き込みが近づく所の交差フェード) https://ccrma.stanford.edu/~jos/pasp05/Time_Varying_Delay_Line_Reads.html
+
+### P7 ドラムの下地 (2026-12-20、#29-1 と #29-4 のうちキック以外)
+
+ユーザーの決定「ドラムは既定でステレオに」(6 章の 7) に従い、既定を変えた。全ジャンル・examples・保存済みの譜面の金物とクラップの音が変わる。
+コミットは 2 つ: 下地 (`spread` を足して既定 0。`scripts/baseline.sh compare` が 534 ファイル一致) と、既定を変える段。
+
+| 項目 | 中身 | 既存の音 |
+|---|---|---|
+| `spread` (0〜1、既定 0.3) | 金物 (hat・open_hat・crash・ride): 6 本の矩形波を左右へ交互に振り (左右で 1 ∓ spread / 2 倍。隣り合う 522.7 / 540 Hz のうなりの対も左右に分かれる)、右は別のフィルタと別の白色ノイズを左との相関 1 − spread で混ぜる。クラップ: 前打ちのバーストを交互に左右へ振り (反対側だけを下げる。主バーストは中央)、バーストごとに中心を ±8 % × spread ずらす (手ごとの響きの違い)。ほかの種類は中央のまま | 変わる (既定 0.3) |
+| 声数 4 → 16 | 同じ種類の重なり (速いロール・クラッシュの余韻の重なり)。超えたら一番古い声を切る | 5 つ以上重なる所だけ変わる |
+| 4 倍のオーバーサンプリング | キックの胴の tanh (三角波の胴 (chip) は実機と同じ帯域制限なしのまま) と、金物の矩形波 (矩形波を混ぜないキット (chip) はノイズだけなので元のレート)。`ibgm-dsp` の `Down4` で落とし、遅れ 32 サンプル (1.33 ms) を `latency` で申告 (エンジンが揃える)。金物の白色ノイズは 4 倍のレートで作って 2 倍 (落とした後の帯域の中の大きさを揃える) | 変わる |
+| PolyBLEP | 金物の矩形波 (4 倍のレートの中で)、カウベルの矩形波とアップリフター / ダウンリフターの鋸歯状波 (元のレート) | 変わる |
+
+確かめたこと (前後の数):
+
+- 折り返し (`drum_aliasing`。音程を固定した 562.5 Hz、倍音に乗らない成分の割合): キックの胴 drive 9 は −71.2 dB → 測れる下限 (−140 dB) 未満。
+  矩形波は 素朴 −20.6 / PolyBLEP だけ −35.9 / 4 倍だけ −34.2 / 4 倍 + PolyBLEP −82.1 dB (金物はこれ)。鋸歯状波は −18.9 → −34.4 dB。
+  hat の HP は 7 kHz なので、素朴な矩形波の折り返しは通過域の中では実音に近い大きさだった [推測]。
+- 左右 (`spread_stereo`、spread 0.3。8 発の左右の相関): hat・open_hat・crash 0.69〜0.71、ride 0.89、clap 1.00 (前打ちのバーストだけ振るので)。
+  左右それぞれの大きさはモノラルの時と ±0.2 dB。spread 0 は左右が 1 ビットも同じ。キック・スネア・タム・リム・カウベル・リフターは spread 1 でも左右同じ。
+- ソロの RMS (2 拍ごと 4 発、既定のキット値): hat −21.71 → −21.69、open_hat −13.17 → −13.17、crash −7.71 → −7.72、ride −19.73 → −19.74、
+  clap −19.85 → −19.99、kick・snare・tom は 0.00、カウベル −0.02、アップリフター −0.08 dB。4 倍にすると金物が hat・open_hat −1.4、crash −1.1、
+  ride +0.35 dB 動いた (折り返しと 21 kHz より上が無くなった分) ので、種類ごとの倍率 (1.18・1.137・0.96) で前に揃えた。
+  揃える前は `master_highs` (4〜22 kHz の割合) が house 系で外れた。
+
+- 曲全体 (`stereo_width_and_mono`、各ジャンル seed 2): S/M は 30 ジャンルで +0.00〜+0.28 dB (平均 +0.12。広がるのは金物の帯域だけで、
+  hat はもともとパンで振ってある)、モノラル化は −0.03〜0.00 dB、150 Hz 以下の相関は変わらない (キック・スネアは中央のまま)。
+  大きいのは deep-house −9.95 → −9.67、nu-disco −10.47 → −10.24、gabber −9.49 → −9.25 dB。chiptune は −23.55 のまま (金物はノイズだけで 4 倍にしない、ハットのノイズは LFSR)。
+- 重さ: `infinity-bgm-cli bench --genre tech-house,psytrance --songs 2 --render-threads 1` で前後の差は見えず、実時間に十分間に合う。
+  Web 版の `.wasm` は 1,878,045 → 1,888,589 バイト (+10.5 KB)。`cargo test -p ibgm-core --features static-builtin`・`node apps/web-player/check.mjs` が通る。
+
+検査で外れて音の側で直したもの:
+
+- `hard_techno_loudness` (山がリミッタの天井に届く −1.3 dBFS 以上): seed 9 の山が −1.29 → −1.42 dBFS (キックを 4 倍にして波形の山が変わった) →
+  hard-techno の `master_volume` を 1.31 → 1.33 に (seed 9 は −1.2、RMS −15.5〜−14.4、ばらつき 1.14 dB)。
+- `hits_on_the_beat` (ibgm-core。左だけを見る): クラップの前打ちを同じ側で持ち上げると、主アタックが拍の 8.4 ms 前に見えた → 反対側だけを下げる形に。
+- `drum_var_combos` (部品の変種の組で山が +1 dB 以内): クラップの右に別のノイズを使うと、キックと重なる所の山が +1.0〜1.2 dB (rawstyle・happy-hardcore) →
+  クラップのノイズとフィルタは左右で同じにした (余韻だけ左右を分けても、L/R で中心を逆にずらしても同じく外れるか、相関が 0.97 より下がらなかった)。
+  **クラップの広がりは前打ちのバーストの振りだけで、相関はほぼ 1 のまま** (下の「見送ったもの」)。
+- `reverse_ends_on_bar` (逆再生が配置の開始より前に鳴らない): 4 倍の種類の逆再生のバッファを Down4 にもう一度通すと、線形位相の FIR が 32 サンプル前に漏れた →
+  バッファは作る時に元のレートへ落として遅れを詰め、読む時は Down4 を通さずに遅れだけ後ろへずらす。
+- `score_digest`: peak-time の rumble、hard-techno の kick・rumble・master。描いて決める音量 (キックをトリガーにしたダッキングの込みの RMS) がキックの遅れで丸めの 1 桁変わった
+  のと、上の `master_volume` (書き直した)。
+
+見送ったもの:
+
+- **クラップの余韻の左右の違い**: 上のとおり、別のノイズは山の検査を外す。広げるなら、トラックの `width`・リバーブの側で (要るならクラップの譜面の値ではなく作曲で)。
+- **ドラムの中の歪み (キック以外)**: impact の胴の tanh は 4 倍にしていない (譜面で使うのは変わり目の 1 発で、胴は 35〜85 Hz の低い掃引)。
+- **LFSR のノイズ (chip)**: 16 kHz のサンプル&ホールドの段差はそのまま (2A03 の型。シンセの `tri4` と同じ扱い)。
+
+出典:
+
+- Sound On Sound「Synth Secrets: Synthesizing Realistic Cymbals」(TR-808 の金物は 6 本の矩形波を混ぜて 2 つのバンドパスに分ける) https://www.soundonsound.com/techniques/synthesizing-realistic-cymbals
+- MusicRadar「How to create your own flexible handclap」(クラップを重ねて、それぞれを少しずらして左右の別の位置に置く・手の形を変えて 1 つずつ響きを変える) https://www.musicradar.com/tuition/tech/how-to-create-your-own-flexible-handclap-645502
+- Attack Magazine「Layering claps & snares」(重ねたクラップをそれぞれ左右に振る) https://www.attackmagazine.com/technique/tutorials/layering-claps-snares-tutorial/
+- PolyBLEP: シンセの `crates/osc` と同じ 2 次の多項式 (Välimäki と Huovilainen の方法)。4 倍の FIR は `ibgm-dsp` の `os` (P1 の記録)
+
+流した検査 (Mac): `cargo test -p inst-drum`、`-p ibgm-core` (static-builtin でも)、`-p ibgm-compose` の描画しない検査の全部、
+`tests::render` を 5 つの系統に分けて全 30 ジャンル、`scripts/baseline.sh compare` (下地の段)、`cargo xtask web` + `check.mjs`。

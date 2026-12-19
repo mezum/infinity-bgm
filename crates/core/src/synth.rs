@@ -2921,7 +2921,7 @@ params!(DrumParams {
 });
 
 /// ドラムの左右の広がり (`spread`) の既定値
-pub const DRUM_SPREAD: f32 = 0.0;
+pub const DRUM_SPREAD: f32 = 0.3;
 
 /// 譜面の音源の定義から実行時の音源を作る (組み込みのシンセとドラム、登録簿の音源)。
 /// 組み込みは譜面の型を平らなパラメータの並びに写して、組み込みの WASM のシンセ・ドラム (元のソースは plugins-src/builtin/synth・drum) に渡す

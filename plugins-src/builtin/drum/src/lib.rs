@@ -1,5 +1,6 @@
 //! 合成ドラム (譜面の `inst: {type: drum}`)
 
+use ibgm_dsp::os::{DOWN4_DELAY, Down4};
 use ibgm_dsp::params::{choice, flag, int, pick, read_nums};
 use ibgm_dsp::{FilterMode, Svf, hash_unit, nums, rand};
 use ibgm_sdk::{CTRL, Ctx, Instrument, InstrumentKind, ParamDesc, ParamMap, Registry};
@@ -219,8 +220,14 @@ nums!(Params {
     "cymbal.decay" => kit.cymbal.decay = 1.0,
     "cymbal.gain" => kit.cymbal.gain = 1.0,
     "cymbal.ride_gain" => kit.cymbal.ride_gain = 1.0,
-    "spread" => spread = 0.0,
+    "spread" => spread = SPREAD,
 });
+
+/// 左右の広がり (`spread`) の既定値 (ibgm-core の `DRUM_SPREAD` と同じ)
+const SPREAD: f32 = 0.3;
+
+/// 同時に鳴る声の数 (同じ種類の重なり。速いロール・クラッシュの余韻の重なりで切れない数)
+const VOICES: usize = 16;
 
 /// 数値でないパラメータの数 (並びの頭。数値のパラメータの番号はこの後ろから)
 const FIXED: usize = 9;
@@ -341,11 +348,22 @@ impl InstrumentKind for DrumInst {
         } else {
             0
         };
+        // 4 倍のレートで回す種類: キックの胴の歪み (三角波 (チップ) の胴は実機と同じ帯域制限なしのまま) と、
+        // 金物の矩形波 (矩形波を混ぜないキット (チップ) はノイズだけなので元のレートのまま)
+        let c = &p.kit.cymbal;
+        let os = match p.kind {
+            DrumKind::Kick => !p.kit.kick.tri,
+            DrumKind::Hat | DrumKind::OpenHat | DrumKind::Crash => c.mix > 0.0,
+            DrumKind::Ride => c.ride_mix > 0.0,
+            _ => false,
+        };
+        let down = os.then(<[Down4; 2]>::default);
         Ok(Box::new(Drum {
             p,
             pre,
-            voices: vec![DrumVoice::default(); 4],
-            rev: vec![vec![]; 4],
+            down,
+            voices: vec![DrumVoice::default(); VOICES],
+            rev: vec![vec![]; VOICES],
             sr,
             clock: 0,
             rng: seed,
@@ -373,6 +391,8 @@ struct Drum {
     p: Params,
     /// クラップの前打ちの長さ (サンプル。遅れとして返す)
     pre: u32,
+    /// 4 倍のレートで回す種類の左右の出口 (このときの出力は DOWN4_DELAY 遅れる)
+    down: Option<[Down4; 2]>,
     voices: Vec<DrumVoice>,
     /// 逆再生用のバッファ (ボイスごと。発音時に音長ぶんを合成して後ろから読む。容量は使い回す)
     rev: Vec<Vec<f32>>,
@@ -494,6 +514,11 @@ impl Instrument for Drum {
 
     fn latency(&self) -> u32 {
         self.pre
+            + if self.down.is_some() {
+                DOWN4_DELAY as u32
+            } else {
+                0
+            }
     }
 
     fn note_on(&mut self, _: u32, midi: Option<f32>, vel: f32, _: bool, len: u32) {
@@ -598,7 +623,6 @@ impl Instrument for Drum {
                 let (bp, q, win, gap, tail, lev, gain) =
                     (c.bp, c.q, c.win, c.gap, c.tail, c.level, c.gain);
                 v.svf.set(bp * tm, q, sr);
-                v.svf2 = v.svf;
                 // バーストごとに中心をずらすときの元 (f_end・fd はクラップでは使わない)
                 (v.f_end, v.fd) = (bp * tm, q);
                 // 余韻の時定数は発音時の decay (変種を当てた値) で決める
@@ -625,7 +649,9 @@ impl Instrument for Drum {
                     (c.mix, c.gain)
                 };
                 let (fm, mm, tmul) = (c.filter, c.metal, c.decay);
-                v.svf.set(fc * fm * tm * (0.6 + 0.8 * p.tone), 0.2, sr);
+                // 4 倍のレートで回すときはフィルタもそのレートで
+                let fsr = if self.down.is_some() { 4.0 * sr } else { sr };
+                v.svf.set(fc * fm * tm * (0.6 + 0.8 * p.tone), 0.2, fsr);
                 // 膨らみのカーブを使う逆再生は、減衰を音長ぶん伸ばす (形は swell で付ける)
                 let stretch = if p.reverse && p.swell > 0.0 {
                     v.len as f32 / sr
@@ -715,6 +741,23 @@ impl Instrument for Drum {
                 };
                 buf.extend([l, r]);
             }
+            if self.down.is_some() {
+                // 4 倍のレートの種類: 元のレートに落として遅れの分を詰める (読むときにもう一度 Down4 を通るので遅れは揃う)
+                let mut d = <[Down4; 2]>::default();
+                let mut fwd = v.clone();
+                buf.clear();
+                for i in 0..n + DOWN4_DELAY {
+                    let (zl, zr) = if fwd.active {
+                        tick4(&mut fwd, p, sr)
+                    } else {
+                        ([0.0; 4], [0.0; 4])
+                    };
+                    let y = [d[0].push(zl), d[1].push(zr)];
+                    if i >= DOWN4_DELAY {
+                        buf.extend(y);
+                    }
+                }
+            }
             // 逆再生の頭 (= 順方向の尾の切れ目) を 30 ms でフェードインしてクリックを消す
             let fade = ((0.03 * sr) as usize).min(n / 2).max(1);
             for (i, x) in buf.chunks_mut(2).rev().take(fade).enumerate() {
@@ -747,6 +790,39 @@ impl Drum {
     fn next(&mut self) -> (f32, f32) {
         let p = &self.p;
         let sr = self.sr;
+        if let Some(d) = &mut self.down {
+            let (mut zl, mut zr) = ([0.0; 4], [0.0; 4]);
+            let (mut rl, mut rr) = (0.0, 0.0);
+            for (v, buf) in self.voices.iter_mut().zip(&self.rev).filter(|x| x.0.active) {
+                if v.rev {
+                    // 逆再生のバッファは元のレートに落としてあるので Down4 を通さず (前に漏れる尾を作らない)、
+                    // 遅れ (DOWN4_DELAY) だけ後ろへずらす。声は音長 + 遅れまで鳴る
+                    let i = (v.len as usize + DOWN4_DELAY).saturating_sub(v.t as usize);
+                    v.t += 1;
+                    if v.t as usize >= v.len as usize + DOWN4_DELAY {
+                        v.active = false;
+                    }
+                    if (1..=buf.len() / 2).contains(&i) {
+                        rl += buf[2 * i - 2] * v.vel;
+                        rr += buf[2 * i - 1] * v.vel;
+                    }
+                } else {
+                    let (l, r) = tick4(v, p, sr);
+                    for k in 0..4 {
+                        zl[k] += l[k] * v.vel;
+                        zr[k] += r[k] * v.vel;
+                    }
+                }
+            }
+            // キックは左右同じなので片側だけ落とす
+            let l = d[0].push(zl);
+            let r = if p.kind == DrumKind::Kick {
+                l
+            } else {
+                d[1].push(zr)
+            };
+            return (l + rl, r + rr);
+        }
         let chime = p.kind == DrumKind::WindChime;
         let (mut ol, mut or) = (0.0, 0.0);
         for (v, buf) in self.voices.iter_mut().zip(&self.rev).filter(|x| x.0.active) {
@@ -911,6 +987,138 @@ fn body_wave(ph: f32, tri: bool) -> f32 {
     }
 }
 
+/// ノイズの源を 1 サンプル進める
+#[inline]
+fn noise_of(v: &mut DrumVoice, p: &Params, sr: f32) -> f32 {
+    match p.noise {
+        NoiseKind::White => rand(&mut v.noise),
+        NoiseKind::Lfsr | NoiseKind::Metal => {
+            v.lacc += 16000.0 * v.tm / sr;
+            while v.lacc >= 1.0 {
+                v.lacc -= 1.0;
+                v.lout = if p.noise == NoiseKind::Lfsr {
+                    lfsr_step(&mut v.lfsr)
+                } else {
+                    lfsr_short_step(&mut v.lfsr)
+                };
+            }
+            v.lout
+        }
+    }
+}
+
+/// キックを 1 サンプル進める (4 倍のレートの 4 サンプル、ベロシティを掛ける前)。胴の tanh を 4 倍のレートで掛け、
+/// クリックのノイズは元のレートの値を 0 を挟んで足す。式は 4 倍にする前の `mono` のキックと同じ
+#[inline]
+fn kick_tick(v: &mut DrumVoice, p: &Params, sr: f32) -> [f32; 4] {
+    let noise = noise_of(v, p, sr);
+    let t = v.t as f32 / sr;
+    let inc = 0.25 * (v.f_end + v.fd) / sr;
+    // 打った瞬間だけ歪みを深くして胴を矩形に近づける (倍音で中域のアタック)
+    let drive = v.drive * (1.0 + v.kdrv);
+    v.kdrv *= v.kdc;
+    let mut z = [0.0; 4];
+    for z in &mut z {
+        *z = (body_wave(v.ph, false) * v.amp * drive).tanh() * v.norm * v.gain;
+        v.ph = (v.ph + inc).fract();
+    }
+    v.fd *= v.pcoef;
+    z[0] += 4.0 * noise * v.namp;
+    v.namp *= v.ncoef;
+    if p.attack > 0.0 {
+        let a = (t / p.attack).min(1.0);
+        z.iter_mut().for_each(|z| *z *= a);
+    }
+    v.amp *= v.acoef;
+    if v.amp < 1e-4 {
+        v.active = false;
+    }
+    v.t += 1;
+    z
+}
+
+/// 4 倍のレートで回す種類を 1 サンプル進める (左右それぞれ 4 倍のレートの 4 サンプル、ベロシティを掛ける前)
+#[inline]
+fn tick4(v: &mut DrumVoice, p: &Params, sr: f32) -> ([f32; 4], [f32; 4]) {
+    if p.kind == DrumKind::Kick {
+        let z = kick_tick(v, p, sr);
+        (z, z)
+    } else {
+        metal_tick(v, p, sr)
+    }
+}
+
+/// 金物 (hat・open_hat・crash・ride) を 4 倍のレートで 1 サンプル進める。6 本の矩形波 (PolyBLEP) とノイズを混ぜ、
+/// 4 倍のレートのフィルタを通す。白色ノイズは 4 倍のレートで作って 2 倍にする (落としたあとの帯域の中の大きさが元のレートと同じ)
+#[inline]
+fn metal_tick(v: &mut DrumVoice, p: &Params, sr: f32) -> ([f32; 4], [f32; 4]) {
+    let t = v.t as f32 / sr;
+    let mode = if p.kind == DrumKind::Ride {
+        FilterMode::Bp
+    } else {
+        FilterMode::Hp
+    };
+    let nk = if p.noise == NoiseKind::White {
+        2.0
+    } else {
+        1.0
+    };
+    // 4 倍にして減った分の音量の補正 (折り返しと 21 kHz より上が無くなった分。ソロの RMS を元のレートの時と揃えた値)
+    let os = match p.kind {
+        DrumKind::Hat | DrumKind::OpenHat => 1.18,
+        DrumKind::Crash => 1.137,
+        _ => 0.96,
+    };
+    let g = v.amp * 1.5 * v.gain * os;
+    let (mut zl, mut zr) = ([0.0; 4], [0.0; 4]);
+    for k in 0..4 {
+        let (mut ml, mut mr) = (0.0, 0.0);
+        for ((ph, f), a) in v.mph.iter_mut().zip(METAL).zip(v.mpan) {
+            let dt = f * v.mmul * v.tm / (4.0 * sr);
+            *ph = (*ph + dt).fract();
+            let sq = square(*ph, dt);
+            ml += sq * (1.0 - a);
+            mr += sq * (1.0 + a);
+        }
+        let n = noise_of(v, p, 4.0 * sr);
+        let (nl, nr) = stereo_noise(v, p, n);
+        let (nl, nr) = (nl * nk, nr * nk);
+        zl[k] = v.svf.process(ml / 6.0 * v.mix + nl * (1.0 - v.mix), mode) * g;
+        zr[k] = v.svf2.process(mr / 6.0 * v.mix + nr * (1.0 - v.mix), mode) * g;
+    }
+    if p.attack > 0.0 {
+        let a = (t / p.attack).min(1.0);
+        zl.iter_mut().chain(zr.iter_mut()).for_each(|z| *z *= a);
+    }
+    v.amp *= v.acoef;
+    if v.amp < 1e-4 {
+        v.active = false;
+    }
+    v.t += 1;
+    (zl, zr)
+}
+
+/// PolyBLEP (段差の前後 1 サンプルを多項式で丸める。crates/osc と同じ)
+#[inline]
+fn blep(t: f32, dt: f32) -> f32 {
+    if t < dt {
+        let x = t / dt;
+        x + x - x * x - 1.0
+    } else if t > 1.0 - dt {
+        let x = (t - 1.0) / dt;
+        x * x + x + x + 1.0
+    } else {
+        0.0
+    }
+}
+
+/// 帯域制限した矩形波 (位相 t、増分 dt。t < 0.5 で +1)
+#[inline]
+fn square(t: f32, dt: f32) -> f32 {
+    let naive = if t < 0.5 { 1.0 } else { -1.0 };
+    naive + blep(t, dt) - blep((t + 0.5).fract(), dt)
+}
+
 /// 左右のノイズ。右は左との相関が corr になるよう別の白色ノイズを混ぜる (広がり 0 なら左と同じ。LFSR は左右同じ)
 #[inline]
 fn stereo_noise(v: &mut DrumVoice, p: &Params, n: f32) -> (f32, f32) {
@@ -931,21 +1139,7 @@ fn pan_step(v: &mut DrumVoice) {
 /// 1 ボイスを 1 サンプル進める (左右、ベロシティを掛ける前の値)。鳴り終わったら active を落とす
 #[inline(always)]
 fn tick(v: &mut DrumVoice, p: &Params, sr: f32) -> (f32, f32) {
-    let noise = match p.noise {
-        NoiseKind::White => rand(&mut v.noise),
-        NoiseKind::Lfsr | NoiseKind::Metal => {
-            v.lacc += 16000.0 * v.tm / sr;
-            while v.lacc >= 1.0 {
-                v.lacc -= 1.0;
-                v.lout = if p.noise == NoiseKind::Lfsr {
-                    lfsr_step(&mut v.lfsr)
-                } else {
-                    lfsr_short_step(&mut v.lfsr)
-                };
-            }
-            v.lout
-        }
-    };
+    let noise = noise_of(v, p, sr);
     let t = v.t as f32 / sr;
     let (sl, sr2) = match p.kind {
         DrumKind::Clap => {
@@ -977,26 +1171,26 @@ fn tick(v: &mut DrumVoice, p: &Params, sr: f32) -> (f32, f32) {
                     } else {
                         -1.0
                     };
-                    side * v.spread * (0.4 + 0.2 * h.abs())
+                    side * (v.spread * (1.0 + 0.5 * h.abs())).min(1.0)
                 };
-                (v.tl, v.tr) = (1.0 - a, 1.0 + a);
+                // 反対側だけを下げる (同じ側は上げない。片側だけ聞いても前打ちが主バーストより前に出ない)
+                (v.tl, v.tr) = (1.0 - a.max(0.0), 1.0 + a.min(0.0));
                 let f = v.f_end * (v.spread * 0.08 * hash_unit(v.noise2 ^ k ^ 0x55)).exp2();
                 v.svf.set(f, v.fd, sr);
-                v.svf2.set(f, v.fd, sr);
             }
-            let (nl, nr) = stereo_noise(v, p, noise);
+            // ノイズとフィルタは左右で同じ (左右で別のノイズにすると山の出方が左右で変わり、キックと重なる所の山が
+            // 1 dB 以上上がった。`drum_var_combos`)。左右の違いは前打ちのバーストごとの振りだけ
             pan_step(v);
             // 掛ける順は広げる前と同じ (広がり 0 で 1 ビットも同じにする)
-            (
-                v.svf.process(nl, FilterMode::Bp) * e * 3.0 * v.gain * v.gl,
-                v.svf2.process(nr, FilterMode::Bp) * e * 3.0 * v.gain * v.gr,
-            )
+            let x = v.svf.process(noise, FilterMode::Bp) * e * 3.0 * v.gain;
+            (x * v.gl, x * v.gr)
         }
         DrumKind::Hat | DrumKind::OpenHat | DrumKind::Crash | DrumKind::Ride => {
             let (mut ml, mut mr) = (0.0, 0.0);
             for ((ph, f), a) in v.mph.iter_mut().zip(METAL).zip(v.mpan) {
-                *ph = (*ph + f * v.mmul * v.tm / sr).fract();
-                let sq = if *ph < 0.5 { 1.0 } else { -1.0 };
+                let dt = f * v.mmul * v.tm / sr;
+                *ph = (*ph + dt).fract();
+                let sq = square(*ph, dt);
                 ml += sq * (1.0 - a);
                 mr += sq * (1.0 + a);
             }
@@ -1084,8 +1278,9 @@ fn mono(v: &mut DrumVoice, p: &Params, sr: f32, noise: f32, t: f32) -> f32 {
         DrumKind::Cowbell => {
             let mut m = 0.0;
             for (ph, f) in v.mph.iter_mut().zip([540.0, 800.0]) {
-                *ph = (*ph + f * v.tm / sr).fract();
-                m += if *ph < 0.5 { 0.5 } else { -0.5 };
+                let dt = f * v.tm / sr;
+                *ph = (*ph + dt).fract();
+                m += 0.5 * square(*ph, dt);
             }
             v.svf.process(m, FilterMode::Bp) * v.amp * 2.0
         }
@@ -1130,8 +1325,8 @@ fn mono(v: &mut DrumVoice, p: &Params, sr: f32, noise: f32, t: f32) -> f32 {
             if matches!(p.kind, DrumKind::Riser | DrumKind::Fall) {
                 n
             } else {
-                // トーン: 鋸歯状波 (素朴) を音長かけて 2 オクターブ上下させる
-                let tone = 2.0 * v.ph - 1.0;
+                // トーン: 鋸歯状波 (PolyBLEP) を音長かけて 2 オクターブ上下させる
+                let tone = 2.0 * v.ph - 1.0 - blep(v.ph, v.f_end / sr);
                 v.ph = (v.ph + v.f_end / sr).fract();
                 v.f_end *= v.fmul;
                 n * (1.0 - v.mix) + tone * a * v.mix * 0.5
@@ -1227,14 +1422,14 @@ mod tests {
         e(a, b) / (e(a, a) * e(b, b)).sqrt()
     }
 
-    /// 広がり (`spread`): 0 なら左右が 1 ビットも同じ。0 より大きいとクラップ・金物だけ左右が分かれ、
+    /// 広がり (`spread`): 0 なら左右が 1 ビットも同じ。0 より大きいとクラップ (前打ちのバースト)・金物だけ左右が分かれ、
     /// 左右それぞれの音量はモノラルのときと ±1.5 dB、左右の差は 1 dB 以内 (片側に寄らない)。キックなどは 0 でなくても左右同じ
     #[test]
     fn spread_stereo() {
         let times: Vec<usize> = (0..8).map(|i| i * 6000).collect();
         let n = 48_000;
         for kind in ["clap", "hat", "open_hat", "crash", "ride"] {
-            let (l0, r0) = play(kind, &[], &times, n);
+            let (l0, r0) = play(kind, &[("spread", 0.0)], &times, n);
             assert_eq!(l0, r0, "{kind}: 広がり 0 で左右が違う");
             for s in [0.3, 0.6, 1.0] {
                 let (l, r) = play(kind, &[("spread", s)], &times, n);
@@ -1245,7 +1440,9 @@ mod tests {
                     db(&l),
                     db(&r)
                 );
-                assert!(c < 0.99 && c > -0.2, "{kind} {s}: 相関 {c}");
+                // クラップは前打ちのバーストだけを振る (ノイズは左右で同じ) ので、相関はほぼ 1 のまま
+                let max_c = if kind == "clap" { 0.99999 } else { 0.99 };
+                assert!(c < max_c && c > -0.2, "{kind} {s}: 相関 {c}");
                 assert!(db(&l).abs() < 1.5 && db(&r).abs() < 1.5, "{kind} {s}");
                 assert!((db(&l) - db(&r)).abs() < 1.0, "{kind} {s}");
             }
@@ -1254,5 +1451,89 @@ mod tests {
             let (l, r) = play(kind, &[("spread", 1.0)], &times, n);
             assert_eq!(l, r, "{kind}: 左右が違う");
         }
+    }
+
+    /// x (長さが f0 の周期の整数倍) のうち、f0 の倍音と直流に乗らない成分 (折り返し) の割合 (dB)
+    fn inharmonic_db(x: &[f32], f0: f64) -> f64 {
+        use std::f64::consts::TAU;
+        let total: f64 = x.iter().map(|v| (*v as f64).powi(2)).sum();
+        let m: f64 = x.iter().map(|v| *v as f64).sum::<f64>() / x.len() as f64;
+        let mut harm = m * m * x.len() as f64;
+        for k in (1..).map(|k| k as f64 * f0).take_while(|f| *f < 24_000.0) {
+            let (mut c, mut s) = (0.0, 0.0);
+            for (i, v) in x.iter().enumerate() {
+                let ph = TAU * k * i as f64 / 48_000.0;
+                c += *v as f64 * ph.cos();
+                s += *v as f64 * ph.sin();
+            }
+            harm += 2.0 * (c * c + s * s) / x.len() as f64;
+        }
+        10.0 * ((total - harm).max(1e-30) / total).log10()
+    }
+
+    /// 折り返しを減らした所: 強く歪ませたキックの胴 (4 倍のレート)、金物・カウベルの矩形波と
+    /// アップリフターの鋸歯状波 (PolyBLEP)。どれも素朴な作りより 20 dB 以上少ない
+    #[test]
+    fn drum_aliasing() {
+        // 音程を動かさない 562.5 Hz の胴を drive 9 で (ガバのキックの歪み。素朴な作りの値は式で直接作る)。
+        // 位相の増分が 2 進で割り切れる音程にして (4 倍のレートで 3/1024)、位相の丸めの誤差を測らないようにする。
+        // 折り返しは 187.5 Hz の倍数に落ちるので、その 3 つに 2 つが倍音でない成分になる (0.64 秒 = 30720 サンプルで割り切れる)
+        let f0 = 562.5;
+        let set = [
+            ("kick.f", f0),
+            ("kick.sweep", 0.0),
+            ("kick.decay", 1000.0),
+            ("kick.drive", 9.0),
+            ("kick.click", 0.0),
+        ];
+        let n = 30_720;
+        let (l, _) = play("kick", &set, &[0], n + 4000);
+        let over = inharmonic_db(&l[4000..], f0 as f64);
+        let naive: Vec<f32> = (0..n)
+            .map(|i| ((TAU * f0 * i as f32 / 48_000.0).sin() * 9.0).tanh())
+            .collect();
+        let plain = inharmonic_db(&naive, f0 as f64);
+        println!("キック: 素朴 {plain:.1} dB → 4 倍 {over:.1} dB");
+        assert!(over < plain - 20.0, "{plain} {over}");
+        // 矩形波・鋸歯状波 (同じ 562.5 Hz。金物の部分音は 205〜800 Hz × キットの倍率)。金物は 4 倍のレートで PolyBLEP を掛けて落とす。
+        // カウベル (矩形波) とアップリフター (鋸歯状波) は元のレートの PolyBLEP
+        let wave = |f: &dyn Fn(f32, f32) -> f32, os: bool| -> Vec<f32> {
+            let k = if os { 4 } else { 1 };
+            let dt = f0 / 48_000.0 / k as f32;
+            let mut ph = 0.0f32;
+            let mut d = Down4::default();
+            (0..n + 100)
+                .map(|_| {
+                    let mut next = || {
+                        ph = (ph + dt).fract();
+                        f(ph, dt)
+                    };
+                    if os {
+                        d.push(std::array::from_fn(|_| next()))
+                    } else {
+                        next()
+                    }
+                })
+                .skip(100)
+                .collect()
+        };
+        let naive_sq = |t: f32, _: f32| if t < 0.5 { 1.0 } else { -1.0 };
+        let naive_saw = |t: f32, _: f32| 2.0 * t - 1.0;
+        let saw = |t: f32, dt: f32| 2.0 * t - 1.0 - blep(t, dt);
+        let db = |x: &[f32]| inharmonic_db(x, f0 as f64);
+        let sq = [
+            db(&wave(&naive_sq, false)),
+            db(&wave(&square, false)),
+            db(&wave(&naive_sq, true)),
+            db(&wave(&square, true)),
+        ];
+        println!(
+            "矩形波: 素朴 {:.1} dB / PolyBLEP {:.1} dB / 4 倍 {:.1} dB / 4 倍 + PolyBLEP {:.1} dB",
+            sq[0], sq[1], sq[2], sq[3]
+        );
+        assert!(sq[3] < sq[0] - 40.0 && sq[1] < sq[0] - 12.0, "{sq:?}");
+        let (a, b) = (db(&wave(&naive_saw, false)), db(&wave(&saw, false)));
+        println!("鋸歯状波: 素朴 {a:.1} dB → PolyBLEP {b:.1} dB");
+        assert!(b < a - 12.0, "{a} {b}");
     }
 }

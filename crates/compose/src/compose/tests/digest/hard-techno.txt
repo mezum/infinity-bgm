@@ -10,11 +10,11 @@ fall_short e8959fbeed0bf6f9
 hat fb00f8c865854302
 impact 407886577030fa5e
 keys 3e3ea86457fa1f92
-kick cefa7f6205cfc1e4
+kick b29cb771ee22b192
 kick_sc 3253f1fe340e44c5
 lead 2a41b473673c5756
 lead2 9a70ed3120b6f6f9
-master 71833274f9825f0a
+master 25d96a128748df6c
 ohat 9d76a6df8f4b2a9f
 pad 1dea580ae4b72eb7
 perc 25f6b29496a8523d
@@ -22,7 +22,7 @@ rev_clap 1da13a36fb343f9e
 rev_crash f4367ae488db31ae
 riser 402c35f3a4239697
 riser_short a047059b16407e7c
-rumble 0ad3406fc2c59f9d
+rumble 28f96c76556b498a
 shaker a44f83350cb85140
 snare bf2a8bbcd7648b65
 stab_loop b8aabcc662436f13

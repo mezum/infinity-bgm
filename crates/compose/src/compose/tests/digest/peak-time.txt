@@ -28,7 +28,7 @@ rev_kick d7290ab0e97cda6a
 ride 80821dc9d0853101
 riser 50e1dc3576b0ee48
 riser_short 1704b6561f8201fe
-rumble fca98671dc5708c1
+rumble 6d41685c73c4f964
 shaker 37a687c71055ac9f
 snare ff597f8d6a33cad3
 stab_loop dc826f9a08307cf1
