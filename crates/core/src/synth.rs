@@ -2766,6 +2766,9 @@ pub struct DrumParams {
     pub dir: ChimeDir,
     /// wind_chime: 時刻・音程・強さ・パンのばらつき (0〜1)
     pub jitter: f32,
+    /// clap・hat・open_hat・crash・ride の左右の広がり (0〜1、0 でモノラル)。部分音・クラップのバーストを左右に振り、
+    /// 左右のノイズの相関を 1 − spread にする
+    pub spread: f32,
 }
 
 impl Default for DrumParams {
@@ -2785,6 +2788,7 @@ impl Default for DrumParams {
             range: 24.0,
             dir: ChimeDir::Up,
             jitter: 0.3,
+            spread: DRUM_SPREAD,
         }
     }
 }
@@ -2903,7 +2907,8 @@ serialize_non_default!(DrumParams {
     grains,
     range,
     dir,
-    jitter
+    jitter,
+    spread
 });
 params!(DrumParams {
     tune,
@@ -2911,8 +2916,12 @@ params!(DrumParams {
     tone,
     attack,
     range,
-    jitter
+    jitter,
+    spread
 });
+
+/// ドラムの左右の広がり (`spread`) の既定値
+pub const DRUM_SPREAD: f32 = 0.0;
 
 /// 譜面の音源の定義から実行時の音源を作る (組み込みのシンセとドラム、登録簿の音源)。
 /// 組み込みは譜面の型を平らなパラメータの並びに写して、組み込みの WASM のシンセ・ドラム (元のソースは plugins-src/builtin/synth・drum) に渡す

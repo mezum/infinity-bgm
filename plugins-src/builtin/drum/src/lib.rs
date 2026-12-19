@@ -1,7 +1,7 @@
 //! 合成ドラム (譜面の `inst: {type: drum}`)
 
 use ibgm_dsp::params::{choice, flag, int, pick, read_nums};
-use ibgm_dsp::{FilterMode, Svf, nums, rand};
+use ibgm_dsp::{FilterMode, Svf, hash_unit, nums, rand};
 use ibgm_sdk::{CTRL, Ctx, Instrument, InstrumentKind, ParamDesc, ParamMap, Registry};
 use std::f32::consts::{PI, TAU};
 use std::sync::LazyLock;
@@ -164,6 +164,8 @@ struct Params {
     var_decay: f32,
     var_tone: f32,
     var_gain: f32,
+    /// クラップ・金物の左右の広がり (0 でモノラル)
+    spread: f32,
     kit: Kit,
 }
 
@@ -217,6 +219,7 @@ nums!(Params {
     "cymbal.decay" => kit.cymbal.decay = 1.0,
     "cymbal.gain" => kit.cymbal.gain = 1.0,
     "cymbal.ride_gain" => kit.cymbal.ride_gain = 1.0,
+    "spread" => spread = 0.0,
 });
 
 /// 数値でないパラメータの数 (並びの頭。数値のパラメータの番号はこの後ろから)
@@ -455,6 +458,23 @@ struct DrumVoice {
     /// キックの打った瞬間に足す歪み (drive に対する倍率の上乗せ) と、その減衰の係数
     kdrv: f32,
     kdc: f32,
+    /// 右のフィルタとノイズ (クラップ・金物。左は svf・noise)
+    svf2: Svf,
+    noise2: u32,
+    /// 左右の広がり (0 で左右同じ)、右のノイズの左との相関
+    spread: f32,
+    corr: f32,
+    /// 左右の音量 (いま・目標)。クラップはバーストごとに目標を変え、1 ms で寄せる
+    gl: f32,
+    gr: f32,
+    tl: f32,
+    tr: f32,
+    /// 左右の音量を目標へ寄せる係数 (1 サンプルあたり)
+    gk: f32,
+    /// クラップ: いまのバーストの番号 (u32::MAX は始まる前)
+    burst: u32,
+    /// 金物: 部分音ごとの左右の振り (-1〜1)
+    mpan: [f32; 6],
     /// ウインドチャイムの粒と数、鳴り終わる位置
     grains: [Grain; MAX_GRAINS],
     ng: usize,
@@ -506,12 +526,22 @@ impl Instrument for Drum {
                 .wrapping_add((self.clock as u32).wrapping_mul(0x9E37_79B9))
                 | 1,
             lfsr: 1,
+            spread: p.spread.clamp(0.0, 1.0),
+            corr: 1.0 - p.spread.clamp(0.0, 1.0),
+            gl: 1.0,
+            gr: 1.0,
+            tl: 1.0,
+            tr: 1.0,
+            gk: 1.0 - (-1.0 / (0.001 * sr)).exp(),
+            burst: u32::MAX,
             drive: 1.4,
             norm: 1.0,
             gain: 1.0,
             mmul: 1.0,
             ..Default::default()
         };
+        // 右のノイズは別の種 (左と同じ種から決める。広がりが 0 なら使わない)
+        v.noise2 = v.noise.wrapping_mul(0x2C1B_3C6D) ^ 0x297A_2D39 | 1;
         match p.kind {
             DrumKind::Kick => {
                 // (終点 Hz, 掃引の初期量 (倍), ピッチの時定数, 減衰, クリック, クリックの時定数, 歪み, 三角波, 音量)
@@ -568,6 +598,9 @@ impl Instrument for Drum {
                 let (bp, q, win, gap, tail, lev, gain) =
                     (c.bp, c.q, c.win, c.gap, c.tail, c.level, c.gain);
                 v.svf.set(bp * tm, q, sr);
+                v.svf2 = v.svf;
+                // バーストごとに中心をずらすときの元 (f_end・fd はクラップでは使わない)
+                (v.f_end, v.fd) = (bp * tm, q);
                 // 余韻の時定数は発音時の decay (変種を当てた値) で決める
                 (v.cwin, v.cgap, v.ctail, v.clev, v.gain) =
                     (win, gap, tail * p.decay.max(0.05), lev, gain);
@@ -601,6 +634,9 @@ impl Instrument for Drum {
                 };
                 v.acoef = tau(t * tmul * dm + stretch);
                 (v.mix, v.mmul, v.gain) = (mix, mm, gain);
+                v.svf2 = v.svf;
+                // 部分音を左右へ交互に振る (隣り合う 522.7 / 540 Hz のうなりの対も左右に分かれる)。左右の和は同じ
+                v.mpan = std::array::from_fn(|i| if i % 2 == 0 { -0.5 } else { 0.5 } * v.spread);
             }
             DrumKind::Rim => {
                 v.f_end = 1700.0 * tm;
@@ -662,32 +698,34 @@ impl Instrument for Drum {
             }
             v.rev = true;
         } else if p.reverse {
-            // 音長ぶん (上限 REV_MAX_SEC) を先に合成しておき、後ろから読む
+            // 音長ぶん (上限 REV_MAX_SEC) を先に合成しておき (L, R 交互)、後ろから読む
             let n = (v.len as usize).min((REV_MAX_SEC * sr) as usize);
             let mut fwd = v.clone();
             let buf = &mut self.rev[vi];
             buf.clear();
-            buf.reserve(n);
+            buf.reserve(2 * n);
             for i in 0..n {
                 if i % CTRL == 0 {
                     sweep_ctrl(&mut fwd, p.kind, sr);
                 }
-                buf.push(if fwd.active {
+                let (l, r) = if fwd.active {
                     tick(&mut fwd, p, sr)
                 } else {
-                    0.0
-                });
+                    (0.0, 0.0)
+                };
+                buf.extend([l, r]);
             }
             // 逆再生の頭 (= 順方向の尾の切れ目) を 30 ms でフェードインしてクリックを消す
             let fade = ((0.03 * sr) as usize).min(n / 2).max(1);
-            for (i, x) in buf.iter_mut().rev().take(fade).enumerate() {
-                *x *= i as f32 / fade as f32;
+            for (i, x) in buf.chunks_mut(2).rev().take(fade).enumerate() {
+                x.iter_mut().for_each(|x| *x *= i as f32 / fade as f32);
             }
-            // 膨らみのカーブ: buf[j] は音長の中の位置 (len - j) / len で鳴る
+            // 膨らみのカーブ: buf[2j..2j+2] は音長の中の位置 (len - j) / len で鳴る
             if p.swell > 0.0 {
                 let len = v.len as f32;
-                for (j, x) in buf.iter_mut().enumerate() {
-                    *x *= ((len - j as f32) / len).powf(p.swell);
+                for (j, x) in buf.chunks_mut(2).enumerate() {
+                    let g = ((len - j as f32) / len).powf(p.swell);
+                    x.iter_mut().for_each(|x| *x *= g);
                 }
             }
             v.rev = true;
@@ -709,44 +747,30 @@ impl Drum {
     fn next(&mut self) -> (f32, f32) {
         let p = &self.p;
         let sr = self.sr;
-        if p.kind == DrumKind::WindChime {
-            let (mut ol, mut or) = (0.0, 0.0);
-            for (v, buf) in self.voices.iter_mut().zip(&self.rev).filter(|x| x.0.active) {
-                let (l, r) = if v.rev {
-                    let i = (v.len - v.t) as usize;
-                    v.t += 1;
-                    if v.t >= v.len {
-                        v.active = false;
-                    }
-                    if i <= buf.len() / 2 {
-                        (buf[2 * i - 2], buf[2 * i - 1])
-                    } else {
-                        (0.0, 0.0)
-                    }
-                } else {
-                    chime_tick(v)
-                };
-                ol += l * v.vel;
-                or += r * v.vel;
-            }
-            return (ol, or);
-        }
-        let mut out = 0.0;
+        let chime = p.kind == DrumKind::WindChime;
+        let (mut ol, mut or) = (0.0, 0.0);
         for (v, buf) in self.voices.iter_mut().zip(&self.rev).filter(|x| x.0.active) {
-            let s = if v.rev {
-                // 音長の終わりから buf.len() サンプル前に始まり、音長ちょうどで切れる
+            let (l, r) = if v.rev {
+                // 音長の終わりから buf.len() / 2 サンプル前に始まり、音長ちょうどで切れる
                 let i = (v.len - v.t) as usize;
                 v.t += 1;
                 if v.t >= v.len {
                     v.active = false;
                 }
-                if i <= buf.len() { buf[i - 1] } else { 0.0 }
+                if i <= buf.len() / 2 {
+                    (buf[2 * i - 2], buf[2 * i - 1])
+                } else {
+                    (0.0, 0.0)
+                }
+            } else if chime {
+                chime_tick(v)
             } else {
                 tick(v, p, sr)
             };
-            out += s * v.vel;
+            ol += l * v.vel;
+            or += r * v.vel;
         }
-        (out, out)
+        (ol, or)
     }
 }
 
@@ -887,9 +911,26 @@ fn body_wave(ph: f32, tri: bool) -> f32 {
     }
 }
 
-/// 1 ボイスを 1 サンプル進める (ベロシティを掛ける前の値)。鳴り終わったら active を落とす
+/// 左右のノイズ。右は左との相関が corr になるよう別の白色ノイズを混ぜる (広がり 0 なら左と同じ。LFSR は左右同じ)
+#[inline]
+fn stereo_noise(v: &mut DrumVoice, p: &Params, n: f32) -> (f32, f32) {
+    if v.corr >= 1.0 || p.noise != NoiseKind::White {
+        return (n, n);
+    }
+    let n2 = rand(&mut v.noise2);
+    (n, v.corr * n + (1.0 - v.corr * v.corr).sqrt() * n2)
+}
+
+/// 左右の音量を目標へ 1 ms で寄せる
+#[inline]
+fn pan_step(v: &mut DrumVoice) {
+    v.gl += (v.tl - v.gl) * v.gk;
+    v.gr += (v.tr - v.gr) * v.gk;
+}
+
+/// 1 ボイスを 1 サンプル進める (左右、ベロシティを掛ける前の値)。鳴り終わったら active を落とす
 #[inline(always)]
-fn tick(v: &mut DrumVoice, p: &Params, sr: f32) -> f32 {
+fn tick(v: &mut DrumVoice, p: &Params, sr: f32) -> (f32, f32) {
     let noise = match p.noise {
         NoiseKind::White => rand(&mut v.noise),
         NoiseKind::Lfsr | NoiseKind::Metal => {
@@ -906,7 +947,108 @@ fn tick(v: &mut DrumVoice, p: &Params, sr: f32) -> f32 {
         }
     };
     let t = v.t as f32 / sr;
-    let s = match p.kind {
+    let (sl, sr2) = match p.kind {
+        DrumKind::Clap => {
+            // 間隔 cgap の前打ちのバースト (0.7) を cwin まで → 主バースト (1.0) + 余韻。cwin が拍の位置
+            let e = if t < v.cwin {
+                0.7 * (-(t % v.cgap) / 0.003).exp()
+            } else {
+                let u = t - v.cwin;
+                (-u / 0.003).exp() * (1.0 - v.clev) + (-u / v.ctail).exp() * v.clev
+            };
+            if t > v.cwin && e < 1e-4 {
+                v.active = false;
+            }
+            // バーストが変わったら、左右の振りと中心 (手ごとの響きの違い) を決め直す。主バーストは中央
+            let k = if t < v.cwin {
+                (t / v.cgap) as u32
+            } else {
+                u32::MAX - 1
+            };
+            if k != v.burst && v.spread > 0.0 {
+                v.burst = k;
+                let h = hash_unit(v.noise2 ^ k);
+                let a = if k == u32::MAX - 1 {
+                    0.0
+                } else {
+                    // 交互に振る (向きの始まりは声ごと)
+                    let side = if (k ^ v.noise2 >> 7) & 1 == 0 {
+                        1.0
+                    } else {
+                        -1.0
+                    };
+                    side * v.spread * (0.4 + 0.2 * h.abs())
+                };
+                (v.tl, v.tr) = (1.0 - a, 1.0 + a);
+                let f = v.f_end * (v.spread * 0.08 * hash_unit(v.noise2 ^ k ^ 0x55)).exp2();
+                v.svf.set(f, v.fd, sr);
+                v.svf2.set(f, v.fd, sr);
+            }
+            let (nl, nr) = stereo_noise(v, p, noise);
+            pan_step(v);
+            // 掛ける順は広げる前と同じ (広がり 0 で 1 ビットも同じにする)
+            (
+                v.svf.process(nl, FilterMode::Bp) * e * 3.0 * v.gain * v.gl,
+                v.svf2.process(nr, FilterMode::Bp) * e * 3.0 * v.gain * v.gr,
+            )
+        }
+        DrumKind::Hat | DrumKind::OpenHat | DrumKind::Crash | DrumKind::Ride => {
+            let (mut ml, mut mr) = (0.0, 0.0);
+            for ((ph, f), a) in v.mph.iter_mut().zip(METAL).zip(v.mpan) {
+                *ph = (*ph + f * v.mmul * v.tm / sr).fract();
+                let sq = if *ph < 0.5 { 1.0 } else { -1.0 };
+                ml += sq * (1.0 - a);
+                mr += sq * (1.0 + a);
+            }
+            let (nl, nr) = stereo_noise(v, p, noise);
+            let mode = if p.kind == DrumKind::Ride {
+                FilterMode::Bp
+            } else {
+                FilterMode::Hp
+            };
+            let xl = ml / 6.0 * v.mix + nl * (1.0 - v.mix);
+            let xr = mr / 6.0 * v.mix + nr * (1.0 - v.mix);
+            (
+                v.svf.process(xl, mode) * v.amp * 1.5 * v.gain,
+                v.svf2.process(xr, mode) * v.amp * 1.5 * v.gain,
+            )
+        }
+        _ => {
+            let s = mono(v, p, sr, noise, t);
+            (s, s)
+        }
+    };
+    let (sl, sr2) = if p.attack > 0.0 {
+        let a = (t / p.attack).min(1.0);
+        (sl * a, sr2 * a)
+    } else {
+        (sl, sr2)
+    };
+    v.amp *= v.acoef;
+    if v.amp < 1e-4
+        && !matches!(
+            p.kind,
+            DrumKind::Snare
+                | DrumKind::Clap
+                | DrumKind::Riser
+                | DrumKind::Fall
+                | DrumKind::Uplifter
+                | DrumKind::Downlifter
+                | DrumKind::SubDrop
+                | DrumKind::Impact
+                | DrumKind::WindChime
+        )
+    {
+        v.active = false;
+    }
+    v.t += 1;
+    (sl, sr2)
+}
+
+/// 左右に分けない種類を 1 サンプル進める (`tick` の中身。包絡の共通の後始末は `tick`)
+#[inline(always)]
+fn mono(v: &mut DrumVoice, p: &Params, sr: f32, noise: f32, t: f32) -> f32 {
+    match p.kind {
         DrumKind::Kick | DrumKind::Tom | DrumKind::Snare => {
             let body = body_wave(v.ph, v.tri) * v.amp;
             v.ph = (v.ph + (v.f_end + v.fd) / sr).fract();
@@ -929,33 +1071,6 @@ fn tick(v: &mut DrumVoice, p: &Params, sr: f32) -> f32 {
                 v.kdrv *= v.kdc;
                 (body * drive).tanh() * v.norm * v.gain + n
             }
-        }
-        DrumKind::Clap => {
-            // 間隔 cgap の前打ちのバースト (0.7) を cwin まで → 主バースト (1.0) + 余韻。cwin が拍の位置
-            let e = if t < v.cwin {
-                0.7 * (-(t % v.cgap) / 0.003).exp()
-            } else {
-                let u = t - v.cwin;
-                (-u / 0.003).exp() * (1.0 - v.clev) + (-u / v.ctail).exp() * v.clev
-            };
-            if t > v.cwin && e < 1e-4 {
-                v.active = false;
-            }
-            v.svf.process(noise, FilterMode::Bp) * e * 3.0 * v.gain
-        }
-        DrumKind::Hat | DrumKind::OpenHat | DrumKind::Crash | DrumKind::Ride => {
-            let mut m = 0.0;
-            for (ph, f) in v.mph.iter_mut().zip(METAL) {
-                *ph = (*ph + f * v.mmul * v.tm / sr).fract();
-                m += if *ph < 0.5 { 1.0 } else { -1.0 };
-            }
-            let x = m / 6.0 * v.mix + noise * (1.0 - v.mix);
-            let mode = if p.kind == DrumKind::Ride {
-                FilterMode::Bp
-            } else {
-                FilterMode::Hp
-            };
-            v.svf.process(x, mode) * v.amp * 1.5 * v.gain
         }
         DrumKind::Rim => {
             // 1.7 kHz と 0.47 倍の 2 つのサイン + バンドパスしたクリック
@@ -997,8 +1112,13 @@ fn tick(v: &mut DrumVoice, p: &Params, sr: f32) -> f32 {
             }
             s * a
         }
-        // ステレオなので chime_tick で鳴らす (ここには来ない)
-        DrumKind::WindChime => 0.0,
+        // 左右に分ける種類は tick、ウインドチャイムは chime_tick で鳴らす (ここには来ない)
+        DrumKind::WindChime
+        | DrumKind::Clap
+        | DrumKind::Hat
+        | DrumKind::OpenHat
+        | DrumKind::Crash
+        | DrumKind::Ride => 0.0,
         DrumKind::Riser | DrumKind::Fall | DrumKind::Uplifter | DrumKind::Downlifter => {
             let x = v.t as f32 / v.len as f32;
             let up = matches!(p.kind, DrumKind::Riser | DrumKind::Uplifter);
@@ -1017,31 +1137,7 @@ fn tick(v: &mut DrumVoice, p: &Params, sr: f32) -> f32 {
                 n * (1.0 - v.mix) + tone * a * v.mix * 0.5
             }
         }
-    };
-    let s = if p.attack > 0.0 {
-        s * (t / p.attack).min(1.0)
-    } else {
-        s
-    };
-    v.amp *= v.acoef;
-    if v.amp < 1e-4
-        && !matches!(
-            p.kind,
-            DrumKind::Snare
-                | DrumKind::Clap
-                | DrumKind::Riser
-                | DrumKind::Fall
-                | DrumKind::Uplifter
-                | DrumKind::Downlifter
-                | DrumKind::SubDrop
-                | DrumKind::Impact
-                | DrumKind::WindChime
-        )
-    {
-        v.active = false;
     }
-    v.t += 1;
-    s
 }
 
 /// 本体の登録簿に足す
@@ -1092,6 +1188,71 @@ mod tests {
                 assert!(rms > 1e-3, "{kind}: 頭が欠ける (RMS {rms})");
             }
             assert_eq!(head, play(2), "{kind}: control の前後で頭が変わる");
+        }
+    }
+
+    /// 種類 kind を名前と値の組 set で作り、ノートを times (サンプル) に置いて n サンプル描く (L, R)
+    fn play(kind: &str, set: &[(&str, f32)], times: &[usize], n: usize) -> (Vec<f32>, Vec<f32>) {
+        const SR: f32 = 48_000.0;
+        let mut m = ParamMap::defaults(drum_params());
+        m.0.iter_mut().find(|(k, _)| *k == "kind").unwrap().1 = Value::Text(kind.into());
+        for &(name, v) in set {
+            m.0.iter_mut().find(|(k, _)| *k == name).unwrap().1 = Value::Num(v);
+        }
+        let mut d = DRUM.create(&m, SR, 7).unwrap();
+        let (mut l, mut r) = (vec![0.0; n], vec![0.0; n]);
+        let mut a = 0;
+        while a < n {
+            let b = (a + CTRL).min(n);
+            if times.contains(&a) {
+                d.note_on(1, Some(60.0), 0.8, false, (SR * 0.5) as u32);
+            }
+            d.render(&mut l[a..b], &mut r[a..b]);
+            a = b;
+        }
+        (l, r)
+    }
+
+    fn rms(x: &[f32]) -> f64 {
+        (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len() as f64).sqrt()
+    }
+
+    fn corr(a: &[f32], b: &[f32]) -> f64 {
+        let e = |a: &[f32], b: &[f32]| {
+            a.iter()
+                .zip(b)
+                .map(|(x, y)| *x as f64 * *y as f64)
+                .sum::<f64>()
+        };
+        e(a, b) / (e(a, a) * e(b, b)).sqrt()
+    }
+
+    /// 広がり (`spread`): 0 なら左右が 1 ビットも同じ。0 より大きいとクラップ・金物だけ左右が分かれ、
+    /// 左右それぞれの音量はモノラルのときと ±1.5 dB、左右の差は 1 dB 以内 (片側に寄らない)。キックなどは 0 でなくても左右同じ
+    #[test]
+    fn spread_stereo() {
+        let times: Vec<usize> = (0..8).map(|i| i * 6000).collect();
+        let n = 48_000;
+        for kind in ["clap", "hat", "open_hat", "crash", "ride"] {
+            let (l0, r0) = play(kind, &[], &times, n);
+            assert_eq!(l0, r0, "{kind}: 広がり 0 で左右が違う");
+            for s in [0.3, 0.6, 1.0] {
+                let (l, r) = play(kind, &[("spread", s)], &times, n);
+                let c = corr(&l, &r);
+                let db = |x: &[f32]| 20.0 * (rms(x) / rms(&l0)).log10();
+                println!(
+                    "{kind} spread {s}: 相関 {c:.2}、L {:+.2} dB、R {:+.2} dB",
+                    db(&l),
+                    db(&r)
+                );
+                assert!(c < 0.99 && c > -0.2, "{kind} {s}: 相関 {c}");
+                assert!(db(&l).abs() < 1.5 && db(&r).abs() < 1.5, "{kind} {s}");
+                assert!((db(&l) - db(&r)).abs() < 1.0, "{kind} {s}");
+            }
+        }
+        for kind in ["kick", "snare", "tom", "rim", "cowbell", "uplifter"] {
+            let (l, r) = play(kind, &[("spread", 1.0)], &times, n);
+            assert_eq!(l, r, "{kind}: 左右が違う");
         }
     }
 }
