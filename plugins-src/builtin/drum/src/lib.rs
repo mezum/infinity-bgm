@@ -638,6 +638,8 @@ impl Instrument for Drum {
             DrumKind::WindChime => chime_setup(&mut v, p, sr),
             DrumKind::Riser | DrumKind::Fall => {}
         }
+        // 長さに沿って変わるフィルタの係数を声の始まりで決める (次の制御ブロックの頭まで係数 0 の無音にしない)
+        sweep_ctrl(&mut v, p.kind, sr);
         let chime = p.kind == DrumKind::WindChime;
         if p.reverse && chime {
             // ステレオ (L, R 交互) で音長ぶんを合成して後ろから読む
@@ -1048,3 +1050,48 @@ pub fn register(r: &mut Registry) -> Result<(), String> {
 }
 
 ibgm_sdk::export_plugin!(register);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ibgm_sdk::Value;
+
+    /// 長さに沿って変わるフィルタの音 (riser・fall・uplifter・downlifter) は、声の始まりから鳴る:
+    /// エンジンと同じ順 (制御ブロックの頭の `control` → ブロックの途中のノート) で、次の制御ブロックの頭までが無音でない。
+    /// 頭のノートは `control` の前に渡しても後に渡しても同じ
+    #[test]
+    fn sweep_from_voice_start() {
+        const SR: f32 = 48_000.0;
+        let ctx = Ctx {
+            sr: SR,
+            spb: SR / 2.0,
+            beat: 0.0,
+            frame: 0,
+        };
+        for kind in ["riser", "fall", "uplifter", "downlifter"] {
+            let mut m = ParamMap::defaults(drum_params());
+            m.0.iter_mut().find(|(k, _)| *k == "kind").unwrap().1 = Value::Text(kind.into());
+            let play = |order: u8| {
+                let mut d = DRUM.create(&m, SR, 7).unwrap();
+                let (mut l, mut r) = ([0.0; CTRL], [0.0; CTRL]);
+                if order == 1 {
+                    d.control(&ctx);
+                }
+                d.note_on(1, Some(60.0), 0.8, false, (SR * 0.5) as u32);
+                if order == 2 {
+                    d.control(&ctx);
+                }
+                d.render(&mut l, &mut r);
+                l
+            };
+            let head = play(1);
+            let rms = (head.iter().map(|x| x * x).sum::<f32>() / CTRL as f32).sqrt();
+            // riser・uplifter は頭の包絡がほぼ 0 なので、無音でないことだけを見る
+            assert!(rms > 0.0, "{kind}: 声の始まりの {CTRL} サンプルが無音");
+            if matches!(kind, "fall" | "downlifter") {
+                assert!(rms > 1e-3, "{kind}: 頭が欠ける (RMS {rms})");
+            }
+            assert_eq!(head, play(2), "{kind}: control の前後で頭が変わる");
+        }
+    }
+}
