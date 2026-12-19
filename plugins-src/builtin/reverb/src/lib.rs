@@ -14,7 +14,8 @@ use std::f32::consts::TAU;
 /// freeze (0.5 以上で効く) は入力を止めて尾を保つ。この 3 つは 0 なら計算の経路を通らない (既定で出力不変)。
 /// algo は残響の作り: freeverb (既定、入力をモノにまとめる従来の音)、plate (Dattorro のプレート)、hall (8 本の FDN)。
 /// plate・hall は入力の左右を別々に響かせて定位を保ち、size は RT60 (plate 0.1〜2.9 秒、hall 0.1〜5.7 秒) と部屋の大きさ
-/// (線の長さ。作った時に決まり、オートメーションでは RT60 だけが動く) に効く。early (0〜1) は初期反射の量 (plate・hall だけ)
+/// (線の長さ。作った時に決まり、オートメーションでは RT60 だけが動く) に効く。early (0〜1) は初期反射の量 (plate・hall だけ)。
+/// shimmer (0〜1) は帰還路で shift 半音 (既定 +12、1〜24 の上向きだけ) ずらした音を混ぜる割合 (シマー。plate・hall だけ、0 ならずらさない)
 pub struct Reverb;
 
 /// modulation 1 のときの読み出し位置の揺れ幅 (44.1 kHz のサンプル、片側)。コムの速さの上限 1.1 Hz で
@@ -40,6 +41,9 @@ struct ReverbFx {
     early: f32,
     /// 入力の左右の差 (Side) の倍率 (plate・hall だけ。1 で入力の定位のまま、0 でモノにまとめる)
     spread: f32,
+    shimmer: f32,
+    /// シマーのずらす量 (半音)
+    shift: f32,
 }
 
 /// plate・hall の本体と、左右別のプリディレイ・ローカット・ハイカットの状態
@@ -73,6 +77,8 @@ impl EffectKind for Reverb {
             choice("algo", "freeverb", &["freeverb", "plate", "hall"]),
             num("early", 0.0),
             num("spread", 1.0),
+            num("shimmer", 0.0),
+            num("shift", 12.0),
         ];
         P
     }
@@ -81,7 +87,11 @@ impl EffectKind for Reverb {
         for (x, d) in v.iter_mut().zip(self.params()) {
             *x = p.num(d.name)?;
         }
+        let shimmer = p.num("shimmer")?;
         let nu = match p.text("algo")? {
+            "freeverb" if shimmer > 0.0 => {
+                return Err("reverb の shimmer は algo: plate か hall で使う".into());
+            }
             "freeverb" => None,
             a => {
                 let hall = a == "hall";
@@ -96,6 +106,8 @@ impl EffectKind for Reverb {
                         damp: 0.0,
                         modulation: 0.0,
                         freeze: 0.0,
+                        shimmer: 0.0,
+                        ratio: 1.0,
                     },
                 }))
             }
@@ -109,6 +121,8 @@ impl EffectKind for Reverb {
             nu,
             early: p.num("early")?,
             spread: p.num("spread")?,
+            shimmer,
+            shift: p.num("shift")?,
         }))
     }
 }
@@ -120,7 +134,9 @@ impl Effect for ReverbFx {
             // 11 は algo (作った時に決まる)
             11 => {}
             12 => self.early = v,
-            _ => self.spread = v,
+            13 => self.spread = v,
+            14 => self.shimmer = v,
+            _ => self.shift = v,
         }
     }
     fn control(&mut self, ctx: &Ctx) {
@@ -131,6 +147,8 @@ impl Effect for ReverbFx {
             nu.coef.rt = tank::Space::rt(nu.hall, size);
             nu.coef.damp = damp.clamp(0.0, 1.0) * 0.7;
             nu.coef.modulation = modulation.clamp(0.0, 1.0);
+            nu.coef.shimmer = self.shimmer.clamp(0.0, 1.0);
+            nu.coef.ratio = 2f32.powf(self.shift.clamp(1.0, 24.0) / 12.0);
             return;
         }
         self.rv.feedback = 0.7 + 0.28 * size.clamp(0.0, 1.0);
@@ -690,5 +708,114 @@ mod tests {
             println!("{a}: 1 秒目 {:.2} dB → 5 秒目 {:.2} dB", db(p), db(q));
             assert!(q > p * 0.5 && q < p * 1.1, "{a} {p} {q}");
         }
+    }
+
+    /// 帯域の大きさ (hz の ±2.8 % を 15 点の Goertzel で)
+    fn band(x: &[f32], hz: f32) -> f32 {
+        (0..15)
+            .map(|k| {
+                let f = hz * (1.0 + (k as f32 - 7.0) * 0.004);
+                let c = 2.0 * (TAU * f / SR).cos();
+                let (mut s1, mut s2) = (0.0f32, 0.0f32);
+                for v in x {
+                    (s1, s2) = (v + c * s1 - s2, s1);
+                }
+                s1 * s1 + s2 * s2 - c * s1 * s2
+            })
+            .sum::<f32>()
+            .sqrt()
+    }
+
+    /// 440 Hz を 0.5 秒鳴らした尾 (1〜2 秒) の、shift 上の帯域の 440 Hz との差 (dB) と、2 秒目の大きさ (頭の 0.5 秒との差、dB)
+    fn shimmer_tail(a: &str, set: &[(&str, f32)], up: f32) -> (f32, f32) {
+        let n = (3.0 * SR) as usize;
+        let x: Vec<f32> = (0..n)
+            .map(|i| {
+                if i < SR as usize / 2 {
+                    0.3 * (TAU * 440.0 * i as f32 / SR).sin()
+                } else {
+                    0.0
+                }
+            })
+            .collect();
+        let (l, _) = wet(a, set, &x, &x);
+        let t = span(&l, 1.0, 2.0);
+        (
+            db(band(t, 440.0 * up) / band(t, 440.0)),
+            db(rms(span(&l, 2.0, 2.5)) / rms(span(&l, 0.0, 0.5))),
+        )
+    }
+
+    /// shimmer で尾に 1 オクターブ上 (shift 7 なら 5 度上) が積もる。0 では元の音だけ
+    #[test]
+    fn shimmer_adds_octave() {
+        for a in ["plate", "hall"] {
+            let s = [0.0, 0.3, 0.6].map(|m| shimmer_tail(a, &[("size", 0.6), ("shimmer", m)], 2.0));
+            let (f, _) = shimmer_tail(
+                a,
+                &[("size", 0.6), ("shimmer", 0.6), ("shift", 7.0)],
+                1.4983,
+            );
+            println!(
+                "{a}: 尾の 880 Hz − 440 Hz {:.1} / {:.1} / {:.1} dB、2 秒目 {:.1} / {:.1} / {:.1} dB (shimmer 0 / 0.3 / 0.6)、shift 7 の 659 Hz {f:.1} dB",
+                s[0].0, s[1].0, s[2].0, s[0].1, s[1].1, s[2].1
+            );
+            assert!(
+                s[0].0 < -35.0 && s[1].0 > -20.0 && s[2].0 > s[1].0,
+                "{a} {s:?}"
+            );
+            assert!(f > -20.0, "{a} {f}");
+        }
+    }
+
+    /// 帰還を強く (size 1・damp 0・shimmer 1) してノイズを 4 秒入れても、尾が大きくならず有限で、止めると消える。
+    /// shift 0 (1 に丸める)・1・7・12・24、freeze を 1 秒から掛けたもの。shift を丸めないと 0 (ずらさない) では帰還の補い (`tank::SH_GAIN`) の分だけ
+    /// 1 秒に 8 dB ずつ大きくなった (hall)。1 半音でもずらせば上へ移って減る
+    #[test]
+    fn sustains_without_growth() {
+        let mut x = noise((14.0 * SR) as usize, 11);
+        x[(4.0 * SR) as usize..].fill(0.0);
+        for a in ["plate", "hall"] {
+            for (shift, frz) in [
+                (0.0, false),
+                (1.0, false),
+                (7.0, false),
+                (12.0, false),
+                (24.0, false),
+                (12.0, true),
+            ] {
+                let set = [
+                    ("size", 1.0),
+                    ("damp", 0.0),
+                    ("shimmer", 1.0),
+                    ("shift", shift),
+                    ("dry", 0.0),
+                    ("mix", 1.0),
+                ];
+                let (l, r) = run_algo(a, &set, &x, &x, &mut |f, fx| {
+                    if frz && f == SR as usize {
+                        fx.set(10, 1.0);
+                    }
+                });
+                assert!(l.iter().chain(&r).all(|v| v.is_finite()));
+                let top = rms(span(&l, 3.0, 4.0));
+                let w: Vec<f32> = (4..14)
+                    .map(|k| db(rms(span(&l, k as f32, k as f32 + 1.0)) / top))
+                    .collect();
+                println!("{a} shift {shift} freeze {frz}: 入力を止めたあと 1 秒ごと {w:.0?} dB");
+                assert!(w.iter().all(|v| *v < 1.0), "{a} {shift} {w:?}");
+                if !frz {
+                    assert!(w[9] < -40.0, "{a} {shift} {w:?}");
+                }
+            }
+        }
+    }
+
+    /// shimmer は plate・hall だけ (freeverb で 0 より大きいと作る時にエラー)
+    #[test]
+    fn shimmer_needs_plate_or_hall() {
+        let mut p = ParamMap::defaults(Reverb.params());
+        p.0.iter_mut().find(|(k, _)| *k == "shimmer").unwrap().1 = Value::Num(0.5);
+        assert!(Reverb.create(&p, SR).is_err());
     }
 }
