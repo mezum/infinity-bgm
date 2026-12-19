@@ -44,8 +44,9 @@ pub const DEF: GenreDef = GenreDef {
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor, Phrygian],
     // 1.2 から上げた: キックとランブルの組を揃えて下げた分 (`level_low`)、ビルドの終わりの山 (キック・スネアのロール・パッド) が
-    // リミッタに届かない曲 (seed 52 で -1.64 dBFS) が出たので、マスターで戻す (docs/genres/hard-techno.md 9.5)
-    master_volume: 1.31,
+    // リミッタに届かない曲 (seed 52 で -1.64 dBFS) が出たので、マスターで戻す (docs/genres/hard-techno.md 9.5)。
+    // 1.31 → 1.33: ドラムのキックを 4 倍のレートにして (docs/sound_issues_plan.md の P7)、seed 9 の山が -1.29 → -1.42 dBFS に下がった分
+    master_volume: 1.33,
     themes: &[],
     feel_energy: 0.6,
     theme: crate::compose::melody::ThemeDef {
