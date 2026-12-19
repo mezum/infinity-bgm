@@ -67,6 +67,10 @@ pub enum Role {
     Repeat,
     /// ビルドのロールの最後の段: 16 分の枠を 32 分 2 打で鳴らす (`build_roll`・`to_seq`)
     Roll32,
+    /// スケール外の装飾音 ([`chroma`]。docs/melody_issues_plan.md M6-1): 次の音 (コードトーン) へ半音で解決する 16 分の音
+    /// (半音下からのアプローチと、長三和音の 3 度の頭の短 3 度のすり上げ)。仕上げ (`tidy`) は、次の音へ半音で繋がる限り
+    /// 臨時記号ごと残す
+    Chroma,
 }
 
 /// 連打 (`Role::Repeat`) のベロシティ (半小節 8 つの 16 分の位置ごと)。3+3+2 の頭 (0・3・6) を強く、
@@ -342,6 +346,12 @@ pub struct ThemeDef {
     /// 2 回目以降のドロップの変奏の型 ([`DropVary`]) の重み (ドロップの 8 小節ごとに 1 つ選ぶ。系列 `melody-drop-vary`。
     /// docs/melody_issues_plan.md M5)。空なら変えない (今までどおり)
     pub drop_vary: &'static [(DropVary, f64)],
+    /// 強拍・長い音の色のテンション ([`color_tones`]。docs/melody_issues_plan.md M6-2): 1・3 拍目の頭か 4 分以上のコードトーンを、
+    /// 9 度・6 度か sus4 → 3 度 (倚音) にする確率 (音ごと。系列 `melody-color`)。0 は掛けない
+    pub color: f64,
+    /// スケール外の装飾音 ([`chroma`]。docs/melody_issues_plan.md M6-1) を置く確率 (拍の頭のコードトーンごと。系列 `melody-chroma`)。
+    /// 0 は掛けない
+    pub chroma: f64,
 }
 
 impl ThemeDef {
@@ -363,6 +373,8 @@ impl ThemeDef {
         respond_long: 0.5,
         second: &[],
         drop_vary: &[],
+        color: 0.0,
+        chroma: 0.0,
     };
 }
 
@@ -1938,6 +1950,10 @@ pub fn peak_tensions(
         if !rng.chance(w) || res_to == Some(i) {
             continue;
         }
+        // スケール外の装飾音 (`Role::Chroma`) の解決先は動かさない (半音で解決しなくなる)
+        if i > 0 && line[i - 1].role == Role::Chroma && line[i - 1].end() == n.start {
+            continue;
+        }
         // 4 小節の最後の音 (フレーズの終止) は動かさない
         let Some(&j) = idx.get(k + 1) else { continue };
         let q = line[j];
@@ -2679,6 +2695,24 @@ pub fn theme(
             th.respond_long,
         );
     }
+    if th.color > 0.0 {
+        color_tones(
+            &mut Rng::new(rng.0, "melody-color"),
+            h,
+            &mut line,
+            at,
+            th.color,
+        );
+    }
+    if th.chroma > 0.0 {
+        chroma(
+            &mut Rng::new(rng.0, "melody-chroma"),
+            h,
+            &mut line,
+            at,
+            th.chroma,
+        );
+    }
     probe(3, (8 / form.len() as i32).max(1), &line);
     (shift(&line, -at, 0), base)
 }
@@ -2919,22 +2953,9 @@ pub fn vary_drop(
     let main = |n: &Note| n.role != Role::Pickup;
     let top = line.iter().filter(|n| main(n)).map(|n| n.step).max();
     let low = line.iter().filter(|n| main(n)).map(|n| n.step).min();
-    let moved = |v: &[Note]| tidy(h, &mut v.to_vec());
-    let runs = |v: &[Note]| {
-        let mut t = v.to_vec();
-        tidy(h, &mut t);
-        t.windows(5)
-            .any(|w| w.iter().all(|n| (n.step, n.acc) == (w[0].step, w[0].acc)))
-    };
     let off = |v: &[Note]| {
         v.iter()
             .filter(|n| main(n) && n.start % (8 * S16) == 0 && !h.is_ct(n.start, n.step))
-            .count()
-    };
-    let leaps = |v: &[Note]| {
-        let m: Vec<&Note> = v.iter().filter(|n| main(n)).collect();
-        m.windows(2)
-            .filter(|w| (w[1].step - w[0].step).abs() >= 5)
             .count()
     };
     let ks = [*rng.weighted(kinds), *rng.weighted(kinds)];
@@ -2956,6 +2977,7 @@ pub fn vary_drop(
                     let Some(i) = (1..v.len()).find(|&i| {
                         let n = v[i];
                         main(&n)
+                            && n.role != Role::Chroma
                             && (t..t + BAR).contains(&n.start)
                             && n.start % (4 * S16) == 0
                             && v[i - 1].start < n.start - S16
@@ -2998,18 +3020,231 @@ pub fn vary_drop(
         }
         let ok = |v: &Vec<Note>| {
             *v != out
-                && moved(v) <= moved(&out)
-                && !runs(v)
+                && no_worse(h, &out, v)
                 && v.iter().filter(|n| main(n)).map(|n| n.step).max() <= top
                 && v.iter().filter(|n| main(n)).map(|n| n.step).min() >= low
                 && off(v) <= off(&out)
-                && leaps(v) <= leaps(&out)
         };
         if let Some(v) = cands.into_iter().find(ok) {
             out = v;
         }
     }
     out
+}
+
+/// 作り変えた線 `v` が元の線 `old` より悪くならない: 仕上げ (`tidy`) が直す音と 5 段以上の跳躍が増えず、仕上げの後に同じ高さが
+/// 5 つ続かない
+fn no_worse(h: &Harm, old: &[Note], v: &[Note]) -> bool {
+    let main = |n: &&Note| n.role != Role::Pickup;
+    let leaps = |v: &[Note]| {
+        let m: Vec<&Note> = v.iter().filter(main).collect();
+        m.windows(2)
+            .filter(|w| (w[1].step - w[0].step).abs() >= 5)
+            .count()
+    };
+    let mut t = v.to_vec();
+    let moved = tidy(h, &mut t);
+    let runs = t
+        .windows(5)
+        .any(|w| w.iter().all(|n| (n.step, n.acc) == (w[0].step, w[0].acc)));
+    !runs && moved <= tidy(h, &mut old.to_vec()) && leaps(v) <= leaps(old)
+}
+
+/// スケール外の装飾音 `e` が、次の音 `q` (コードトーン) へすぐ続いて半音で解決する (8 分まで)
+fn chroma_ok(h: &Harm, e: &Note, q: Option<&Note>) -> bool {
+    q.is_some_and(|q| {
+        q.start == e.end()
+            && e.len <= 2 * S16
+            && h.is_ct(q.start, q.step)
+            && (semi(h, q) - semi(h, e)).abs() == 1
+    })
+}
+
+/// 強拍・長い音の色のテンション (docs/melody_issues_plan.md M6-2。ユーザーの決定で「sus はスパイス」と強拍のコードトーンの
+/// 規則を、値を入れたジャンルでだけ上書きする): 主題 (`at` からの 16 小節。絶対位置) の、1・3 拍目の頭か 4 分以上のコードトーンを、
+/// 確率 `p` で次のどれかにする。音ごとに必ず 2 回引く
+/// - 9 度・6 度 (13 度): 隣の段の、構成音と半音でぶつからない音 (`tension_ok`)。解決しない色の音 (add9・6 の響き) として残す
+/// - sus4 → 3 度: 長三和音・短三和音の 3 度で 4 分以上の音を割り、前半 (8 分単位) を 1 段上の 4 度 (倚音)、後半を元の 3 度にする。
+///   3 度の音は 6 割で sus4 を先に試す (残りは 9 度・6 度を先に)
+///
+/// 句の終わりの音 (4 小節ごとの最後の音)・主題の最高音は変えず、主題の音域 (最高音は除く) の外にもしない。彩りの和音 (借用など) の上は使わない。
+/// 仕上げが直す音や跳躍が増える・同じ高さが 5 つ続くなら置かない
+fn color_tones(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64) {
+    let main = |n: &Note| n.role != Role::Pickup;
+    let Some(top) = line.iter().filter(|n| main(n)).map(|n| n.step).max() else {
+        return;
+    };
+    let low = line
+        .iter()
+        .filter(|n| main(n))
+        .map(|n| n.step)
+        .min()
+        .unwrap_or(top);
+    let cad: Vec<i32> = (1..=4)
+        .filter_map(|k| {
+            line.iter()
+                .rfind(|n| main(n) && n.start < at + 4 * k * BAR)
+                .map(|n| n.start)
+        })
+        .collect();
+    let starts: Vec<i32> = line
+        .iter()
+        .filter(|n| {
+            main(n)
+                && (at..at + 16 * BAR).contains(&n.start)
+                && n.role == Role::Chord
+                && (n.start % (8 * S16) == 0 || n.len >= 4 * S16)
+        })
+        .map(|n| n.start)
+        .collect();
+    for t in starts {
+        let (go, sus_first) = (rng.chance(p), rng.chance(0.6));
+        let Some(i) = line.iter().position(|n| main(n) && n.start == t) else {
+            continue;
+        };
+        let n = line[i];
+        if !go || cad.contains(&t) || n.step == top || !h.is_ct(t, n.step) || h.color(t) {
+            continue;
+        }
+        let sus = (h.tone_index(t, n.step) == Some(1)
+            && h.rel(t, n.step + 1) == 5
+            && h.alt(t, n.step + 1) == 0
+            && n.step + 1 < top
+            && n.len >= 4 * S16)
+            .then(|| {
+                let a = (n.len / 2 / (2 * S16) * (2 * S16)).max(2 * S16);
+                let mut v = line.clone();
+                v[i] = Note {
+                    len: a,
+                    step: n.step + 1,
+                    acc: 0,
+                    role: Role::Appoggiatura,
+                    ..n
+                };
+                v.insert(
+                    i + 1,
+                    Note {
+                        start: t + a,
+                        len: n.len - a,
+                        ..n
+                    },
+                );
+                v
+            });
+        let colors = [n.step + 1, n.step - 1]
+            .into_iter()
+            .filter(|&c| {
+                (low..top).contains(&c) && tension_ok(h, t, c) && matches!(h.rel(t, c), 2 | 9)
+            })
+            .map(|c| {
+                let mut v = line.clone();
+                v[i] = Note {
+                    step: c,
+                    acc: 0,
+                    role: Role::Tension,
+                    ..n
+                };
+                v
+            });
+        let cands: Vec<Vec<Note>> = if sus_first {
+            sus.into_iter().chain(colors).collect()
+        } else {
+            colors.chain(sus).collect()
+        };
+        if let Some(v) = cands.into_iter().find(|v| no_worse(h, line, v)) {
+            *line = v;
+        }
+    }
+}
+
+/// スケール外の装飾音 (docs/melody_issues_plan.md M6-1。ユーザーの決定で「メロディはスケールの音だけ」(docs/melody.md 6.6) を、
+/// 値を入れたジャンルでだけ上書きする): 主題 (`at` からの 16 小節。絶対位置) の拍の頭のコードトーンに、確率 `p` で次のどちらかを
+/// 置く (1 小節に 1 つまで)。どちらも 16 分で、次の音へ半音で解決する ([`Role::Chroma`])。音ごとに必ず 2 回引く
+/// - 拍の頭のすり上げ (ブルーノート): 長三和音の 3 度で始まる、拍の頭の 8 分以上の音の頭の 16 分を短 3 度にする (倚音。短 3 度は
+///   必ず長 3 度の前に置き、逆にはしない)
+/// - 半音下からのアプローチ: 前の音 (すぐ続く 8 分以上の音) の最後の 16 分を、拍の頭の音の半音下にする (弱拍の経過音)
+///
+/// 半音下がスケールの音のとき (3 度 → 4 度・7 度 → 主音など) は置かない。仕上げが直す音や跳躍が増える・同じ高さが 5 つ続くなら置かない
+fn chroma(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64) {
+    let main = |n: &Note| n.role != Role::Pickup;
+    let targets: Vec<i32> = line
+        .iter()
+        .filter(|n| main(n) && (at..at + 16 * BAR).contains(&n.start) && n.start % (4 * S16) == 0)
+        .map(|n| n.start)
+        .collect();
+    let mut used = None;
+    for t in targets {
+        let (go, blue_first) = (rng.chance(p), rng.chance(0.5));
+        let Some(i) = line.iter().position(|n| main(n) && n.start == t) else {
+            continue;
+        };
+        let n = line[i];
+        if !go || used == Some(t / BAR) || !h.is_ct(t, n.step) || h.color(t) {
+            continue;
+        }
+        // 半音下の音 (段は 1 つ下、臨時記号で半音上げる)。スケールの音なら None
+        let below = |s: i32| {
+            let acc = semi(h, &n) - 1 - h.scale.semis(s - 1);
+            (acc != 0).then_some((s - 1, acc))
+        };
+        let blue =
+            (n.len >= 2 * S16 && h.tone_index(t, n.step) == Some(1) && h.rel(t, n.step) == 4)
+                .then(|| below(n.step))
+                .flatten()
+                .map(|(s, acc)| {
+                    let mut v = line.clone();
+                    v[i] = Note {
+                        start: t + S16,
+                        len: n.len - S16,
+                        ..n
+                    };
+                    v.insert(
+                        i,
+                        Note {
+                            start: t,
+                            len: S16,
+                            step: s,
+                            acc,
+                            role: Role::Chroma,
+                            fig: Figure::Line,
+                        },
+                    );
+                    v
+                });
+        let approach =
+            (i > 0 && main(&line[i - 1]) && line[i - 1].end() == t && line[i - 1].len >= 2 * S16)
+                .then(|| below(n.step))
+                .flatten()
+                .filter(|&(s, acc)| {
+                    let d = semi(h, &line[i - 1]) - (h.scale.semis(s) + acc);
+                    d != 0 && d.abs() <= 3
+                })
+                .map(|(s, acc)| {
+                    let mut v = line.clone();
+                    v[i - 1].len -= S16;
+                    v.insert(
+                        i,
+                        Note {
+                            start: t - S16,
+                            len: S16,
+                            step: s,
+                            acc,
+                            role: Role::Chroma,
+                            fig: Figure::Line,
+                        },
+                    );
+                    v
+                });
+        let cands: Vec<Vec<Note>> = if blue_first {
+            blue.into_iter().chain(approach).collect()
+        } else {
+            approach.into_iter().chain(blue).collect()
+        };
+        if let Some(v) = cands.into_iter().find(|v| no_worse(h, line, v)) {
+            *line = v;
+            used = Some(t / BAR);
+        }
+    }
 }
 
 /// 呼吸 (docs/melody_issues_plan.md M3。呼びかけと応え): 主題 (`at` からの 16 小節。絶対位置) の 4 小節の句ごとに、確率 `p` で
@@ -3618,7 +3853,7 @@ pub fn pre_chorus(
 /// コードトーンへ動かす (掛留の解決の形になる)。動かした音の数を返す
 pub fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
     line.sort_by_key(|n| n.start);
-    for n in line.iter_mut() {
+    for n in line.iter_mut().filter(|n| n.role != Role::Chroma) {
         n.acc = h.alt(n.start, n.step);
     }
     let mut moved = 0;
@@ -3627,6 +3862,14 @@ pub fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
         let mut changed = 0;
         let n = line.len();
         for i in 0..n {
+            // スケール外の装飾音は、次の音 (コードトーン) へ半音で繋がる限り残す。繋がらなければスケールの音に戻して直す
+            if line[i].role == Role::Chroma {
+                if chroma_ok(h, &line[i], line.get(i + 1)) {
+                    continue;
+                }
+                line[i].acc = h.alt(line[i].start, line[i].step);
+                line[i].role = Role::Passing;
+            }
             let e = line[i];
             // 動きの型が意図して置いたテンション ([`Role::Tension`]) は、そのときのコードとぶつからなければ残す
             if h.is_ct(e.start, e.step)
@@ -3834,6 +4077,7 @@ pub fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
     while i < line.len() {
         let e = line[i];
         if !h.color(e.start)
+            || e.role == Role::Chroma
             || (e.start % (8 * S16) != 0 && e.len < 4 * S16)
             || h.is_ct(e.start, e.step)
             || !h.rubs(e.start, e.step)

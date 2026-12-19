@@ -252,7 +252,8 @@ fn song(g: Genre, seed: u64, acc: &mut Acc) {
     let mut strong = 0;
     let mut cnt = [0usize; 6];
     for n in &th {
-        if n.start % (8 * S16) != 0 && n.len < 4 * S16 {
+        // スケール外の装飾音 (M6-1) は段で見ると 9 度などに見えるので、下の「スケール外の装飾」で別に数える
+        if (n.start % (8 * S16) != 0 && n.len < 4 * S16) || n.role == Role::Chroma {
             continue;
         }
         strong += 1;
@@ -278,6 +279,14 @@ fn song(g: Genre, seed: u64, acc: &mut Acc) {
         "F 臨時記号の音 (スケール外)",
         (th.iter().filter(|n| n.acc != 0).count(), th.len()),
     );
+    // スケール外の装飾音 (M6-1) の数 (16 小節あたり): 1・3 拍目の頭 (すり上げ) とそれ以外 (半音下からのアプローチ)
+    let chroma = |strong: bool| {
+        th.iter()
+            .filter(|n| n.role == Role::Chroma && (n.start % (8 * S16) == 0) == strong)
+            .count() as f64
+    };
+    acc.addf("F スケール外の装飾 強拍 (16小節あたり)", chroma(true), 1.0);
+    acc.addf("F スケール外の装飾 弱拍 (16小節あたり)", chroma(false), 1.0);
     // ドロップどうし
     let _ = climb_last_drop(&p, &h, &mut mel);
     let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == part).collect();

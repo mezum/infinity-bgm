@@ -724,7 +724,9 @@ fn melody_stays_in_scale() {
             let (mut outs, _, _) = stats::scale_outs(&s, stats::LINE_TRACKS);
             outs.extend(stats::chord_mono_outs(&s, &stats::chord_follow_tracks(&s)).0);
             for o in outs {
-                if !(matches!(o.kind, stats::OutKind::Dim | stats::OutKind::Sus) && o.chord_tone) {
+                if !(matches!(o.kind, stats::OutKind::Dim | stats::OutKind::Sus) && o.chord_tone)
+                    && !chroma_ornament(&s, g, &o)
+                {
                     bad.push(format!(
                         "{g:?} {mood:?} {seed}: {} 拍 {} の {} が {:?} の上でスケール外",
                         o.track, o.beat, o.midi, o.kind
@@ -1828,7 +1830,8 @@ fn peak_tensions_rules() {
 /// 7 度・9 度を強めに使うジャンル (`peak_tension` 1.0) は、ドロップの頂点とキメの音 (30 曲の合計) の 5% 以上が 7 度・9 度、
 /// 短調系の曲だけでは 15% 以上が 7・9・11・13 度 (前は bigroom・jcore・happy-hardcore が 4〜10%。11 度・13 度を入れて 17〜22%)
 /// (docs/melody.md 6.22。実測は 6〜41%。bigroom は短調の i の上で 9 度が短 3 度と半音でぶつかり、jcore は長い強拍の音が少ない)。強拍のコードトーンは
-/// 30 曲の合計で 7 割以上 (1 曲ごとには振れが大きく、前から 7 割を割る曲がある)。同じ seed で 2 回作ると同じ譜面
+/// 30 曲の合計で 7 割以上 (1 曲ごとには振れが大きく、前から 7 割を割る曲がある。強拍の色のテンション `ThemeDef::color` を入れたジャンルは 6 割以上)。
+/// 同じ seed で 2 回作ると同じ譜面
 #[test]
 fn peak_tensions_share() {
     let mut bad = vec![];
@@ -1871,7 +1874,10 @@ fn peak_tensions_share() {
             share * 100.0,
             cts * 100.0
         );
-        if share < 0.05 || cts < 0.7 {
+        // 強拍の色のテンション (`ThemeDef::color`。docs/melody_issues_plan.md M6-2) を入れたジャンルは、ユーザーの決定で強拍の
+        // コードトーンの規則を上書きしたので 6 割以上
+        let ct_min = if g.def().theme.color > 0.0 { 0.6 } else { 0.7 };
+        if share < 0.05 || cts < ct_min {
             bad.push(format!(
                 "{g:?}: 頂点・キメの 7 度・9 度 {:.0}%、強拍のコードトーン {:.0}%",
                 share * 100.0,

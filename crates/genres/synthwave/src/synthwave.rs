@@ -135,6 +135,8 @@ const SONG: GenreDef = GenreDef {
             (crate::compose::melody::DropVary::Push, 0.3),
             (crate::compose::melody::DropVary::Answer, 0.5),
         ],
+        // 強拍・長い音の 9 度・6 度・sus4 → 3 度 (docs/melody_issues_plan.md M6-2)
+        color: 0.3,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

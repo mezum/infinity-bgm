@@ -572,7 +572,10 @@ fn away_modulation_in_scale_and_end_key() {
             let (mut outs, _, _) = stats::scale_outs(&s, stats::LINE_TRACKS);
             outs.extend(stats::chord_mono_outs(&s, &stats::chord_follow_tracks(&s)).0);
             for o in outs {
-                if !(matches!(o.kind, stats::OutKind::Dim | stats::OutKind::Sus) && o.chord_tone) {
+                // スケール外の装飾音 (docs/melody_issues_plan.md M6-1) は値を入れたジャンルだけ許す
+                if !(matches!(o.kind, stats::OutKind::Dim | stats::OutKind::Sus) && o.chord_tone)
+                    && !chroma_ornament(&s, g, &o)
+                {
                     bad.push(format!(
                         "{id}: {} 拍 {} の {} がスケール外 ({:?})",
                         o.track, o.beat, o.midi, o.kind
