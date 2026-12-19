@@ -851,6 +851,10 @@ mod tests {
     /// 譜面から名前で引け、保存 (差分の書き出し) して読み直しても同じ。このテストバイナリの登録簿は、リポジトリの
     /// `plugins/` と見本 (`examples/plugins/`) から読む (`store`)
     #[test]
+    #[cfg_attr(
+        feature = "static-builtin",
+        ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い"
+    )]
     fn plugin_data_score_roundtrip() {
         assert!(errors().is_empty(), "{:?}", errors());
         for src in [
@@ -877,6 +881,10 @@ mod tests {
     /// 大きすぎれば読まない。探索先は順に見て、同じ `作者/プラグイン/ファイル名` は後の探索先のものを読まない。
     /// builtin/ のフォルダは組み込み (名前は接頭辞なし)
     #[test]
+    #[cfg_attr(
+        feature = "static-builtin",
+        ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い"
+    )]
     fn plugin_wasm_load_rules() {
         const EXAMPLE: &[&str] = &[
             "example/basic/gain",
@@ -919,7 +927,11 @@ mod tests {
             "synth/out",
             "synth/bundle",
         ];
-        assert_eq!(names, [&["eq", "synth"][..], EXAMPLE, &split].concat());
+        // osc-in・osc-out (段 4) は synth.wasm が一緒に持つ
+        assert_eq!(
+            names,
+            [&["eq", "synth", "osc-in", "osc-out"][..], EXAMPLE, &split].concat()
+        );
         // 同じ名前が 2 ファイル
         std::fs::write(dir.join("example/basic/gain2.wasm"), gain).unwrap();
         // フォルダと違う名前・大きすぎ
