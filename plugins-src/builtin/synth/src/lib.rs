@@ -580,6 +580,7 @@ impl InstrumentKind for SynthInst {
                 seed: seed ^ x,
                 ..Lfo::default()
             }),
+            lv: [0.0; 2],
             ratios: [1.0; MAX_UNI],
             sr,
             clock: 0,
@@ -618,8 +619,9 @@ struct Synth {
     env2_c: EnvC,
     /// フィルタ LFO の値
     lfo: f32,
-    /// モジュレーション用 LFO 1 / 2
+    /// モジュレーション用 LFO 1 / 2 と、いまの制御ブロックの値
     lfos: [Lfo; 2],
+    lv: [f32; 2],
     ratios: [f32; MAX_UNI],
     sr: f32,
     clock: u64,
@@ -1137,6 +1139,7 @@ impl Instrument for Synth {
             return; // レガート: エンベロープを再トリガーせずピッチだけ移る
         }
         v.age = self.clock;
+        let fresh = v.amp.stage == Stage::Idle;
         v.vel = vel;
         v.t = 0;
         v.nz = 1.0;
@@ -1145,7 +1148,7 @@ impl Instrument for Synth {
         if !(mono && was_held && self.p.glide > 0.0) {
             v.midi = midi;
         }
-        if v.amp.stage == Stage::Idle {
+        if fresh {
             v.noise = seed;
             v.fl = Svf::default();
             v.fr = Svf::default();
@@ -1201,10 +1204,12 @@ impl Instrument for Synth {
         v.fenv.level = 0.0; // フィルタエンベロープは毎回 0 から (プラック感を出す)
         v.env2.trigger();
         v.env2.level = 0.0;
+        // 制御の値はこの声の始まりの値で決める (次の制御ブロックの頭を待つと、それまでフィルタの係数が 0 のまま
+        // (lp なら無音・hp なら素通し) で、音の高さも前のノート (初めての声なら増分 0) のままになる)
+        self.voice_control(vi, 0.0, fresh);
     }
 
     fn control(&mut self, ctx: &Ctx) {
-        let amp_pan = self.amp_pan;
         let p = &self.p;
         let sr = self.sr;
         self.amp_c = EnvC::new(p.attack, p.decay, p.sustain, p.release, sr, p.lin);
@@ -1219,7 +1224,6 @@ impl Instrument for Synth {
                 1.0
             };
         }
-        let decay_mod = self.decay_mod;
         let f = &p.filter;
         self.filt_c = EnvC::new(f.attack, f.decay, f.sustain, f.release, sr, p.lin);
         let e = &p.env2;
@@ -1231,14 +1235,13 @@ impl Instrument for Synth {
         };
         self.lfos[0].control(p.lfo1.rate, p.lfo1.sync, ctx);
         self.lfos[1].control(p.lfo2.rate, p.lfo2.sync, ctx);
-        let lv = [
+        self.lv = [
             self.lfos[0].at(p.lfo1.wave, 0.0, 0.0),
             self.lfos[1].at(p.lfo2.wave, 0.0, 0.0),
         ];
         if self.step_on {
             self.step = p.step.at(ctx.beat, ctx.spb, sr);
         }
-        let step = self.step;
         let n = self.unison();
         for (i, r) in self.ratios.iter_mut().enumerate().take(n) {
             *r = (uni_off(p, i, n, p.detune) / 12.0).exp2();
@@ -1248,107 +1251,135 @@ impl Instrument for Synth {
         } else {
             1.0
         };
+        for vi in 0..self.voices.len() {
+            if self.voices[vi].amp.stage != Stage::Idle {
+                self.voice_control(vi, glide_c, false);
+            }
+        }
+    }
+}
+
+impl Synth {
+    /// 声 vi の制御の値 (音の高さ・デューティ・FM・音量の包絡の係数・フィルタの係数・amp / pan のゲイン) を、
+    /// いまの包絡・LFO・変調から決める。制御ブロックの頭 (鳴っている声) と声の始まり (`note_on`) で呼ぶ。
+    /// glide_c はグライドを進める割合 (声の始まりでは 0)。fresh は止まっていた声の始まり (amp / pan のゲインを傾けずに置く)
+    fn voice_control(&mut self, vi: usize, glide_c: f32, fresh: bool) {
+        let n = self.unison();
+        let Synth {
+            p,
+            voices,
+            lfo,
+            lv,
+            step,
+            ratios,
+            sr,
+            k,
+            decay_mod,
+            amp_pan,
+            ..
+        } = self;
+        let (p, sr, step, lv, f) = (&*p, *sr, *step, *lv, &p.filter);
         let osc2_ratio = (p.osc2_pitch / 12.0).exp2();
-        for v in self
-            .voices
-            .iter_mut()
-            .filter(|v| v.amp.stage != Stage::Idle)
-        {
-            v.midi += (v.target - v.midi) * glide_c;
-            let arp = if p.arp.is_empty() {
-                0
-            } else {
-                p.arp[(v.t as f32 / sr * p.arp_rate) as usize % p.arp.len()]
+        let v = &mut voices[vi];
+        v.midi += (v.target - v.midi) * glide_c;
+        let arp = if p.arp.is_empty() {
+            0
+        } else {
+            p.arp[(v.t as f32 / sr * p.arp_rate) as usize % p.arp.len()]
+        };
+        // モジュレーション: [pitch, pw, cutoff, amp, pan, fm, decay, detune, reso, vowel]
+        let mut m = [0f32; 10];
+        for r in &p.mods {
+            let fade = |l: &LfoP| {
+                if l.delay > 0.0 {
+                    (v.t as f32 / (l.delay * sr)).min(1.0)
+                } else {
+                    1.0
+                }
             };
-            // モジュレーション: [pitch, pw, cutoff, amp, pan, fm, decay, detune, reso, vowel]
-            let mut m = [0f32; 10];
-            for r in &p.mods {
-                let fade = |l: &LfoP| {
-                    if l.delay > 0.0 {
-                        (v.t as f32 / (l.delay * sr)).min(1.0)
-                    } else {
-                        1.0
-                    }
-                };
-                let x = match r.src {
-                    Src::Lfo1 => lv[0] * fade(&p.lfo1),
-                    Src::Lfo2 => lv[1] * fade(&p.lfo2),
-                    Src::Env2 => v.env2.level,
-                    Src::Velocity => v.vel,
-                    Src::Keytrack => (v.midi - 60.0) / 12.0,
-                    Src::Random => v.rnd,
-                    Src::Step => step,
-                };
-                m[r.dst as usize] += x * r.depth;
-            }
-            let hz = midi_to_hz(v.midi + arp as f32 + m[0]);
-            if m[7] != 0.0 {
-                let d = p.detune * (1.0 + m[7]).max(0.0);
-                for (i, inc) in v.inc.iter_mut().enumerate().take(n) {
-                    *inc = (hz * (uni_off(p, i, n, d) / 12.0).exp2() / sr).min(0.45);
-                }
-            } else {
-                for i in 0..n {
-                    v.inc[i] = (hz * self.ratios[i] / sr).min(0.45);
-                }
-            }
-            v.base_inc = (hz / sr).min(0.45);
-            v.inc2 = (hz * osc2_ratio / sr).min(0.45);
-            v.sub_inc = hz * 0.5 / sr;
-            let duty = if m[1] != 0.0 {
-                (p.duty + m[1]).clamp(0.05, 0.95)
-            } else {
-                p.duty
+            let x = match r.src {
+                Src::Lfo1 => lv[0] * fade(&p.lfo1),
+                Src::Lfo2 => lv[1] * fade(&p.lfo2),
+                Src::Env2 => v.env2.level,
+                Src::Velocity => v.vel,
+                Src::Keytrack => (v.midi - 60.0) / 12.0,
+                Src::Random => v.rnd,
+                Src::Step => step,
             };
-            if p.pw_steps > 0 {
-                let k = p.pw_steps as f32;
-                v.duty_next = ((duty * k).round() / k)
-                    .clamp(1.0 / k, 1.0 - 1.0 / k)
-                    .clamp(0.05, 0.95);
-            } else {
-                v.duty = duty;
+            m[r.dst as usize] += x * r.depth;
+        }
+        let hz = midi_to_hz(v.midi + arp as f32 + m[0]);
+        if m[7] != 0.0 {
+            let d = p.detune * (1.0 + m[7]).max(0.0);
+            for (i, inc) in v.inc.iter_mut().enumerate().take(n) {
+                *inc = (hz * (uni_off(p, i, n, d) / 12.0).exp2() / sr).min(0.45);
             }
-            v.fm_idx = (p.fm_index + m[5]).max(0.0);
-            if decay_mod {
-                let d = p.decay * m[6].clamp(-6.0, 6.0).exp2();
-                v.amp_c = EnvC::new(p.attack, d, p.sustain, p.release, sr, p.lin);
+        } else {
+            for i in 0..n {
+                v.inc[i] = (hz * ratios[i] / sr).min(0.45);
             }
-            if f.mode != FilterMode::Off {
-                // カットオフの変調 (オクターブ)
-                let oct = f.env * v.fenv.level + f.lfo_depth * self.lfo + m[2];
-                // reso の変調が無ければ m[8] は 0 で、値は前と同じ (Svf::set が 0〜1 に制限する)
-                let q = f.reso + m[8];
-                // フィルタは声の内側のレートで回す
-                let fsr = sr * self.k as f32;
-                match f.mode {
-                    FilterMode::Comb => {
-                        let fc = (f.cutoff * oct.exp2()).clamp(COMB_MIN, fsr * 0.45);
-                        for c in v.cb.iter_mut() {
-                            c.d = fsr / fc;
-                            c.fb = q.clamp(0.0, 1.0) * 0.98;
-                        }
-                    }
-                    // 母音の位置は vowel + 変調、カットオフの変調は全部のフォルマントをずらし、reso は帯域幅 (0.5 で表のまま)
-                    FilterMode::Formant => {
-                        v.fg = set_formants(
-                            &mut v.ff,
-                            f.vowel + m[9],
-                            oct.exp2(),
-                            (1.5 - q).max(0.1),
-                            fsr,
-                        );
-                    }
-                    _ => {
-                        let fc = f.cutoff * oct.exp2();
-                        v.fl.set(fc, q, fsr);
-                        v.fr.set(fc, q, fsr);
+        }
+        v.base_inc = (hz / sr).min(0.45);
+        v.inc2 = (hz * osc2_ratio / sr).min(0.45);
+        v.sub_inc = hz * 0.5 / sr;
+        let duty = if m[1] != 0.0 {
+            (p.duty + m[1]).clamp(0.05, 0.95)
+        } else {
+            p.duty
+        };
+        if p.pw_steps > 0 {
+            let k = p.pw_steps as f32;
+            v.duty_next = ((duty * k).round() / k)
+                .clamp(1.0 / k, 1.0 - 1.0 / k)
+                .clamp(0.05, 0.95);
+        } else {
+            v.duty = duty;
+        }
+        v.fm_idx = (p.fm_index + m[5]).max(0.0);
+        if *decay_mod {
+            let d = p.decay * m[6].clamp(-6.0, 6.0).exp2();
+            v.amp_c = EnvC::new(p.attack, d, p.sustain, p.release, sr, p.lin);
+        }
+        if f.mode != FilterMode::Off {
+            // カットオフの変調 (オクターブ)
+            let oct = f.env * v.fenv.level + f.lfo_depth * *lfo + m[2];
+            // reso の変調が無ければ m[8] は 0 で、値は前と同じ (Svf::set が 0〜1 に制限する)
+            let q = f.reso + m[8];
+            // フィルタは声の内側のレートで回す
+            let fsr = sr * *k as f32;
+            match f.mode {
+                FilterMode::Comb => {
+                    let fc = (f.cutoff * oct.exp2()).clamp(COMB_MIN, fsr * 0.45);
+                    for c in v.cb.iter_mut() {
+                        c.d = fsr / fc;
+                        c.fb = q.clamp(0.0, 1.0) * 0.98;
                     }
                 }
+                // 母音の位置は vowel + 変調、カットオフの変調は全部のフォルマントをずらし、reso は帯域幅 (0.5 で表のまま)
+                FilterMode::Formant => {
+                    v.fg = set_formants(
+                        &mut v.ff,
+                        f.vowel + m[9],
+                        oct.exp2(),
+                        (1.5 - q).max(0.1),
+                        fsr,
+                    );
+                }
+                _ => {
+                    let fc = f.cutoff * oct.exp2();
+                    v.fl.set(fc, q, fsr);
+                    v.fr.set(fc, q, fsr);
+                }
             }
-            if amp_pan {
-                let a = (1.0 + m[3]).max(0.0);
-                let pan = m[4].clamp(-1.0, 1.0);
-                let tg = [a * (1.0 - pan).min(1.0), a * (1.0 + pan).min(1.0)];
+        }
+        if *amp_pan {
+            let a = (1.0 + m[3]).max(0.0);
+            let pan = m[4].clamp(-1.0, 1.0);
+            let tg = [a * (1.0 - pan).min(1.0), a * (1.0 + pan).min(1.0)];
+            if fresh {
+                v.mg = tg;
+                v.mgs = [0.0; 2];
+            } else {
                 for c in 0..2 {
                     v.mgs[c] = (tg[c] - v.mg[c]) / CTRL as f32;
                 }
@@ -1478,6 +1509,71 @@ mod tests {
 
     fn rms(x: &[f32]) -> f32 {
         (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt()
+    }
+
+    /// エンジンと同じ順番 (制御ブロックの頭で control → その位置のノート) で、1 つ目の制御ブロックの位置 at に
+    /// 音 (A2) を置いて 2 ブロック描いた左チャンネル
+    fn head(set: &[(&str, Value)], at: usize) -> Vec<f32> {
+        let mut s = SYNTH.create(&map(set), SR, 7).unwrap();
+        let ctx = |frame: u64| Ctx {
+            sr: SR,
+            spb: SR / 2.0,
+            beat: frame as f64 / (SR / 2.0) as f64,
+            frame,
+        };
+        let (mut l, mut r) = ([0.0; 2 * CTRL], [0.0; 2 * CTRL]);
+        s.control(&ctx(0));
+        s.render(&mut l[..at], &mut r[..at]);
+        s.note_on(1, Some(45.0), 0.8, false, 1000);
+        s.render(&mut l[at..CTRL], &mut r[at..CTRL]);
+        s.control(&ctx(CTRL as u64));
+        s.render(&mut l[CTRL..], &mut r[CTRL..]);
+        l.to_vec()
+    }
+
+    /// 声の頭のサンプルからフィルタと音の高さが効く (次の制御ブロックの頭を待たない)。
+    /// lp は頭の区間が無音でない、hp は低い音を素通ししない。ノートがブロックの頭でも途中でも同じ
+    #[test]
+    fn filter_from_voice_start() {
+        let e = |x: &[f32]| x.iter().map(|v| v * v).sum::<f32>();
+        for at in [0, 11] {
+            let lp = head(
+                &[
+                    ("filter.mode", text("lp")),
+                    ("filter.cutoff", Value::Num(2000.0)),
+                ],
+                at,
+            );
+            assert!(e(&lp[at + 4..CTRL]) > 1e-3, "lp at {at}: {:?}", &lp[..CTRL]);
+            let off = head(&[], at);
+            let hp = head(
+                &[
+                    ("filter.mode", text("hp")),
+                    ("filter.cutoff", Value::Num(4000.0)),
+                ],
+                at,
+            );
+            let (o, h) = (e(&off[at..CTRL]), e(&hp[at..CTRL]));
+            assert!(h < o * 0.3, "hp at {at}: {h} / off {o}");
+            if at == 0 {
+                // ブロックの頭のノートは、control より先にノートを渡したときと同じ音 (音の高さも頭から効く)
+                let set = [
+                    ("filter.mode", text("lp")),
+                    ("filter.cutoff", Value::Num(2000.0)),
+                ];
+                let mut s = SYNTH.create(&map(&set), SR, 7).unwrap();
+                s.note_on(1, Some(45.0), 0.8, false, 1000);
+                s.control(&Ctx {
+                    sr: SR,
+                    spb: SR / 2.0,
+                    beat: 0.0,
+                    frame: 0,
+                });
+                let (mut l, mut r) = ([0.0; CTRL], [0.0; CTRL]);
+                s.render(&mut l, &mut r);
+                assert_eq!(l[..], lp[..CTRL]);
+            }
+        }
     }
 
     /// 譜面の `filter.mode: lp24` が効く (同じカットオフの lp より高域が少ない。2 階差分のエネルギーで比べる)
