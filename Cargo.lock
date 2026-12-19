@@ -996,6 +996,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-maximizer"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-limiter",
+ "ibgm-sdk",
+]
+
+[[package]]
 name = "fx-notepan"
 version = "0.1.0"
 dependencies = [
@@ -1513,6 +1522,7 @@ dependencies = [
  "fx-flanger",
  "fx-haas",
  "fx-hardclip",
+ "fx-maximizer",
  "fx-notepan",
  "fx-ott",
  "fx-phaser",
@@ -1522,6 +1532,7 @@ dependencies = [
  "fx-tremolo",
  "fx-width",
  "ibgm-dsp",
+ "ibgm-limiter",
  "ibgm-sdk",
  "inst-drum",
  "inst-fm4",
@@ -1538,6 +1549,13 @@ version = "0.1.0"
 dependencies = [
  "ibgm-sdk",
  "serde",
+]
+
+[[package]]
+name = "ibgm-limiter"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
 ]
 
 [[package]]

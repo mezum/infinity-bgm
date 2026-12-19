@@ -422,3 +422,41 @@ RMS は 2 小節の平均なので短い音色ほど低い (メタリックス�
 - マルチバンド: 40 Hz・振幅 0.9・`drive` 8・`clean_freq` 200 の出力が `mix: 0` (遅れた全域通過) と 0.002 以内 (全帯域を歪ませると 0.05 より大きく違う)。
 - `ibgm-core` の `fx::tests::multiband_fx_from_yaml` (`saturate` の読み書き)、ネイティブと WASM の一致・材料のハッシュ。
 - 不変: `scripts/baseline.sh compare` が一致 (530 ファイル)。作曲・ジャンル・マスターでは使っていない。
+
+### P3 リミッタ (2026-12-19、#27-4)
+
+足したもの: 新しいプラグイン `maximizer` (`plugins-src/builtin/maximizer`。書き方は [score_format.md](score_format.md) の `maximizer` の行)。既存の音は変わらない。
+
+| 項目 | 中身 |
+|---|---|
+| `ceiling` (-1.0 dBFS) | 天井。4 倍に補間したトゥルーピークを見て天井の 0.3 dB 下を狙い、最後に標本値を天井で切る |
+| `gain` (0 dB) | 入力ゲイン。持ち上げてから天井で抑える (マキシマイザ) |
+| `lookahead` (5 ms、0.1〜50) | 先読み。遅れは `lookahead` + 31 サンプル (4 倍の補間の 32 サンプル − 1)。`latency` で宣言し、描画が揃える |
+| `release` (100 ms) | 戻りの時定数 |
+
+- **issue の確かめ**: issue は「`LookaheadLimiter` はマスター専用」と書くが、ノード配線では `limiter` はふつうのノードで、`lookahead: true` を付ければトラック・バスの途中にも置ける [事実]。
+  足りないのは、作曲の `fx:` の列 (下書きの形) に挿せること・入力ゲイン・先読みとリリースの長さで、プラグインはこの 3 つを埋める。
+  「マスターの `lookahead: true` は eurobeat・uplifting・euphoric・rawstyle だけ」も確かめた (全ジャンル化はあとの段)。
+- **置き場**: `LookaheadLimiter` を `crates/core/src/fx.rs` から新しい小さなクレート `crates/limiter` (`ibgm-limiter`) へ移し、`ibgm-core` は `pub use` で同じ名前を出す。
+  プラグインは `ibgm-core` に依存できない (WASM にできない) ので、同じ中身を二重に持たないためにはどちらかを外に出すしかない。`ibgm-dsp` に置くと全部の WASM の材料 (`.src`) が変わるので
+  (P4 の `ibgm-xover` と同じ理由) 別のクレートにした。先読みとリリースを引数にした `with` を足し、`new` は今までの値 (5 ms・100 ms) で `with` を呼ぶだけ。計算の式と順番は動かしていないので、
+  マスターの音は 1 ビットも同じ (`baseline.sh compare` で確かめた)。
+- **トゥルーピークの見る範囲**: マスターと同じ。4 倍の補間 (`Up4`、21 kHz まで) の点を見て、点の間の山と 21 kHz より上の成分の分として 0.3 dB の余裕を取る
+  (ユーロビート 5 曲を 8 倍で測ると狙いより 0.1〜0.2 dB 高かった、マスターの記録)。標本値は最後に必ず天井で切るので超えない。8 倍・16 倍の補間は入れていない
+  (トラックの途中の天井はマスターの手前の目安で、配信の -1.0 dBTP を守るのはマスターのリミッタ)。
+- `lookahead` と `release` は作るときだけ読む (遅れが曲の途中で変わると揃えられないため。リリースも同じ扱いにして項目の扱いを揃えた)。オートメーションできるのは `ceiling` と `gain`。
+- 左右は同じゲイン (リンク)。マスターと同じで、片側だけ下がって定位が動くのを避ける。
+
+使いどころの値の目安 [推測。聴いて決める]:
+- ドロップのリード・supersaw のバス: `gain` 2〜4 dB・`ceiling` -3〜-1 dB・`release` 50〜100 ms。根拠: 回答 4 の先読みリミッタの値 (先読み 3〜5 ms・リリース 50〜150 ms・天井 -1.0 dBTP)。
+  トラックで深く掛けるとマスターのリミッタと二重に潰れるので、`gain` で削る量は数 dB まで (回答 4 「常に深く掛かりすぎないよう手前の音量で調整」)。
+- ドラムのバス: `release` 30〜60 ms と短く、`gain` 1〜3 dB。先読みを短く (1〜3 ms) すると立ち上がりが少し残る。頭を前に出したいなら手前に `transient` (P6)。
+- 遅れ (48 kHz・5 ms で 271 サンプル) は描画が揃えるので拍はずれない。曲の頭が少し詰まるだけ。
+
+確かめたこと:
+- `fx-maximizer` の単体テスト: 大きい音・標本の間の山 (12 kHz を 45° ずらした振幅 1.6)・急な立ち上がり (0.01 → 8) で、`gain` 6 dB でも標本値は天井以下。
+  天井より下の音は宣言の遅れ (`UP4_DELAY` + 240 − 1 サンプル) だけずれた元の音と 1 ビット同じ。`lookahead` 2 ms で遅れが 32 + 96 − 1。減衰する打音を `gain` 9 dB で持ち上げると RMS が上がり (+2 dB 超え)、ピークは天井以下。
+  ブロックの長さ (1・7・32・128) で出力が 1 ビットも変わらない。
+- `ibgm-core`: `fx::tests::multiband_fx_from_yaml` (`maximizer` の読み書き)、マスターの先読みリミッタの検査 (`lookahead_limiter_holds_true_peak`・`lookahead_limiter_keeps_slow_signals_clean`。移した先を同じテストで)、
+  `wasm::`・`plugins::` (ネイティブと WASM の一致・材料のハッシュ・`static_builtin_lists_all`)。`ibgm-compose` の `static_builtin` (feature `static-builtin`)。
+- 不変: `scripts/baseline.sh compare` が一致 (530 ファイル)。`score_digest` も一致。作曲・ジャンル・マスターでは使っていない。

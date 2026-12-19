@@ -8,11 +8,12 @@ edition = "2024"
 test-util = []
 # 静的な構成 (Web 版、docs/web_player.md の「実装の記録」): 組み込みのプラグインの crate を本体に直接つなぐ (wasmtime・ファイルの .wasm を使わない)。
 # ネイティブの本体・テストでは有効にしない (feature は足し算で統合されるので、Web 版の crate は wasm32 の target の依存から有効にする)
-static-builtin = ["ibgm-sdk/static-builtin", "dep:fx-autopan", "dep:fx-chorus", "dep:fx-comp", "dep:fx-crush", "dep:fx-delay", "dep:fx-drive", "dep:inst-drum", "dep:fx-duck", "dep:fx-eq", "dep:fx-filter", "dep:fx-flanger", "dep:inst-fm4", "dep:fx-haas", "dep:fx-hardclip", "dep:fx-notepan", "dep:fx-ott", "dep:fx-phaser", "dep:fx-reverb", "dep:fx-ringmod", "dep:fx-saturate", "dep:inst-synth", "dep:fx-tremolo", "dep:fx-width"]
+static-builtin = ["ibgm-sdk/static-builtin", "dep:fx-autopan", "dep:fx-chorus", "dep:fx-comp", "dep:fx-crush", "dep:fx-delay", "dep:fx-drive", "dep:inst-drum", "dep:fx-duck", "dep:fx-eq", "dep:fx-filter", "dep:fx-flanger", "dep:inst-fm4", "dep:fx-haas", "dep:fx-hardclip", "dep:fx-maximizer", "dep:fx-notepan", "dep:fx-ott", "dep:fx-phaser", "dep:fx-reverb", "dep:fx-ringmod", "dep:fx-saturate", "dep:inst-synth", "dep:fx-tremolo", "dep:fx-width"]
 
 [dependencies]
 ibgm-sdk.workspace = true
 ibgm-dsp.workspace = true
+ibgm-limiter.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
 # feature static-builtin の組み込みのプラグイン (src/wasm_static.rs の BUILTIN と同じ並び。brake は ibgm-player がつなぐ)
@@ -30,6 +31,7 @@ fx-flanger = { path = "../../plugins-src/builtin/flanger", optional = true }
 inst-fm4 = { path = "../../plugins-src/builtin/fm4", optional = true }
 fx-haas = { path = "../../plugins-src/builtin/haas", optional = true }
 fx-hardclip = { path = "../../plugins-src/builtin/hardclip", optional = true }
+fx-maximizer = { path = "../../plugins-src/builtin/maximizer", optional = true }
 fx-notepan = { path = "../../plugins-src/builtin/notepan", optional = true }
 fx-ott = { path = "../../plugins-src/builtin/ott", optional = true }
 fx-phaser = { path = "../../plugins-src/builtin/phaser", optional = true }
