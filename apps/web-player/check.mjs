@@ -1,5 +1,6 @@
 // Web 版の .wasm を node で動かす確かめ (ブラウザなしで回せる所): 1 曲を作曲 → 描画 → Dj で鳴らし、
-// NaN が無い・無音でない、2 曲目へ繋がる、シークで位置が変わる、ジャンルとシードを指定すると同じ曲を作り直せる (restore)。
+// NaN が無い・無音でない、2 曲目へ繋がる、シークで位置が変わる、ジャンルとシードを指定すると同じ曲を作り直せる (restore)、
+// 次の曲の作り直し (regenerate。つなぎの最中は効かない)、つなぎ方の固定 (set_transition)、ジャンルの説明 (blurb)。
 // 流し方: cargo xtask web && node apps/web-player/check.mjs [target/web-player/infinity-bgm.wasm] [ジャンル]
 import { readFileSync } from "node:fs";
 
@@ -12,10 +13,35 @@ const str = (p, n) => new TextDecoder().decode(new Uint8Array(w.memory.buffer, p
 const status = () => JSON.parse(str(w.status(0), w.out_len()));
 const run = (f) => { try { return f(); } catch (e) { console.error(str(w.panic_msg(), w.panic_len())); throw e; } };
 
+// テーマの色: style.css のカスタムプロパティ (light-dark(ライト, ダーク)) が docs/gui.md の「テーマ」の表 (= apps/player/src/theme.rs) と同じ。
+// 表の名前 `ui.text_muted`・`cue[0]` は --text-muted・--cue-0。Web 版に無い部品の色 (飛ぶ先の線・ミュート中のボタン) だけは無くてよい
+{
+  const css = readFileSync(new URL("web/style.css", import.meta.url), "utf8");
+  const vars = new Map([...css.matchAll(/--([\w-]+):\s*light-dark\((#[0-9a-f]+),\s*(#[0-9a-f]+)\)/g)].map((m) => [m[1], [m[3], m[2]]]));
+  const md = readFileSync(new URL("../../docs/gui.md", import.meta.url), "utf8");
+  const table = md.slice(md.indexOf("## テーマ"), md.indexOf("## 自動更新"));
+  const seen = new Set();
+  for (const row of table.split("\n").filter((l) => l.startsWith("| `"))) {
+    const [name, dark, light] = row.split("|").slice(1, 4).map((c) => [...c.matchAll(/`([^`]+)`/g)].map((m) => m[1]));
+    name.forEach((n, i) => {
+      const v = n.replace(/^ui\./, "").replace(/\[(\d)\]/, "-$1").replaceAll("_", "-");
+      if (["seek-hover", "danger"].includes(v)) return;
+      ok(vars.has(v), `style.css に --${v}`);
+      ok(vars.get(v)[0] === dark[i] && vars.get(v)[1] === light[i], `--${v}: ${vars.get(v)} / 表 ${dark[i]} ${light[i]}`);
+      seen.add(v);
+    });
+  }
+  for (const v of vars.keys()) ok(seen.has(v), `--${v} が表にある`);
+}
+
 ok(Object.keys(WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(path)))).length === 0, "import が 0 個");
 run(() => w.init(0, 1));
 const groups = JSON.parse(str(w.genres(), w.out_len()));
 ok(groups.flatMap((g) => g.genres).length >= 30, "全ジャンル");
+ok(groups.flatMap((g) => g.genres).every((x) => x.blurb), "どのジャンルにも説明がある");
+const kinds = JSON.parse(str(w.transitions(), w.out_len()));
+ok(kinds.length >= 7 && kinds.every((k) => k.name && k.label), "つなぎ方の選択肢");
+const put = (s) => { const b = new TextEncoder().encode(s); const p = w.inbuf(b.length); new Uint8Array(w.memory.buffer, p, b.length).set(b); return b.length; };
 const name = new TextEncoder().encode(genre);
 new Uint8Array(w.memory.buffer, w.inbuf(name.length), name.length).set(name);
 w.set_options(name.length, 99);
@@ -53,9 +79,29 @@ mix(48000);
 const after = status().decks[0].frame;
 ok(after > before + 48000 * 30, `シークで進む (${before} → ${after})`);
 
-// スキップで 2 曲目へ
+// 作り直す: 次の曲 (描きかけ・描き終えた) を捨てて別の曲を作る
+while (!status().b) run(() => w.work(4096));
+const b0 = status().b.title;
+ok(status().regen, "作り直せる");
+run(() => w.regenerate());
+ok(status().b === null, "次の曲を捨てる");
+while (run(() => w.work(1 << 20)) !== 2);
+ok(status().b && status().b.title !== b0, `別の曲になる (${b0} → ${status().b.title})`);
+
+// つなぎ方を固定 (エコーアウト) してスキップ → 予定がその種類。つなぎの最中は作り直せない
+const echo = kinds.find((k) => k.name === "echo_out");
+ok(echo, "エコーアウト");
+run(() => w.set_transition(put(echo.name)));
 const id = status().a.title;
 run(() => w.skip());
+mix(CH);
+ok(status().foot.text.includes(echo.label), `固定したつなぎ方 (${status().foot.text})`);
+for (let i = 0; i < 60 && !status().foot.text.includes("進行中"); i++) mix(CH * 12);
+ok(!status().regen, "つなぎの最中は作り直せない");
+const b1 = status().b?.title;
+run(() => w.regenerate());
+ok(status().b?.title === b1, "つなぎの最中の作り直しは効かない");
+run(() => w.set_transition(put("")));
 for (let i = 0; i < 120 && status().a.title === id; i++) mix(48000);
 ok(status().a.title !== id, "スキップで 2 曲目へ");
 ok(status().done >= 1, "つなぎの数");

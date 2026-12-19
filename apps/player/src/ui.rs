@@ -3618,6 +3618,46 @@ mod tests {
         theme::apply(true);
     }
 
+    /// 「?」の吹き出しの地と文字は、開いたままテーマを切り替えても ui.tooltip / ui.on_tooltip に追従する
+    #[test]
+    fn help_bubble_follows_theme() {
+        let (mut ui, _rx) = start(true);
+        let b = help_buttons();
+        click_at(&mut ui, b[1].0, b[1].1, Modifiers::default());
+        ui.tick(Instant::now());
+        ui.update();
+        let _ = ui.paint(Instant::now());
+        // 本文の文字の祖先で、最初に地の色を持つもの (= 吹き出し)
+        let colors = || {
+            with_doc(|d| {
+                let (mut id, n) = d
+                    .nodes
+                    .iter()
+                    .find(|(_, n)| {
+                        matches!(&n.kind, NodeKind::Text(t) if t.text == "A: いま鳴っている曲")
+                            && n.visible
+                    })
+                    .expect("吹き出し");
+                let fg = n.computed.color;
+                loop {
+                    let n = &d.nodes[id];
+                    if n.computed.background.a > 0.0 {
+                        return (n.computed.background, fg);
+                    }
+                    id = n.parent.expect("地のある祖先");
+                }
+            })
+        };
+        let d = theme::DARK.ui;
+        assert_eq!(colors(), (d.tooltip, d.on_tooltip));
+        theme::apply(false);
+        ui.update();
+        let _ = ui.paint(Instant::now());
+        let l = theme::LIGHT.ui;
+        assert_eq!(colors(), (l.tooltip, l.on_tooltip));
+        theme::apply(true);
+    }
+
     fn genre_tmp(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("infinity-bgm-ui-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
