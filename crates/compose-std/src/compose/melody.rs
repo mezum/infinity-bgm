@@ -2906,8 +2906,7 @@ pub enum DropVary {
 /// 2 回目以降のドロップの主題 (`at` に置いた絶対位置の `line`) の、8 小節ごとの後半 4 小節を、型の重み `kinds` から選んだ形で
 /// 変奏した写しを返す。最初の 2 小節 (フックの頭) と 8 小節目の終止の音の高さは変えない。`upto` より後ろの 8 小節は変えない
 /// (最後のドロップの登り `climb_last_drop` と重ねない)。型は先に 8 小節 2 つ分を引く (変えない所も引く)。
-/// 仕上げ (`tidy`) が直す音が増える・同じ高さが 5 つ続く・主題の最高音を超える (曲の山は最後のドロップに残す)・`lo - 3` より
-/// 下がる・1・3 拍目の頭のコードトーンでない音が増える・5 段以上の跳躍が増える変奏はしない
+/// 仕上げ (`tidy`) が直す音が増える・同じ高さが 5 つ続く・主題の音域を出る (曲の山は最後のドロップに残す。セクション内の音域も広げない)・1・3 拍目の頭のコードトーンでない音が増える・5 段以上の跳躍が増える変奏はしない
 pub fn vary_drop(
     rng: &mut Rng,
     st: &Style,
@@ -2919,6 +2918,7 @@ pub fn vary_drop(
 ) -> Vec<Note> {
     let main = |n: &Note| n.role != Role::Pickup;
     let top = line.iter().filter(|n| main(n)).map(|n| n.step).max();
+    let low = line.iter().filter(|n| main(n)).map(|n| n.step).min();
     let moved = |v: &[Note]| tidy(h, &mut v.to_vec());
     let runs = |v: &[Note]| {
         let mut t = v.to_vec();
@@ -2944,53 +2944,68 @@ pub fn vary_drop(
         if h0 + 8 * BAR > upto {
             continue;
         }
-        let mut v = out.clone();
+        // 候補を順に試し、最初に通るものを使う
+        let mut cands: Vec<Vec<Note>> = vec![];
         match kind {
-            DropVary::Keep => continue,
+            DropVary::Keep => {}
             DropVary::Push => {
+                // 6〜8 小節目の、拍の頭の最初の音を 16 分前へ (前の 16 分でも同じコードか、そのコードの構成音のときだけ)
+                let mut v = out.clone();
                 for b in 5..8 {
                     let t = h0 + b * BAR;
-                    let Some(i) = v.iter().position(|n| main(n) && n.start == t) else {
+                    let Some(i) = (1..v.len()).find(|&i| {
+                        let n = v[i];
+                        main(&n)
+                            && (t..t + BAR).contains(&n.start)
+                            && n.start % (4 * S16) == 0
+                            && v[i - 1].start < n.start - S16
+                            && (h.chord_id(n.start - S16) == h.chord_id(n.start)
+                                || h.is_ct(n.start - S16, n.step))
+                    }) else {
                         continue;
                     };
-                    if i == 0 || v[i - 1].start >= t - S16 {
-                        continue;
-                    }
                     v[i].start -= S16;
                     v[i].len += S16;
                     v[i - 1].len = v[i - 1].len.min(v[i].start - v[i - 1].start);
                 }
+                cands.push(v);
             }
             DropVary::Answer => {
+                // 5〜7 小節目を反行に。合わなければ 1〜2 段ずらした反行も試す
                 let (a, b) = (h0 + 4 * BAR, h0 + 7 * BAR);
-                let idx: Vec<usize> = (0..v.len())
-                    .filter(|&i| main(&v[i]) && (a..b).contains(&v[i].start))
+                let idx: Vec<usize> = (0..out.len())
+                    .filter(|&i| main(&out[i]) && (a..b).contains(&out[i].start))
                     .collect();
-                let Some(p0) = idx.first().map(|&i| v[i].step) else {
-                    continue;
-                };
-                let mut w: Vec<Note> = idx
-                    .iter()
-                    .map(|&i| Note {
-                        step: 2 * p0 - v[i].step,
-                        ..v[i]
-                    })
-                    .collect();
-                fit_range(st, &mut w);
-                refit_line(rng, st, h, &mut w);
-                for (&i, n) in idx.iter().zip(w) {
-                    v[i] = n;
+                if let Some(p0) = idx.first().map(|&i| out[i].step) {
+                    for d in [0, -1, 1, -2, 2] {
+                        let mut w: Vec<Note> = idx
+                            .iter()
+                            .map(|&i| Note {
+                                step: 2 * p0 - out[i].step + d,
+                                ..out[i]
+                            })
+                            .collect();
+                        fit_range(st, &mut w);
+                        refit_line(rng, st, h, &mut w);
+                        let mut v = out.clone();
+                        for (&i, n) in idx.iter().zip(w) {
+                            v[i] = n;
+                        }
+                        cands.push(v);
+                    }
                 }
             }
         }
-        let ok = v != out
-            && moved(&v) <= moved(&out)
-            && !runs(&v)
-            && v.iter().filter(|n| main(n)).map(|n| n.step).max() <= top
-            && v.iter().all(|n| n.step >= st.lo - 3)
-            && off(&v) <= off(&out)
-            && leaps(&v) <= leaps(&out);
-        if ok {
+        let ok = |v: &Vec<Note>| {
+            *v != out
+                && moved(v) <= moved(&out)
+                && !runs(v)
+                && v.iter().filter(|n| main(n)).map(|n| n.step).max() <= top
+                && v.iter().filter(|n| main(n)).map(|n| n.step).min() >= low
+                && off(v) <= off(&out)
+                && leaps(v) <= leaps(&out)
+        };
+        if let Some(v) = cands.into_iter().find(ok) {
             out = v;
         }
     }

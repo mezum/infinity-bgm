@@ -52,6 +52,12 @@ pub const DEF: GenreDef = GenreDef {
             arc: 0.6,
             gap_fill: 0.6,
         },
+        // 2 回目以降のドロップの後半 4 小節を、食いか応答で変える (docs/melody_issues_plan.md M5)
+        drop_vary: &[
+            (crate::compose::melody::DropVary::Keep, 0.2),
+            (crate::compose::melody::DropVary::Push, 0.5),
+            (crate::compose::melody::DropVary::Answer, 0.3),
+        ],
         ..melody::ThemeDef::DEFAULT
     },
     form: FormDef {

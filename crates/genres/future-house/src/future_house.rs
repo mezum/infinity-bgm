@@ -57,6 +57,12 @@ pub const DEF: GenreDef = GenreDef {
         climaxes: &[(0.0, 0.45), (0.25, 0.6), (0.5, 0.85)],
         // 反復の単位を原型の形のまま写す (docs/melody_issues_plan.md M1)
         keep_shape: 0.8,
+        // 2 回目以降のドロップの後半 4 小節を、食いか応答で変える (docs/melody_issues_plan.md M5)
+        drop_vary: &[
+            (crate::compose::melody::DropVary::Keep, 0.2),
+            (crate::compose::melody::DropVary::Push, 0.5),
+            (crate::compose::melody::DropVary::Answer, 0.3),
+        ],
         ..melody::ThemeDef::DEFAULT
     },
     form: FormDef {
