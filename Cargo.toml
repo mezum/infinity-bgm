@@ -22,6 +22,24 @@ dj-brake = { path = "plugins-src/builtin/brake" }
 serde = { version = "1.0.230", features = ["derive"] }
 serde-saphyr = "3.1.0"
 
+# Web 版の .wasm (`cargo xtask web` だけが使う。docs/web_player.md の 19 章)。ネイティブの release は変えない。
+# 描画 (ibgm-core・プラグイン・DSP) は速さが要るので 3 のまま、作曲 (1 曲に一瞬) と外部の crate (YAML・serde) だけ "z"。
+# ジャンルの crate (genre-*) も "z" にする: 数が多いので xtask が crates/genres/ から `--config` で足す。
+# lto の最適化の水準はリンクする crate (infinity-bgm-web) のものになるので、それは 3 のまま (z にすると描画が遅くなる)
+[profile.web]
+inherits = "release"
+lto = "fat"
+codegen-units = 1
+
+[profile.web.package."*"]
+opt-level = "z"
+
+[profile.web.package.ibgm-compose]
+opt-level = "z"
+
+[profile.web.package.ibgm-compose-std]
+opt-level = "z"
+
 # GUI (AntiWebUI) が使う wgpu のフォーク。Windows (DX12 の adapter_filter) では必須、macOS では無くてもビルドできる。
 # AntiWebUI 本体の Cargo.lock は利用側に効かないので rev で固定する (docs/antiwebui.md)。
 # rev を変えたら `cargo update -p wgpu` で lock を切り替えること (しないと黙って無視される)。

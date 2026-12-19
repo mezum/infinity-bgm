@@ -12,7 +12,7 @@
 //! `cargo xtask dist [DIR]`: `cargo build --release` して、配布物 (実行ファイル + 横の plugins/) を DIR (既定 target/dist) に作る
 //! `cargo xtask live [--interval 分] [--upstream REF] [-- アプリの引数...]`: 自動更新して動かし続ける監視 (`cargo live` の中身。live.rs)
 //! `cargo xtask web`: Web 版 (apps/web-player) を wasm32 でビルドし、サイトへ写すファイルだけを target/web-player/ に置く
-//!   (docs/web_player.md の 16 章)。wasm-opt があれば使う (無ければそのまま)
+//!   (docs/web_player.md の 16 章)。profile は web (Cargo.toml。19 章)、wasm-opt があれば使う (無ければそのまま)
 //! `cargo xtask serve [--port N] [--interval 分] [--upstream REF]`: Web 版を手元で配信し、更新を取り込んで作り直す (`cargo web` の中身。serve.rs)
 //! `cargo xtask wavdiff A.wav B.wav`: 2 つの WAV の差の大きさと位置 (wavdiff.rs。描画の変更の前後を比べる)
 
@@ -192,6 +192,20 @@ fn dist(dir: Option<PathBuf>) -> Result<(), String> {
     Ok(())
 }
 
+/// `crates/genres/{名前}/` の crate `genre-{名前}` を "z" で組む `--config` (Web 版の profile)
+fn genre_size_flags(root: &Path) -> Result<Vec<String>, String> {
+    let mut v = vec![];
+    for e in std::fs::read_dir(root.join("crates/genres")).map_err(io)? {
+        let name = e.map_err(io)?.file_name();
+        v.push("--config".into());
+        v.push(format!(
+            "profile.web.package.\"genre-{}\".opt-level=\"z\"",
+            name.to_string_lossy()
+        ));
+    }
+    Ok(v)
+}
+
 /// Web 版: target/web-player/ に index.html・style.css・player.js・worker.js・worklet.js・wave.js・infinity-bgm.wasm・LICENSES.txt。
 /// RUSTFLAGS (simd128) がプラグインの wasm32 のビルドと違うので、作り直しを繰り返さないよう target/web-build で組む。
 /// ファイル名は固定で、読み込みに `?v=<中身のハッシュ>` を付ける (`__VERSION__` を置き換える。サイトのキャッシュの設定に頼らない)
@@ -205,9 +219,11 @@ fn web() -> Result<(), String> {
             "RUSTFLAGS",
             format!("{} -C target-feature=+simd128", remap_flags(&root)),
         )
-        .args(["build", "--release", "--target", "wasm32-unknown-unknown"])
+        .args(["build", "--profile", "web", "--target", "wasm32-unknown-unknown"])
         .args(["-p", "infinity-bgm-web", "--target-dir"])
         .arg(&build)
+        // ジャンルの crate も作曲と同じく "z" (ルートの Cargo.toml の profile.web。数が多いのでフォルダから足す)
+        .args(genre_size_flags(&root)?)
         .status()
         .map_err(io)?
         .success();
@@ -221,7 +237,7 @@ fn web() -> Result<(), String> {
         std::fs::remove_dir_all(&out).map_err(io)?;
     }
     std::fs::create_dir_all(&out).map_err(io)?;
-    let built = build.join("wasm32-unknown-unknown/release/infinity_bgm_web.wasm");
+    let built = build.join("wasm32-unknown-unknown/web/infinity_bgm_web.wasm");
     let wasm = out.join("infinity-bgm.wasm");
     // wasm-opt (binaryen) は入っていれば使う。無い・失敗したらそのまま写す
     let opt = Command::new("wasm-opt")
