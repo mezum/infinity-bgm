@@ -12,13 +12,17 @@
 //! バス (`buses`、docs/node_graph.md 8.1 の `b.bus`): `verb` は `verb` (mixer) → `verb/fx0`〜 → `verb/fader` で、マスターの mixer へ。
 //! mixer の入力は `from` のトラックの fader (そのトラックはマスターへ行かない) の後に、`sends` のトラックの `<トラック>/send<k>`
 //! (fader の後の gain。k はトラックごとにバスの順・送りの順に 0 から)。グループはバスの名前。
+//!
+//! オシレータの差し込み (`oscs`、docs/osc_plugin.md 2.7): トラック `lead` のシンセの差し込み口 `osc`・`osc2`・`sub` に差すノードは
+//! `lead/osc`・`lead/osc2`・`lead/sub` (`lead/inst` の後ろ) で、`lead/inst` の `in:` に `notes` に続けて差し込み口の順に書く。
+//! オートメーションは トラックの clips に `param: <差し込み口>.<パラメータ>` (例 `osc.position`)。
 
 use crate::fx::{FxSpec, num_index};
 use crate::render::{Target, parse_target};
 use crate::score::{
     ChordProg, Clip, GenreId, Instrument, KeyChange, MeterChange, MoodInfo, Node, NodeKind,
-    Placement, PortRef, Score, Section, TempoChange, default_meter, flow_drum, flow_items,
-    is_default, one,
+    Placement, PluginNode, PortRef, Score, Section, TempoChange, default_meter, flow_drum,
+    flow_items, is_default, one,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -58,8 +62,48 @@ pub struct Draft {
     /// バス (トラックの音をまとめてチェーンを掛け、マスターへ)。無ければ書かない
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub buses: Vec<Bus>,
+    /// シンセの差し込み口に差すオシレータ (トラックごとに 1 つまで)。無ければ書かない (今のシンセのまま)
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        serialize_with = "flow_items"
+    )]
+    pub oscs: Vec<Osc>,
     #[serde(default)]
     pub master: Master,
+}
+
+/// トラック `track` のシンセの差し込み口 (`osc`・`osc2`・`sub`) に差すオシレータのノード (組み込みの `wavetable` か、
+/// 第三者の `作者/名前`)。書かない差し込み口はシンセの組み込みのオシレータのまま。差すとシンセの内側は 4 倍のレート (O14)
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Osc {
+    pub track: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub osc: Option<PluginNode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub osc2: Option<PluginNode>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sub: Option<PluginNode>,
+}
+
+impl Osc {
+    /// 差したノードを差し込み口の順に (差し込み口の名前, ノード)
+    pub fn slots(&self) -> impl Iterator<Item = (&'static str, &PluginNode)> {
+        [("osc", &self.osc), ("osc2", &self.osc2), ("sub", &self.sub)]
+            .into_iter()
+            .filter_map(|(k, n)| Some((k, n.as_ref()?)))
+    }
+
+    /// 差し込み口の欄 (`osc`・`osc2`・`sub` 以外は None)
+    pub fn slot_mut(&mut self, name: &str) -> Option<&mut Option<PluginNode>> {
+        match name {
+            "osc" => Some(&mut self.osc),
+            "osc2" => Some(&mut self.osc2),
+            "sub" => Some(&mut self.sub),
+            _ => None,
+        }
+    }
 }
 
 /// バス: 入力を足してエフェクトの列・音量・パンを掛け、マスターへ送る
@@ -171,6 +215,7 @@ impl Draft {
         }
         self.buses
             .retain(|b| !b.from.is_empty() || !b.sends.is_empty());
+        self.oscs.retain(|o| has(&self.tracks, &o.track));
         let names: Vec<String> = self.buses.iter().map(|b| b.name.clone()).collect();
         for t in &mut self.tracks {
             t.clips.retain(|c| {
@@ -295,6 +340,27 @@ impl Draft {
             )?;
         }
         h.check_placements(&self.master.clips, "master", true, "param")?;
+        for (oi, o) in self.oscs.iter().enumerate() {
+            let at = format!("oscs[{oi}] ({})", o.track);
+            match self.tracks.iter().find(|t| t.name == o.track) {
+                None => return Err(format!("{at}: トラック '{}' がありません", o.track)),
+                Some(Track {
+                    inst: Instrument::Synth(_),
+                    ..
+                }) => {}
+                Some(_) => {
+                    return Err(format!(
+                        "{at}: オシレータを差せるのはシンセ (type: synth) のトラックだけです"
+                    ));
+                }
+            }
+            if self.oscs[..oi].iter().any(|x| x.track == o.track) {
+                return Err(format!(
+                    "{at}: トラック '{}' のオシレータが 2 か所に書いてあります (1 つにまとめてください)",
+                    o.track
+                ));
+            }
+        }
         let mut routed = HashMap::new();
         for (bi, b) in self.buses.iter().enumerate() {
             let at = format!("buses[{bi}] ({})", b.name);
@@ -417,8 +483,9 @@ impl Draft {
                 .filter(|x| x.1.0 == name)
                 .map(|(i, x)| (x.1, send_id(name, i)))
                 .collect();
+            let osc = self.oscs.iter().find(|o| o.track == name);
             let (clips, routes) =
-                route_lanes(&t.clips, &t.fx, Some(&t.inst), name, &path, &my_sends)?;
+                route_lanes(&t.clips, &t.fx, Some(&t.inst), osc, name, &path, &my_sends)?;
             let mut push = |nid: String, kind: NodeKind, ins: Vec<(String, PortRef)>| {
                 let auto = auto_of(&routes, &nid, name);
                 nodes.push(Node {
@@ -430,11 +497,13 @@ impl Draft {
                 });
             };
             push(name.into(), NodeKind::Track { clips }, vec![]);
-            push(
-                id("inst"),
-                NodeKind::Inst(t.inst.clone()),
-                vec![("notes".into(), PortRef::to(name))],
-            );
+            let slots: Vec<_> = osc.into_iter().flat_map(Osc::slots).collect();
+            let mut ins = vec![("notes".into(), PortRef::to(name))];
+            ins.extend(slots.iter().map(|&(k, _)| (k.into(), PortRef::to(id(k)))));
+            push(id("inst"), NodeKind::Inst(t.inst.clone()), ins);
+            for (k, n) in slots {
+                push(id(k), NodeKind::Plugin(n.clone()), vec![]);
+            }
             let mut prev = id("inst");
             if has_input(t) {
                 push(
@@ -484,7 +553,7 @@ impl Draft {
                 ));
             }
             let lanes = format!("{g}/clips");
-            let (clips, routes) = route_lanes(&b.clips, &b.fx, None, g, &path, &[])?;
+            let (clips, routes) = route_lanes(&b.clips, &b.fx, None, None, g, &path, &[])?;
             let mut push = |nid: String, kind: NodeKind, ins: Vec<(String, PortRef)>| {
                 let auto = auto_of(&routes, &nid, &lanes);
                 nodes.push(Node {
@@ -539,7 +608,7 @@ impl Draft {
         // マスター
         let m = &self.master;
         let g = MASTER;
-        let (clips, routes) = route_lanes(&m.clips, &m.fx, None, MASTER, "master", &[])?;
+        let (clips, routes) = route_lanes(&m.clips, &m.fx, None, None, MASTER, "master", &[])?;
         let mut push = |nid: &str, kind: NodeKind, ins: Vec<(String, PortRef)>| {
             let auto = auto_of(&routes, nid, MASTER_CLIPS);
             nodes.push(Node {
@@ -620,7 +689,7 @@ impl Draft {
             if let Some(a) = seen.insert(&n.id, n) {
                 return Err(format!(
                     "{}: トラック名から作るノードの ID '{}' が {} のノードの ID と重なるので、このトラック名は使えません。\
-                     トラック名 x からは x・x/inst・x/input・x/fx0〜・x/fader・x/send0〜、バス x からは x・x/fx0〜・x/fader の ID を作るので、\
+                     トラック名 x からは x・x/inst・x/osc・x/osc2・x/sub・x/input・x/fx0〜・x/fader・x/send0〜、バス x からは x・x/fx0〜・x/fader の ID を作るので、\
                      重ならない名前にしてください",
                     owner(n),
                     n.id,
@@ -707,6 +776,9 @@ impl Draft {
                             }
                             return match role {
                                 "inst" | "fader" => port.clone(),
+                                "osc" | "osc2" | "sub" if matches!(n.kind, NodeKind::Plugin(_)) => {
+                                    format!("{role}.{port}")
+                                }
                                 "input" => "input".into(),
                                 "gain" => "volume".into(),
                                 _ => format!("fx.{}.{port}", role.trim_start_matches("fx")),
@@ -794,7 +866,7 @@ impl Draft {
                 clips: clips_of(&format!("{g}/clips")),
             });
         }
-        let mut tracks = vec![];
+        let (mut tracks, mut oscs) = (vec![], vec![]);
         for n in &s.nodes {
             if !matches!(n.kind, NodeKind::Track { .. }) || n.id != n.group || n.group == MASTER {
                 continue;
@@ -806,6 +878,31 @@ impl Draft {
             let Some(&NodeKind::Fader { volume, pan }) = get(&format!("{g}/fader")) else {
                 return Err(miss(&format!("{g}/fader")));
             };
+            let mut osc = Osc {
+                track: g.into(),
+                ..Osc::default()
+            };
+            for (port, r) in &by_id[format!("{g}/inst").as_str()].ins {
+                let Some(slot) = osc.slot_mut(port) else {
+                    continue;
+                };
+                match get(&r.node) {
+                    Some(NodeKind::Plugin(p))
+                        if r.node == format!("{g}/{port}") && r.out.is_none() =>
+                    {
+                        *slot = Some(p.clone())
+                    }
+                    _ => {
+                        return Err(format!(
+                            "'{g}/inst' の差し込み口 {port} の '{}' が下ろしの慣習の形 ('{g}/{port}' の登録簿のノード) ではありません",
+                            r.node
+                        ));
+                    }
+                }
+            }
+            if osc.slots().next().is_some() {
+                oscs.push(osc);
+            }
             tracks.push(Track {
                 name: g.into(),
                 inst: inst.clone(),
@@ -835,6 +932,7 @@ impl Draft {
             clips: s.clips.clone(),
             tracks,
             buses,
+            oscs,
             master: Master {
                 volume,
                 ceiling,
@@ -859,6 +957,7 @@ fn route_lanes(
     clips: &[Placement],
     fx: &[FxSpec],
     inst: Option<&Instrument>,
+    osc: Option<&Osc>,
     g: &str,
     path: &str,
     sends: &[(&str, String)],
@@ -874,7 +973,21 @@ fn route_lanes(
         };
         let at = format!("{path}.clips[{pi}]");
         let to = |node: &str, port: &str| Some((node.to_string(), port.to_string()));
-        let (name, to): (String, _) = if let Some(bus) = param.strip_prefix("send.") {
+        // 差し込んだオシレータのパラメータ (`osc.position` など)
+        let slot = param.split_once('.').and_then(|(k, n)| {
+            let (k, node) = osc?.slots().find(|x| x.0 == k)?;
+            Some((k, n, node))
+        });
+        let (name, to): (String, _) = if let Some((k, n, node)) = slot {
+            if num_index(node.kind.params(), n).is_none() {
+                return Err(format!(
+                    "{at}: param '{param}': {} に数値のパラメータ '{n}' はありません",
+                    node.kind.name()
+                ));
+            }
+            // 出力の名前はシンセのパラメータ (`osc2_level` など) と重ならないように `in_` を付ける
+            (format!("in_{k}_{n}"), to(k, n))
+        } else if let Some(bus) = param.strip_prefix("send.") {
             let Some((_, id)) = sends.iter().find(|x| x.0 == bus) else {
                 return Err(format!(
                     "{at}: param '{param}': このトラックはバス '{bus}' へ送っていません (buses の sends に書いてください)"
@@ -966,20 +1079,113 @@ mod tests {
         assert!(e.contains("'fx.0.hp'") && e.contains("'fx.eq.hp'"), "{e}");
     }
 
-    /// 下ろした譜面を作曲のまとまりに戻して下ろし直すと同じ (examples すべて。手で配線した osc_io.yaml・wavetable.yaml は下ろしの形でないので除く)
+    /// 下ろした譜面を作曲のまとまりに戻して下ろし直すと同じ (examples すべて。手で配線した osc_io.yaml は下ろしの形でないので除く)
     #[test]
     fn lift_roundtrip() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
         for e in std::fs::read_dir(dir).unwrap() {
             let path = e.unwrap().path();
-            if path.extension().is_some_and(|x| x == "yaml")
-                && !path.ends_with("osc_io.yaml")
-                && !path.ends_with("wavetable.yaml")
-            {
+            if path.extension().is_some_and(|x| x == "yaml") && !path.ends_with("osc_io.yaml") {
                 let s = Score::from_yaml(&std::fs::read_to_string(&path).unwrap()).unwrap();
                 let d = Draft::lift(&s).unwrap_or_else(|e| panic!("{path:?}: {e}"));
                 assert_eq!(d.lower().unwrap(), s, "{path:?}");
             }
+        }
+    }
+
+    /// オシレータの差し込み (`oscs`): `<トラック>/osc`・`/sub` のノードと `inst` の `in:`、位置のオートメーションは差したノードへ、
+    /// 戻して下ろし直すと同じ (YAML も)。書かなければ下ろした譜面に何も足さない。誤りの文言
+    #[test]
+    fn oscs_lower_and_lift() {
+        let head = "title: t\ngenre: pianohouse\nbars: 1\ntempo: [{ at: 1, bpm: 120 }]\nkey: [{ at: 1, root: C, scale: major }]\n\
+                    clips: { n: { notes: \"1\" }, e: { env: 0=1 4=0 } }\n";
+        let tracks = "tracks:\n\
+             - { name: a, inst: { type: synth, mods: [{ src: lfo1, dst: osc1, depth: 0.5 }] }, \
+             clips: [{ clip: n, at: 1 }, { clip: e, at: 1, param: osc.position }, { clip: e, at: 1, param: filter.cutoff }] }\n\
+             - { name: b, inst: { type: synth }, clips: [{ clip: n, at: 1 }] }\n\
+             - { name: k, inst: { type: drum, kind: kick } }\n";
+        let osc = "- { track: a, osc: { type: wavetable, table: growl }, sub: { type: wavetable, table: vowel, position: 0.25 } }";
+        let lower = |tracks: &str, oscs: &str| {
+            Draft::from_yaml(&format!("{head}{tracks}oscs:\n{oscs}\n")).and_then(|d| d.lower())
+        };
+        let d = Draft::from_yaml(&format!("{head}{tracks}oscs:\n{osc}\n")).unwrap();
+        let s = d.lower().unwrap();
+        let node = |id: &str| {
+            s.nodes
+                .iter()
+                .find(|n| n.id == id)
+                .unwrap_or_else(|| panic!("{id}"))
+        };
+        let ins: Vec<_> = node("a/inst")
+            .ins
+            .iter()
+            .map(|(p, r)| format!("{p}={}", r.node))
+            .collect();
+        assert_eq!(ins, ["notes=a", "osc=a/osc", "sub=a/sub"]);
+        let ids: Vec<_> = s.nodes.iter().map(|n| n.id.as_str()).take(5).collect();
+        assert_eq!(ids, ["a", "a/inst", "a/osc", "a/sub", "a/fader"]);
+        assert!(matches!(&node("a/osc").kind, NodeKind::Plugin(p) if p.kind.name() == "wavetable"));
+        assert_eq!(
+            node("a/osc").auto,
+            [("position".into(), PortRef::out("a", "in_osc_position"))]
+        );
+        assert_eq!(node("a/inst").auto[0].0, "filter.cutoff");
+        assert!(node("a/sub").auto.is_empty() && node("a/sub").group == "a");
+        assert_eq!(node("b/inst").ins.len(), 1);
+        // 戻して下ろし直すと同じ、YAML を読み直しても同じ
+        let back = Draft::lift(&s).unwrap();
+        assert_eq!(back, d);
+        assert_eq!(back.lower().unwrap(), s);
+        assert_eq!(Draft::from_yaml(&d.to_yaml().unwrap()).unwrap(), d);
+        assert_eq!(Score::from_yaml(&s.to_yaml().unwrap()).unwrap(), s);
+        // 差さない (oscs が空) なら書き出しにも出ず、下ろした譜面は今のまま (差し込みの無いトラックと同じ)
+        let plain = tracks.replace("{ clip: e, at: 1, param: osc.position }, ", "");
+        let mut d0 = Draft::from_yaml(&format!("{head}{plain}")).unwrap();
+        assert!(!d0.to_yaml().unwrap().contains("oscs"));
+        let s0 = d0.lower().unwrap();
+        d0.oscs = d.oscs.clone();
+        let s1 = d0.lower().unwrap();
+        assert_eq!(s0.nodes.len() + 2, s1.nodes.len());
+        // 誤り
+        for (t, o, want) in [
+            (
+                tracks,
+                "- { track: x, osc: { type: wavetable } }",
+                "トラック 'x' がありません",
+            ),
+            (
+                tracks,
+                "- { track: a, osc: { type: wavetable } }\n- { track: a, sub: { type: wavetable } }",
+                "2 か所",
+            ),
+            (
+                tracks,
+                "- { track: k, osc: { type: wavetable } }",
+                "シンセ (type: synth) のトラックだけ",
+            ),
+            (
+                tracks,
+                "- { track: a, osc: { type: wavetable, pos: 1 } }",
+                "unknown field `pos`",
+            ),
+            (
+                tracks,
+                "- { track: a, osc: { type: eq } }",
+                "'eq' は登録簿のノードではありません",
+            ),
+            (
+                &tracks.replace("osc.position", "osc.size"),
+                "- { track: a, osc: { type: wavetable } }",
+                "wavetable に数値のパラメータ 'size' はありません",
+            ),
+            (
+                tracks,
+                "- { track: b, osc: { type: wavetable } }",
+                "osc.position",
+            ),
+        ] {
+            let e = lower(t, o).unwrap_err();
+            assert!(e.contains(want), "{o}: {e}");
         }
     }
 

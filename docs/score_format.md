@@ -325,6 +325,17 @@ nodes:
 | `synth/osc`・`synth/osc2`・`synth/sub` | `osc` などシンセと同じ名前 | 組み込みの 10 種 (差さないときと同じ音) |
 | 第三者の `作者/名前` | プラグインによる | 見本 `example/tables/organ` (表を書くだけのもの)、`example/basic/sine` |
 
+配線にする前の形 (`tracks:` の譜面・作曲のまとまり `Draft`) では、トップレベルの `oscs` に書く (トラックごとに 1 項目。差し込み口 `osc`・`osc2`・`sub` はどれも省略可)。
+差したノードのパラメータのオートメーションは、トラックの `clips` に `param: <差し込み口>.<名前>` (例 `osc.position`)。
+下ろすと上の形 (`<トラック>/osc` などのノードと `<トラック>/inst` の `in:`) になる。`oscs` を書かなければ今のシンセのまま。
+
+```yaml
+tracks:
+  - { name: bass, inst: { type: synth, mods: [{src: lfo1, dst: osc1, depth: 0.45}] }, clips: [{clip: bass, at: 1}, {clip: wt, at: 1, param: osc.position}] }
+oscs:
+  - { track: bass, osc: { type: wavetable, table: growl, position: 0.5 } }
+```
+
 **bundle の外でオシレータを使う**: `voices` → `osc-in` → オシレータ → `osc-out`。`[番号]` を書かずに番号の長さが 1 でない入力 (`inc` など) を書くと、
 番号ごとにつながり (`inc[j] ← 相手:inc[j]`)、声・ユニゾンの数 (`voices`・`lanes`) はつなぐ相手の長さから決まる (長さが合わない配線はエラー)。見本は `examples/osc_io.yaml`。
 
