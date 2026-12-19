@@ -8,6 +8,12 @@ const KEY = "infinity-bgm/web-player";
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ volume: saved.volume, genres: saved.genres })); } catch {} };
+// 開発用サーバ (cargo web) の再読み込みが使う口。サイトに置いたページでは誰も触らない (ふだんは音量とジャンルの選択だけが戻る):
+// restore = 開き直したときの続き (ここで 1 回だけ読む)、state() = 続きに要るもの、isPlaying()、onBoundary = 曲の切れ目で呼ぶ
+const hook = (globalThis.infinityBgm ??= {});
+const restore = hook.restore;
+delete hook.restore;
+if (restore) Object.assign(saved, { volume: restore.volume, genres: restore.genres });
 
 let groups = [];
 let enabled = new Set(saved.genres || []); // 空 = 全ジャンル (デスクトップ版と同じ)
@@ -18,7 +24,13 @@ const canWave = "transferControlToOffscreen" in HTMLCanvasElement.prototype;
 const worker = new Worker(url("worker.js"));
 const seed = crypto.getRandomValues(new Uint32Array(2));
 const mood = () => ($("moodAuto").checked ? 99 : Number($("mood").value));
-worker.postMessage({ type: "init", wasm: url("infinity-bgm.wasm"), seed: [seed[0], seed[1]], genres: [...enabled], mood: mood() });
+if (restore) {
+  $("moodAuto").checked = restore.mood === 99;
+  if (restore.mood !== 99) $("mood").value = restore.mood;
+}
+// 再読み込みの前の曲を、同じジャンル・シード・明るさで作り直して最初に鳴らす
+const first = restore?.seed != null ? { genre: restore.genre, seed: restore.seed } : undefined;
+worker.postMessage({ type: "init", wasm: url("infinity-bgm.wasm"), seed: [seed[0], seed[1]], genres: [...enabled], mood: mood(), restore: first });
 const sendOptions = () => worker.postMessage({ type: "options", genres: [...enabled], mood: mood() });
 
 // 波形の並び (wave.js と同じ): デッキごとに拡大波形と全体波形 (高さ 14 px)。デッキの中の間 4 px、デッキどうし 8 px
@@ -44,7 +56,7 @@ $("volume").oninput = () => {
 };
 
 // AudioContext はクリックの中で作る (自動再生の制限)。描画は 48 kHz 固定
-$("play").onclick = async () => {
+async function togglePlay() {
   if (!ctx) {
     ctx = new AudioContext({ sampleRate: 48000, latencyHint: "playback" });
     ctx.resume();
@@ -65,7 +77,14 @@ $("play").onclick = async () => {
   node.port.postMessage({ playing });
   worker.postMessage({ type: "playing", v: playing });
   $("playIcon").firstElementChild.setAttribute("d", playing ? PAUSE : PLAY);
-};
+}
+$("play").onclick = togglePlay;
+hook.isPlaying = () => playing;
+hook.state = () => ({ genre: st?.a?.id, seed: st?.a?.seed, mood: mood(), playing, volume: Number($("volume").value), genres: [...enabled] });
+if (restore?.playing) {
+  // 再読み込みの前に鳴っていた: 続けて鳴らす。ブラウザが操作なしの再生を止めたら止まった状態に戻す (再生ボタン 1 回で続く)
+  togglePlay().then(() => setTimeout(() => { if (playing && ctx?.state !== "running") togglePlay(); }, 500));
+}
 $("skip").onclick = () => worker.postMessage({ type: "skip" });
 
 // ---- 明るさ (スライダー + おまかせ。おまかせの間はスライダーを薄く、動かすとおまかせが外れる) ----
@@ -199,8 +218,11 @@ function changed() {
 }
 
 // ---- 状態の表示 ----
+let done = null; // 終わったつなぎの数 (増えたら曲の切れ目)
 function show(s) {
   st = s;
+  if (done !== null && s.done > done) hook.onBoundary?.();
+  done = s.done;
   globalThis.infinityBgmStatus = s; // 確かめ用 (開発者ツールで状態と音切れの数 underruns を見る)
   const a = s.a, b = s.b;
   $("aTitle").textContent = a ? a.title : "-";

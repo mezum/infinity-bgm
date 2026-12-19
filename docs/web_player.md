@@ -423,7 +423,7 @@ Worker で (外せる形)、保存は音量とジャンルの選択だけ。画�
 | ファイル (apps/web-player/) | 中身 |
 |---|---|
 | `Cargo.toml` | crate `infinity-bgm-web` (cdylib)。依存は `[target.'cfg(target_arch = "wasm32")'.dependencies]` だけ (`ibgm-core` の `static-builtin`、`ibgm-player` は既定の feature なし)。ネイティブでは空の crate になり、ルートの `cargo build`・`cargo test` に影響しない |
-| `src/lib.rs` | 素の `extern "C"` の export: `init`・`inbuf`・`out_len`・`genres`・`set_options`・`work`・`progress`・`need_in`・`mix`・`skip`・`seek`・`status`・`wave`・`wave_len`・`wave_marks`・`panic_msg`・`panic_len`・`sample_rate`。import は 0 個 |
+| `src/lib.rs` | 素の `extern "C"` の export: `init`・`inbuf`・`out_len`・`genres`・`set_options`・`restore`・`work`・`progress`・`need_in`・`mix`・`skip`・`seek`・`status`・`wave`・`wave_len`・`wave_marks`・`panic_msg`・`panic_len`・`sample_rate`。import は 0 個 |
 | `web/index.html`・`style.css`・`player.js` | 画面 (16.4) |
 | `web/worker.js` | wasm を読み、描画とミキサーの番を回す (16.2) |
 | `web/worklet.js` | AudioWorkletProcessor |
@@ -466,7 +466,8 @@ cargo xtask web          # target/web-player/ にコピーすべきファイル�
 - 読み込みはすべて相対パスで、`?v=<中身のハッシュ>` を付ける (サイトのキャッシュの設定に頼らない。`__VERSION__` を xtask が置き換える)。
   `.wasm` は `fetch` → `WebAssembly.instantiate` で読むので、サーバーの MIME (`application/wasm`) に頼らない。`.js` は JavaScript の MIME で配られる前提。
 - コピー: `target/web-player/` の中身をサイトの好きなフォルダ (サブディレクトリでよい) に写すだけ。COOP/COEP のヘッダは要らない。
-- 手元で開く: `python3 -m http.server -d target/web-player 8000` → `http://localhost:8000/` (`file://` では Worker が読めない)。
+- 手元で開く: `cargo web` (17 章)。`python3 -m http.server -d target/web-player 8000` → `http://localhost:8000/` でもよい (`file://` では Worker が読めない)。
+- 作り直しは別の場所 (`target/web-player.new`) に作ってから入れ替える (配信中に欠けたファイルを返さないため。無いのは 2 つの rename の間だけ)。
 
 ### 16.4 画面 (デスクトップ版との対応)
 
@@ -501,3 +502,34 @@ cargo xtask web          # target/web-player/ にコピーすべきファイル�
 - シークできるのは再生中の曲の、描き終えた範囲の中だけ (次の曲・前の曲へは行けない)。
 - 1 曲 5 分で PCM が約 115 MB。再生中 + 次 + 描きかけで数百 MB の wasm のメモリを使う (7 章)。
 - 表示の位置はブラウザより先の出力の遅延を含まない (表示がわずかに早い)。
+
+## 17. 手元で配って作り直す `cargo web` (2026-12-19)
+
+```sh
+cargo web                       # ビルド → http://127.0.0.1:8000/ で配る → 10 分ごとに上流を確認し、変わったら作り直す
+cargo web --port 8080 --interval 5 --upstream origin/main
+```
+
+- 中身は `cargo xtask serve` (`crates/xtask/src/serve.rs`)。依存は std だけ (`TcpListener`、接続ごとにスレッド)。待ち受けは `127.0.0.1` だけ。
+  配るのは `target/web-player/` の静的ファイル (GET だけ。`.wasm` は `application/wasm`、`.js` は `text/javascript`。`..` などパスの外へ出るものは 403)。
+  `Cache-Control: no-store`。`cargo xtask web` (ビルドだけ) はそのまま。
+- 作り直しは `cargo live` の監視 (`live.rs` の `Live`) をそのまま使う: 起動の直後と `--interval` 分ごと (端末で `r` + Enter でいますぐ) に
+  上流 (`--upstream`、既定 `@{u}`) を `git fetch` し、早送りで取り込めたらビルドする。違いはビルドが `cargo xtask web` と同じもの (動いている xtask を呼ぶ) で、
+  アプリを起動し直さないことだけ (`Live::run_app = false`)。**手元のファイルを書き換えただけでは作り直さない** (上流の更新が対象。手で作り直すなら別の端末で `cargo xtask web`。配信中のページはそれも拾う)。
+- 再読み込み (hot reload): 開発用サーバは `/__version` でいまの版 (`index.html` の `?v=` のハッシュ) を返し、`index.html` を返すときだけ小さなスクリプトを
+  `</body>` の前に差し込む。**生成物 (`target/web-player/`) には入らない** (テスト `serve::tests::built_site_has_no_dev_hooks`)。
+  - スクリプトは 1 秒ごとに `/__version` を見る。版が変わっても**すぐには読み込み直さない**: 再生中なら曲の切れ目 (次の曲へのつなぎが終わった所。スキップでも) まで待つ。
+    止まっていれば (止めたら) その場で読み込み直す。
+  - 読み込み直す直前に、続きに要るものを sessionStorage の `infinity-bgm/hot-reload` に保存し、開き直したらそれを読んで消す (1 回きり):
+    いま鳴っている曲 (切れ目の直後なので、始まったばかりの次の曲) のジャンルとシード、明るさの設定、再生中か、音量、ジャンルの選択。
+    曲は同じジャンル・シード・明るさで作り直して最初に鳴らす (頭から。描き終えるまでは鳴らない)。前の曲に合わせたテンポ・キーの合わせ込みは引き継がない。
+  - ページの側 (player.js) に足したのは `globalThis.infinityBgm` の小さな口だけ: `restore` (開き直したときの続き。1 回だけ読む)・`state()`・`isPlaying()`・
+    `onBoundary` (曲の切れ目で呼ぶ)。wasm の側は `restore` (ジャンルとシードを指定して最初の曲を作る。画面には出さない) と、status の `a.id`・`a.seed`・`done`。
+    サイトに置いたページではこの口を誰も使わないので、ふだん手で開き直したときは今までどおり音量とジャンルの選択だけが戻る。
+- 自動再生: 再生中に読み込み直したら、開き直したページは続けて鳴らそうとする。ブラウザが操作なしの再生を止めたら (`AudioContext` が動かない)、
+  止まった状態に戻して待つ (曲は用意してあり、再生ボタン 1 回で続く)。Chrome で確かめた結果:
+  そのタブで一度でもページを操作していれば (再生ボタンを押していれば)、読み込み直したあとも続けて鳴った。
+  操作の無いタブでは止められ、止まった状態で待ち、再生ボタン 1 回で続いた。Firefox・Safari は未確認。
+- 制限: 入れ替え (2 つの rename) の瞬間にちょうど来た要求は 404 になりうる。Windows では配っているファイルを開いている瞬間に入れ替えると rename に失敗しうる
+  (そのときはビルドの失敗として次の確認で作り直す)。
+

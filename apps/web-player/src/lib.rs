@@ -8,7 +8,10 @@
 //! wasm のメモリが伸びると JS の view は無効になるので、JS は呼ぶたびに作り直す。
 #![cfg(target_arch = "wasm32")]
 
-use ibgm_compose::{After, Endless, GenreId, genre_label, genres_by_group, parse_genre};
+use ibgm_compose::{
+    After, Endless, GenreId, Options, find_genre, generate, genre_label, genres_by_group,
+    parse_genre,
+};
 use ibgm_core::render::{RenderMeta, Renderer, SAMPLE_RATE};
 use ibgm_player::dj::{DeckView, Dj, Song, TransitionInfo};
 use std::cell::RefCell;
@@ -27,6 +30,7 @@ struct Job {
     pos: usize,
     title: String,
     genre: GenreId,
+    seed: u64,
     after: After,
 }
 
@@ -46,6 +50,10 @@ struct App {
     shown: [Option<DeckView>; 2],
     /// 作曲・描画のエラー (status で 1 回だけ渡す)
     error: Option<String>,
+    /// [`restore`] で決めた最初の曲 (ジャンル, シード)
+    first: Option<(GenreId, u64)>,
+    /// 描き終えた最近の曲の (曲名, シード)。status で再生中の曲のシードを引く
+    seeds: VecDeque<(String, u64)>,
 }
 
 thread_local! {
@@ -93,6 +101,8 @@ pub extern "C" fn init(seed_hi: u32, seed_lo: u32) {
             hist: VecDeque::new(),
             shown: [None, None],
             error: None,
+            first: None,
+            seeds: VecDeque::new(),
         })
     });
 }
@@ -162,6 +172,19 @@ pub extern "C" fn set_options(len: usize, mood: i32) {
     });
 }
 
+/// 最初の曲を、`inbuf` に書いたジャンル (`len` バイト) とシードで作る (明るさは [`set_options`] の値)。
+/// 画面には出さない口で、開発用サーバの再読み込みのあとに前の曲を作り直すのに使う (status の `a.id`・`a.seed`)。
+/// 同じジャンル・シード・明るさからは同じ曲になる。最初の曲を作る前に呼ぶ
+#[unsafe(no_mangle)]
+pub extern "C" fn restore(len: usize, seed_hi: u32, seed_lo: u32) {
+    with(|a| {
+        let name = std::str::from_utf8(&a.input[..len]).unwrap_or("");
+        if let Ok(d) = parse_genre(name.trim()) {
+            a.first = Some((d.id, (seed_hi as u64) << 32 | seed_lo as u64));
+        }
+    });
+}
+
 /// 作曲・描画の 1 区切り: 描きかけの曲があれば最大 `frames` フレーム描き、描き終えたら `Dj` に積む。
 /// 無ければ、`Dj` が次の曲を欲しがっているときだけ作曲して描き始める。
 /// 戻り値: 0 = することが無い、1 = 描き進めた (まだ続きがある)、2 = 1 曲を描き終えて積んだ、3 = 作曲した (描くのは次の呼び出しから)
@@ -174,7 +197,25 @@ pub extern "C" fn work(frames: usize) -> u32 {
             }
             let link = a.dj.next_link();
             let after = a.after.clone().map(|p| After { link, ..p });
-            let score = a.compose.next(&a.genres, after.as_ref(), a.mood);
+            let score = match a
+                .first
+                .take()
+                .and_then(|(g, seed)| Some((find_genre(g.as_str())?, seed)))
+            {
+                Some((g, seed)) => {
+                    let s = generate(
+                        g,
+                        seed,
+                        &Options {
+                            mood: a.mood,
+                            ..Options::default()
+                        },
+                    );
+                    a.compose.note(&s);
+                    s
+                }
+                None => a.compose.next(&a.genres, after.as_ref(), a.mood),
+            };
             match Renderer::new(&score) {
                 Ok(r) => {
                     let n = r.total_frames() as usize * 2;
@@ -184,6 +225,7 @@ pub extern "C" fn work(frames: usize) -> u32 {
                         pos: 0,
                         title: score.title.clone(),
                         genre: score.genre,
+                        seed: score.seed,
                         after: After::of(&score),
                     })
                 }
@@ -206,6 +248,10 @@ pub extern "C" fn work(frames: usize) -> u32 {
             ));
         }
         a.after = Some(j.after);
+        a.seeds.push_back((j.title.clone(), j.seed));
+        if a.seeds.len() > 4 {
+            a.seeds.pop_front();
+        }
         let song = Song::new(j.title, j.genre, j.r.meta().clone(), j.pcm);
         a.dj.push(Arc::new(song));
         2
@@ -434,9 +480,10 @@ fn heard(
 }
 
 /// 状態 (JSON)。`back` は出力側に先行して送ってまだ聞こえていないフレーム数 (表示はその分だけ戻した、聞こえている位置)。
-/// - `a`: 再生中の曲 (繋ぎの最中は前の曲。無ければ null)。`line` は経過・小節・テンポ・キー・明るさの行、`place` はセクション、
+/// - `a`: 再生中の曲 (繋ぎの最中は前の曲。無ければ null)。`id`・`seed` は作り直すためのジャンルの名前とシード ([`restore`])。`line` は経過・小節・テンポ・キー・明るさの行、`place` はセクション、
 ///   `limit` はシークできる上限 (曲のフレーム。繋ぎの最中・スキップの予定があれば -1)、`total` は曲の長さ
 /// - `b`: 次の曲 (描画中を含む。無ければ null)。`foot`: 次の曲のカードの下端 (`text`・`p`・`tr` = つなぎか)
+/// - `done`: 終わったつなぎの数 (増えたら曲の切れ目)
 /// - `decks`: 波形の 2 デッキ (`id` は波形ごとに変わる値、`frame`・`speed`・`jumpy`・`cues` は `DeckView`)
 #[unsafe(no_mangle)]
 pub extern "C" fn status(back: f64) -> *const u8 {
@@ -463,6 +510,11 @@ pub extern "C" fn status(back: f64) -> *const u8 {
                 js(&mut o, &s.title);
                 o.push_str(",\"genre\":");
                 js(&mut o, genre_label(s.genre));
+                o.push_str(",\"id\":");
+                js(&mut o, s.genre.as_str());
+                if let Some((_, seed)) = a.seeds.iter().find(|x| x.0 == s.title) {
+                    let _ = write!(o, ",\"seed\":{seed}");
+                }
                 o.push_str(",\"line\":");
                 js(
                     &mut o,
@@ -526,7 +578,7 @@ pub extern "C" fn status(back: f64) -> *const u8 {
             }
             o.push_str("]}");
         }
-        o.push_str("],\"error\":");
+        let _ = write!(o, "],\"done\":{},\"error\":", a.dj.completed());
         match a.error.take() {
             Some(e) => js(&mut o, &e),
             None => o.push_str("null"),

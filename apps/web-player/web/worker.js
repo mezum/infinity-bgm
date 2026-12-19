@@ -132,6 +132,12 @@ onmessage = async (e) => {
         w = (await WebAssembly.instantiate(buf, {})).instance.exports;
         w.init(m.seed[0], m.seed[1]);
         setOptions(m.genres, m.mood);
+        if (m.restore) {
+          // 最初の曲を前の曲のジャンルとシードで作り直す (開発用サーバの再読み込みのあと)
+          const g = new TextEncoder().encode(m.restore.genre);
+          new Uint8Array(w.memory.buffer, w.inbuf(g.length), g.length).set(g);
+          w.restore(g.length, Math.floor(m.restore.seed / 2 ** 32), m.restore.seed >>> 0);
+        }
         postMessage({ type: "genres", groups: json(w.genres()) });
         wake.port2.postMessage(0);
         break;
@@ -157,7 +163,7 @@ onmessage = async (e) => {
         break;
       case "playing":
         playing = m.v;
-        status(true);
+        if (w) status(true); // 再読み込みの直後は wasm を読む前に来ることがある
         break;
       case "skip":
         w.skip();

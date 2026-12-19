@@ -1,5 +1,5 @@
 // Web 版の .wasm を node で動かす確かめ (ブラウザなしで回せる所): 1 曲を作曲 → 描画 → Dj で鳴らし、
-// NaN が無い・無音でない、2 曲目へ繋がる、シークで位置が変わる。
+// NaN が無い・無音でない、2 曲目へ繋がる、シークで位置が変わる、ジャンルとシードを指定すると同じ曲を作り直せる (restore)。
 // 流し方: cargo xtask web && node apps/web-player/check.mjs [target/web-player/infinity-bgm.wasm] [ジャンル]
 import { readFileSync } from "node:fs";
 
@@ -23,7 +23,9 @@ w.set_options(name.length, 99);
 // 1 曲目を描き切る
 let t = performance.now();
 while (run(() => w.work(4096)) !== 2);
-console.log(`1 曲目: ${status().a.title} (${((performance.now() - t) / 1000).toFixed(1)} s)`);
+const song1 = status().a;
+ok(song1.id && Number.isInteger(song1.seed), "再生中の曲のジャンルとシード");
+console.log(`1 曲目: ${song1.title} (${((performance.now() - t) / 1000).toFixed(1)} s)`);
 
 // 10 秒鳴らす
 const CH = 1024;
@@ -56,4 +58,19 @@ const id = status().a.title;
 run(() => w.skip());
 for (let i = 0; i < 120 && status().a.title === id; i++) mix(48000);
 ok(status().a.title !== id, "スキップで 2 曲目へ");
-console.log(`2 曲目: ${status().a.title}。OK (ピーク ${peak.toFixed(3)})`);
+ok(status().done >= 1, "つなぎの数");
+console.log(`2 曲目: ${status().a.title}`);
+
+// restore: 別のシードで始め直しても、1 曲目のジャンルとシードを指定すれば同じ曲になる (2 回とも)
+for (const s of [7, 8]) {
+  run(() => w.init(0, s));
+  const g = new TextEncoder().encode(song1.id);
+  new Uint8Array(w.memory.buffer, w.inbuf(g.length), g.length).set(g);
+  w.set_options(0, 99);
+  new Uint8Array(w.memory.buffer, w.inbuf(g.length), g.length).set(g);
+  w.restore(g.length, Math.floor(song1.seed / 2 ** 32), song1.seed >>> 0);
+  while (run(() => w.work(1 << 20)) !== 2);
+  const a = status().a;
+  ok(a.title === song1.title && a.seed === song1.seed, `同じシードで同じ曲 (${a.title} / ${song1.title})`);
+}
+console.log(`作り直し: ${song1.title}。OK (ピーク ${peak.toFixed(3)})`);

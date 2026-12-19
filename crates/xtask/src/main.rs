@@ -13,12 +13,14 @@
 //! `cargo xtask live [--interval 分] [--upstream REF] [-- アプリの引数...]`: 自動更新して動かし続ける監視 (`cargo live` の中身。live.rs)
 //! `cargo xtask web`: Web 版 (apps/web-player) を wasm32 でビルドし、サイトへ写すファイルだけを target/web-player/ に置く
 //!   (docs/web_player.md の 16 章)。wasm-opt があれば使う (無ければそのまま)
+//! `cargo xtask serve [--port N] [--interval 分] [--upstream REF]`: Web 版を手元で配信し、更新を取り込んで作り直す (`cargo web` の中身。serve.rs)
 //! `cargo xtask wavdiff A.wav B.wav`: 2 つの WAV の差の大きさと位置 (wavdiff.rs。描画の変更の前後を比べる)
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 mod live;
+mod serve;
 mod wavdiff;
 
 fn main() {
@@ -28,6 +30,7 @@ fn main() {
         Some("plugins") => plugins(),
         Some("dist") => dist(args.get(1).map(PathBuf::from)),
         Some("web") => web(),
+        Some("serve") => serve::main_with(&args[1..]),
         Some("wavdiff") => wavdiff::main(&args[1..]),
         Some("live") => match live::main_with(&args[1..]) {
             Ok(code) => std::process::exit(code),
@@ -35,7 +38,7 @@ fn main() {
         },
         _ => {
             eprintln!(
-                "使い方: cargo xtask wasm | plugins | dist [DIR] | web | live [...] | wavdiff A.wav B.wav"
+                "使い方: cargo xtask wasm | plugins | dist [DIR] | web | serve [...] | live [...] | wavdiff A.wav B.wav"
             );
             std::process::exit(2);
         }
@@ -211,7 +214,9 @@ fn web() -> Result<(), String> {
     if !ok {
         return Err("wasm32 のビルドに失敗しました".into());
     }
-    let out = target.join("web-player");
+    // 別の場所に作ってから入れ替える (`cargo web` が配信している最中に欠けたファイルを返さないように)
+    let dest = target.join("web-player");
+    let out = target.join("web-player.new");
     if out.exists() {
         std::fs::remove_dir_all(&out).map_err(io)?;
     }
@@ -297,6 +302,14 @@ fn web() -> Result<(), String> {
         lic += &std::fs::read_to_string(root.join(f)).map_err(io)?;
     }
     std::fs::write(out.join("LICENSES.txt"), lic).map_err(io)?;
-    println!("{}", out.display());
+    // 入れ替え: 古いものを脇へ → 新しいものを置く → 古いものを消す (無いのは 2 つの rename の間だけ)
+    let old = target.join("web-player.old");
+    let _ = std::fs::remove_dir_all(&old);
+    if dest.exists() {
+        std::fs::rename(&dest, &old).map_err(io)?;
+    }
+    std::fs::rename(&out, &dest).map_err(io)?;
+    let _ = std::fs::remove_dir_all(&old);
+    println!("{}", dest.display());
     Ok(())
 }
