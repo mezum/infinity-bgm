@@ -554,3 +554,23 @@ pub(super) fn inline_space(s: &crate::score::Score) -> crate::score::Score {
 pub(super) fn with_space(s: &crate::score::Score, name: &str) -> Option<crate::score::Track> {
     inline_space(s).tracks.into_iter().find(|t| t.name == name)
 }
+
+/// スケール外の装飾音 (docs/melody_issues_plan.md M6-1。ユーザーの決定で、`ThemeDef::chroma` を入れたジャンルだけ許す): 8 分以下で、
+/// すぐ続く次の音 (コードトーン) へ半音で解決する音
+pub(super) fn chroma_ornament(s: &Score, g: Genre, o: &stats::OutNote) -> bool {
+    if g.def().theme.chroma <= 0.0 {
+        return false;
+    }
+    let ev = stats::expand(s, o.track);
+    ev.iter()
+        .position(|e| e.beat == o.beat && e.midi == o.midi)
+        .is_some_and(|i| {
+            let e = &ev[i];
+            e.dur <= 0.5 + 1e-9
+                && ev.get(i + 1).is_some_and(|q| {
+                    (q.beat - (e.beat + e.dur)).abs() < 1e-6
+                        && (q.midi - e.midi).abs() == 1
+                        && q.mask >> q.midi.rem_euclid(12) & 1 == 1
+                })
+        })
+}

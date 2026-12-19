@@ -252,7 +252,8 @@ fn song(g: Genre, seed: u64, acc: &mut Acc) {
     let mut strong = 0;
     let mut cnt = [0usize; 6];
     for n in &th {
-        if n.start % (8 * S16) != 0 && n.len < 4 * S16 {
+        // スケール外の装飾音 (M6-1) は段で見ると 9 度などに見えるので、下の「スケール外の装飾」で別に数える
+        if (n.start % (8 * S16) != 0 && n.len < 4 * S16) || n.role == Role::Chroma {
             continue;
         }
         strong += 1;

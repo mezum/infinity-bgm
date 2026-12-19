@@ -1950,6 +1950,10 @@ pub fn peak_tensions(
         if !rng.chance(w) || res_to == Some(i) {
             continue;
         }
+        // スケール外の装飾音 (`Role::Chroma`) の解決先は動かさない (半音で解決しなくなる)
+        if i > 0 && line[i - 1].role == Role::Chroma && line[i - 1].end() == n.start {
+            continue;
+        }
         // 4 小節の最後の音 (フレーズの終止) は動かさない
         let Some(&j) = idx.get(k + 1) else { continue };
         let q = line[j];
@@ -2973,6 +2977,7 @@ pub fn vary_drop(
                     let Some(i) = (1..v.len()).find(|&i| {
                         let n = v[i];
                         main(&n)
+                            && n.role != Role::Chroma
                             && (t..t + BAR).contains(&n.start)
                             && n.start % (4 * S16) == 0
                             && v[i - 1].start < n.start - S16
@@ -3059,15 +3064,22 @@ fn chroma_ok(h: &Harm, e: &Note, q: Option<&Note>) -> bool {
 /// 規則を、値を入れたジャンルでだけ上書きする): 主題 (`at` からの 16 小節。絶対位置) の、1・3 拍目の頭か 4 分以上のコードトーンを、
 /// 確率 `p` で次のどれかにする。音ごとに必ず 2 回引く
 /// - 9 度・6 度 (13 度): 隣の段の、構成音と半音でぶつからない音 (`tension_ok`)。解決しない色の音 (add9・6 の響き) として残す
-/// - sus4 → 3 度: 長三和音・短三和音の 3 度で 4 分以上の音を割り、前半 (8 分単位) を 1 段上の 4 度 (倚音)、後半を元の 3 度にする
+/// - sus4 → 3 度: 長三和音・短三和音の 3 度で 4 分以上の音を割り、前半 (8 分単位) を 1 段上の 4 度 (倚音)、後半を元の 3 度にする。
+///   3 度の音は 6 割で sus4 を先に試す (残りは 9 度・6 度を先に)
 ///
-/// 句の終わりの音 (4 小節ごとの最後の音)・主題の最高音は変えず、最高音に届く高さにもしない。彩りの和音 (借用など) の上は使わない。
+/// 句の終わりの音 (4 小節ごとの最後の音)・主題の最高音は変えず、主題の音域 (最高音は除く) の外にもしない。彩りの和音 (借用など) の上は使わない。
 /// 仕上げが直す音や跳躍が増える・同じ高さが 5 つ続くなら置かない
 fn color_tones(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64) {
     let main = |n: &Note| n.role != Role::Pickup;
     let Some(top) = line.iter().filter(|n| main(n)).map(|n| n.step).max() else {
         return;
     };
+    let low = line
+        .iter()
+        .filter(|n| main(n))
+        .map(|n| n.step)
+        .min()
+        .unwrap_or(top);
     let cad: Vec<i32> = (1..=4)
         .filter_map(|k| {
             line.iter()
@@ -3086,7 +3098,7 @@ fn color_tones(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64) {
         .map(|n| n.start)
         .collect();
     for t in starts {
-        let (go, sus_first) = (rng.chance(p), rng.chance(0.4));
+        let (go, sus_first) = (rng.chance(p), rng.chance(0.6));
         let Some(i) = line.iter().position(|n| main(n) && n.start == t) else {
             continue;
         };
@@ -3121,7 +3133,9 @@ fn color_tones(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64) {
             });
         let colors = [n.step + 1, n.step - 1]
             .into_iter()
-            .filter(|&c| c < top && tension_ok(h, t, c) && matches!(h.rel(t, c), 2 | 9))
+            .filter(|&c| {
+                (low..top).contains(&c) && tension_ok(h, t, c) && matches!(h.rel(t, c), 2 | 9)
+            })
             .map(|c| {
                 let mut v = line.clone();
                 v[i] = Note {
@@ -3146,7 +3160,8 @@ fn color_tones(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64) {
 /// スケール外の装飾音 (docs/melody_issues_plan.md M6-1。ユーザーの決定で「メロディはスケールの音だけ」(docs/melody.md 6.6) を、
 /// 値を入れたジャンルでだけ上書きする): 主題 (`at` からの 16 小節。絶対位置) の拍の頭のコードトーンに、確率 `p` で次のどちらかを
 /// 置く (1 小節に 1 つまで)。どちらも 16 分で、次の音へ半音で解決する ([`Role::Chroma`])。音ごとに必ず 2 回引く
-/// - 強拍のすり上げ (ブルーノート): 長三和音の 3 度で始まる、1・3 拍目の頭の 4 分以上の音の頭の 16 分を短 3 度にする (倚音)
+/// - 拍の頭のすり上げ (ブルーノート): 長三和音の 3 度で始まる、拍の頭の 8 分以上の音の頭の 16 分を短 3 度にする (倚音。短 3 度は
+///   必ず長 3 度の前に置き、逆にはしない)
 /// - 半音下からのアプローチ: 前の音 (すぐ続く 8 分以上の音) の最後の 16 分を、拍の頭の音の半音下にする (弱拍の経過音)
 ///
 /// 半音下がスケールの音のとき (3 度 → 4 度・7 度 → 主音など) は置かない。仕上げが直す音や跳躍が増える・同じ高さが 5 つ続くなら置かない
@@ -3172,32 +3187,30 @@ fn chroma(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64) {
             let acc = semi(h, &n) - 1 - h.scale.semis(s - 1);
             (acc != 0).then_some((s - 1, acc))
         };
-        let blue = (t % (8 * S16) == 0
-            && n.len >= 4 * S16
-            && h.tone_index(t, n.step) == Some(1)
-            && h.rel(t, n.step) == 4)
-            .then(|| below(n.step))
-            .flatten()
-            .map(|(s, acc)| {
-                let mut v = line.clone();
-                v[i] = Note {
-                    start: t + S16,
-                    len: n.len - S16,
-                    ..n
-                };
-                v.insert(
-                    i,
-                    Note {
-                        start: t,
-                        len: S16,
-                        step: s,
-                        acc,
-                        role: Role::Chroma,
-                        fig: Figure::Line,
-                    },
-                );
-                v
-            });
+        let blue =
+            (n.len >= 2 * S16 && h.tone_index(t, n.step) == Some(1) && h.rel(t, n.step) == 4)
+                .then(|| below(n.step))
+                .flatten()
+                .map(|(s, acc)| {
+                    let mut v = line.clone();
+                    v[i] = Note {
+                        start: t + S16,
+                        len: n.len - S16,
+                        ..n
+                    };
+                    v.insert(
+                        i,
+                        Note {
+                            start: t,
+                            len: S16,
+                            step: s,
+                            acc,
+                            role: Role::Chroma,
+                            fig: Figure::Line,
+                        },
+                    );
+                    v
+                });
         let approach =
             (i > 0 && main(&line[i - 1]) && line[i - 1].end() == t && line[i - 1].len >= 2 * S16)
                 .then(|| below(n.step))

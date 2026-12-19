@@ -2871,14 +2871,16 @@ fn peak_tensions(p: &Plan, h: &Harm, mel: &mut Mel) {
         // 主題の後半を持ち上げるジャンル (`ThemeDef::second`。docs/melody_issues_plan.md M4) は、セクション内の音域を
         // 2 オクターブに収める (持ち上げ・最後のドロップの登りの後に頂点をさらに上げない)
         let cap_range = !p.genre.theme.second.is_empty();
-        let sec: Vec<i32> = mt
-            .notes
-            .iter()
-            .filter(|n| cap_range && (s.t()..end).contains(&n.start))
-            .map(&pitch)
-            .collect();
-        let (lo, hi) = (sec.iter().min().copied(), sec.iter().max().copied());
         for ph in 0..s.bars.div_ceil(8) as i32 {
+            // 音域は 8 小節ごとに測り直す (前の 8 小節でキメを下げ、後の 8 小節で頂点を上げると 2 オクターブを超える。
+            // synthwave の強拍の色のテンション (M6-2) の後に出た)
+            let sec: Vec<i32> = mt
+                .notes
+                .iter()
+                .filter(|n| cap_range && (s.t()..end).contains(&n.start))
+                .map(&pitch)
+                .collect();
+            let (lo, hi) = (sec.iter().min().copied(), sec.iter().max().copied());
             let a = s.t() + ph * 8 * BAR;
             let ok = |m: &Note| {
                 p.root + pitch(m) <= 96

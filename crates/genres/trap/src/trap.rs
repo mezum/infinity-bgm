@@ -54,6 +54,8 @@ pub const DEF: GenreDef = GenreDef {
             arc: 0.5,
             gap_fill: 0.7,
         },
+        // 半音下からのアプローチ・短 3 度のすり上げ (スケール外の装飾音。docs/melody_issues_plan.md M6-1)
+        chroma: 0.35,
         ..melody::ThemeDef::DEFAULT
     },
     form: FormDef {

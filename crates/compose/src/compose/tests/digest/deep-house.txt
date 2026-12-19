@@ -1,4 +1,4 @@
-(head) ef87d3b50e453480
+(head) ac504eeb4dd84d27
 bass 99bd0c1af4de7f0b
 chime_down 5a7ee00a0cc9f844
 chords 16d48a18c5b00afa
@@ -8,13 +8,13 @@ downlift dbf11bf80209526c
 hat 010785c517b10b0d
 impact 7a7d2df4f62a93da
 kick b0194e869523e7ae
-lead 218f6deb1c18a525
-lead2 21dd1c3523d51a11
-lead_alt 073725663a4d5d55
-lead_click 7b9b879fe5e7652f
-lead_dbl 0547cac7199c3d3b
-lead_oct c5e7ef35bbab0636
-lead_pluck b5dade8a78387dce
+lead 7333fe600c8b36f0
+lead2 9eebd378640efee4
+lead_alt e3a6a1ba5db5cb98
+lead_click 96dbddd043532dc3
+lead_dbl 2271bb4e93243dd6
+lead_oct 3592d5c89951cbf9
+lead_pluck c04121b4d22bbb2b
 master ca3010f04ead88c8
 ohat 2b579fcf0b52b981
 pad e3bcfc1ba113d7a3
