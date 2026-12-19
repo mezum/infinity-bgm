@@ -336,6 +336,9 @@ pub struct ThemeDef {
     pub respond: f64,
     /// 呼吸のうち、休符でなく長い音で空ける割合
     pub respond_long: f64,
+    /// 主題の後半の展開の型 ([`Second`]) の重み (主題ごとに 1 つ選ぶ。系列 `melody-second`。docs/melody_issues_plan.md M4)。
+    /// 空なら選ばない (今までどおり)
+    pub second: &'static [(Second, f64)],
 }
 
 impl ThemeDef {
@@ -355,6 +358,7 @@ impl ThemeDef {
         keep_shape: 0.0,
         respond: 0.0,
         respond_long: 0.5,
+        second: &[],
     };
 }
 
@@ -1874,7 +1878,7 @@ fn place_climax(rng: &mut Rng, st: &Style, h: &Harm, line: &mut [Note], at: i32,
 /// 次のコードのコードトーンなら解決しているので、そのまま置く。そうでなければ、次の音が弱拍の 4 分以下の音なら 2 度下の
 /// コードトーンへ直し (コードトーンからコードトーンへ)、それも無理なら 4 分以上の音を割って後半を 2 度下のコードトーンに
 /// する (倚音の解決)。
-/// 4 小節の最後の音 (フレーズの終止) と、元がコードトーンでない音は動かさない
+/// 4 小節の最後の音 (フレーズの終止) と、元がコードトーンでない音と、前に動かした音の解決先の音は動かさない
 pub fn peak_tensions(
     rng: &mut Rng,
     h: &Harm,
@@ -1918,6 +1922,8 @@ pub fn peak_tensions(
             && ch.tones.iter().any(|&x| x == 3 || x == 4)
     };
     let mut split: Vec<Note> = vec![];
+    // 前に動かした音の解決先 (動かすと解決が崩れる)
+    let mut res_to = None;
     for k in 0..idx.len() {
         let i = idx[k];
         let n = line[i];
@@ -1925,7 +1931,7 @@ pub fn peak_tensions(
         if !climax && !(n.start % (8 * S16) == 0 && n.len >= 6 * S16) {
             continue;
         }
-        if !rng.chance(w) {
+        if !rng.chance(w) || res_to == Some(i) {
             continue;
         }
         // 4 小節の最後の音 (フレーズの終止) は動かさない
@@ -1971,8 +1977,10 @@ pub fn peak_tensions(
                     .step_by(S16 as usize)
                     .all(|t| h.is_ct(t, c) || !h.rubs(t, c))
             };
+            // 解決の音 (2 度下) も `ok` が許す高さ (音を直す・割るときに置く)
             if !good(n.start, c, climax)
                 || !ok(&m)
+                || !ok(&Note { step: c - 1, ..m })
                 || (d == 3 && low.is_none_or(|l| h.scale.semis(c) - l > 24))
                 || (!climax && c >= line[top].step)
                 || prev.is_some_and(|p| p.step == c || (p.step - c).abs() > 7)
@@ -2024,6 +2032,7 @@ pub fn peak_tensions(
             }
         }
         let Some((c, res)) = pick else { continue };
+        res_to = (res != Res::Split).then_some(j);
         line[i].step = c;
         line[i].acc = 0;
         line[i].role = Role::Peak;
@@ -2641,6 +2650,11 @@ pub fn theme(
     if th.keep_shape > 0.0 && Rng::new(rng.0, "melody-shape").chance(th.keep_shape) {
         keep_shape(st, h, &mut line, at, form);
     }
+    if !th.second.is_empty() {
+        let mut r = Rng::new(rng.0, "melody-second");
+        let kind = *r.weighted(th.second);
+        second_half(&mut r, st, h, &mut line, at, kind);
+    }
     if th.flourish > 0.0 {
         flourish(
             &mut Rng::new(rng.0, "melody-flourish"),
@@ -2760,6 +2774,116 @@ fn flourish(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64, oct:
         if let Some((len, add)) = got {
             line[l].len = len;
             line.splice(l + 1..l + 1, add);
+        }
+    }
+}
+
+/// 主題の後半 8 小節の展開の型 (docs/melody_issues_plan.md M4。[`ThemeDef::second`])
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Second {
+    /// 今までどおり (前半の写しの最後の単位だけ末尾変化)
+    Tail,
+    /// 持ち上げ: 後半の頂点の位置を含む小節を 2〜4 段か 1 オクターブ上へ移し、主題の頂点を後半に置く
+    Lift,
+    /// 応答: 9〜12 小節目を、1〜4 小節目の反行 (最初の音を軸に上下反転) にする
+    Answer,
+    /// 応答と持ち上げの両方
+    Both,
+}
+
+/// 主題 (`at` からの 16 小節。絶対位置) の後半を展開の型 `kind` で作り変える。移した音はコードに合わせ直す (`refit_line`)。
+/// 仕上げ (`tidy`) の後に同じ高さが 5 つ続く、`lo - 3` より下がる、主題の音域 (アウフタクトも含む) が 20 半音 (と今の音域。後で頂点の 7 度・9 度が乗ってもセクション内の 2 オクターブに収める) を超える、
+/// 1・3 拍目の頭のコードトーンでない音が増える作り変えはしない。
+/// - 応答: 9〜12 小節目を 1〜4 小節目の反行にする。句の終わりの音 (12 小節目の最後の音) は今のまま
+/// - 持ち上げ: 後半の頂点の位置 (`st.climax`。主題ごとに選んだ候補) を含む小節 (16 小節目の終止は除く) を、2〜4 段か 1 オクターブ上へ、
+///   移した音の最高音が前半の最高音より高くなる最小の幅で移す
+fn second_half(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i32, kind: Second) {
+    let main = |n: &Note| n.role != Role::Pickup;
+    let span = |v: &[Note]| {
+        let ss = || v.iter().map(|n| semi(h, n));
+        ss().max().zip(ss().min()).map_or(0, |(x, y)| x - y)
+    };
+    let off = |v: &[Note]| {
+        v.iter()
+            .filter(|n| n.start % (8 * S16) == 0 && !h.is_ct(n.start, n.step))
+            .count()
+    };
+    // `a..b` の主な音を `v` に置き換えた線 (置けないなら None)
+    let put = |line: &[Note], a: i32, b: i32, v: &[Note]| {
+        let old: Vec<Note> = line
+            .iter()
+            .filter(|n| main(n) && (a..b).contains(&n.start))
+            .copied()
+            .collect();
+        let mut out: Vec<Note> = line
+            .iter()
+            .filter(|n| !(main(n) && (a..b).contains(&n.start)))
+            .copied()
+            .collect();
+        out.extend_from_slice(v);
+        out.sort_by_key(|n| n.start);
+        let mut t = out.clone();
+        tidy(h, &mut t);
+        let runs = t
+            .windows(5)
+            .any(|w| w.iter().all(|n| (n.step, n.acc) == (w[0].step, w[0].acc)));
+        let ok = !runs
+            && v.iter().all(|n| n.step >= st.lo - 3)
+            && span(&out) <= span(line).max(20)
+            && off(v) <= off(&old);
+        ok.then_some(out)
+    };
+    if matches!(kind, Second::Answer | Second::Both) {
+        let (a, b) = (at + 8 * BAR, at + 12 * BAR);
+        let src: Vec<Note> = line
+            .iter()
+            .filter(|n| main(n) && (at..at + 4 * BAR).contains(&n.start))
+            .copied()
+            .collect();
+        let end = line
+            .iter()
+            .rfind(|n| main(n) && (a..b).contains(&n.start))
+            .copied();
+        let mut v = shift(&src, 8 * BAR, 0);
+        if let Some(p0) = v.first().map(|n| n.step) {
+            for n in &mut v {
+                n.step = 2 * p0 - n.step;
+            }
+            fit_range(st, &mut v);
+            refit_line(rng, st, h, &mut v);
+            if let (Some(l), Some(e)) = (v.last_mut(), end)
+                && l.start == e.start
+            {
+                *l = e;
+            }
+            if let Some(out) = put(line, a, b, &v) {
+                *line = out;
+            }
+        }
+    }
+    if matches!(kind, Second::Lift | Second::Both) {
+        let b0 = ((st.climax.0 * 8.0).floor() as i32).clamp(0, 6);
+        let b1 = ((st.climax.1 * 8.0).ceil() as i32).clamp(b0 + 1, 7);
+        let (a, b) = (at + (8 + b0) * BAR, at + (8 + b1) * BAR);
+        let first_top = line
+            .iter()
+            .filter(|n| main(n) && n.start < at + 8 * BAR)
+            .map(|n| n.step)
+            .max();
+        let src: Vec<Note> = line
+            .iter()
+            .filter(|n| main(n) && (a..b).contains(&n.start))
+            .copied()
+            .collect();
+        for d in [2, 3, 4, 7] {
+            let mut v = shift(&src, 0, d);
+            refit_line(rng, st, h, &mut v);
+            if v.iter().map(|n| n.step).max() > first_top
+                && let Some(out) = put(line, a, b, &v)
+            {
+                *line = out;
+                break;
+            }
         }
     }
 }

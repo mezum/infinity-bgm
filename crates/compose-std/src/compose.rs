@@ -2811,7 +2811,7 @@ const HARM_TRACKS: [&str; 2] = ["harm", "harmb"];
 const HARM_PEDAL: f64 = 0.5;
 /// キメ・最高潮の 7 度・9 度 (docs/melody.md 6.22): ドロップの 8 小節ごとに、主旋律 (`lead`) の頂点とキメの音を、ジャンルの
 /// 確率 (`GenreDef::peak_tension`) でコードの 9 度・短 7 度へ動かす ([`melody::peak_tensions`])。最後のドロップから順に掛け、
-/// それより前のドロップの音は最後のドロップの最高音を超えない (最後のドロップを曲の山に保つ)。MIDI 96 まで。
+/// それより前のドロップの音は最後のドロップの最高音を超えない (最後のドロップを曲の山に保つ)。MIDI 96 まで (主題の後半を持ち上げるジャンルは、セクション内の音域 2 オクターブまで)。
 /// 編曲の山 (`peaks`) と転回形 (`inversion`) を決めた後に掛ける (頂点の音は同じ音のまま上げ、構成音とはぶつからない)。
 /// 乱数は専用の系列
 fn peak_tensions(p: &Plan, h: &Harm, mel: &mut Mel) {
@@ -2829,9 +2829,24 @@ fn peak_tensions(p: &Plan, h: &Harm, mel: &mut Mel) {
     let mut cap = i32::MAX;
     for (k, s) in drops.iter().enumerate().rev() {
         let end = s.t() + s.bars as i32 * BAR;
+        // 主題の後半を持ち上げるジャンル (`ThemeDef::second`。docs/melody_issues_plan.md M4) は、セクション内の音域を
+        // 2 オクターブに収める (持ち上げ・最後のドロップの登りの後に頂点をさらに上げない)
+        let cap_range = !p.genre.theme.second.is_empty();
+        let sec: Vec<i32> = mt
+            .notes
+            .iter()
+            .filter(|n| cap_range && (s.t()..end).contains(&n.start))
+            .map(&pitch)
+            .collect();
+        let (lo, hi) = (sec.iter().min().copied(), sec.iter().max().copied());
         for ph in 0..s.bars.div_ceil(8) as i32 {
             let a = s.t() + ph * 8 * BAR;
-            let ok = |m: &Note| p.root + pitch(m) <= 96 && pitch(m) <= cap;
+            let ok = |m: &Note| {
+                p.root + pitch(m) <= 96
+                    && pitch(m) <= cap
+                    && lo.is_none_or(|l| pitch(m) - l <= 24)
+                    && hi.is_none_or(|x| x - pitch(m) <= 24)
+            };
             melody::peak_tensions(
                 &mut rng,
                 h,

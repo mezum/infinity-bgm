@@ -1,5 +1,5 @@
-(head) f2b2bb453738dc26
-arp 7ed3185ab9e4c8d5
+(head) 38b5498edd15e827
+arp fe3e36ad746004dc
 bass 639b8a6968b9d8d5
 chime_down 57b2e6db839c6017
 chords ef7bf72fb22235e3
@@ -12,15 +12,15 @@ gap_kick 0b760f91ec5e03de
 gap_snare 81cbc09248004f1d
 hat e86855b83b76565c
 impact 5b056caa40403955
-keys a7a7b0cec9c76be1
+keys f6938631ea377355
 kick aa6b67e5a59616c4
-lead 1b9eaf2b1cd102ec
-lead2 815d011a115db2f6
+lead 887a0765043ebf7c
+lead2 56a619aea93ebc34
 master 387382f7b3083e2a
 ohat 1f562ec7626c3430
-pad d55a2767d15a40a3
-pad2 ed59e46cd29a6c28
-perc 41bcdb2ce49cb4c3
+pad 4d8e125e566411e1
+pad2 cdbe68d26a6356a6
+perc c3e77a6ecb1e5097
 rev_clap 3b479ac523c9e02a
 rev_crash 654f1cff104b63f5
 rev_kick e8cae5c5f25a6614
@@ -29,4 +29,4 @@ riser_short 32837796286e814e
 snare 2d639f6909374be5
 subdrop 10f325413e655e06
 uplift a0febd20e1ff6820
-vox 77bbb1605cffafd2
+vox 0c59ba505eeedc31
