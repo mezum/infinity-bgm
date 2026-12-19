@@ -592,9 +592,12 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         0.0,
         vec![
             // プレゼンスは vox より 0.5 dB 強く: 主題を前半から外したドロップでは、主題がアルペジオと同時に入る
-            // (主役の聞き取りやすさ `lead_stands_out` の 1k–5k)
+            // (主役の聞き取りやすさ `lead_stands_out` の 1k–5k)。FM の pluck は 1k–5k の芯が 1.5 kHz 付近にあるので、
+            // そこも +1.5 dB (seed 1 の drop で下限 −4.5 に対し −4.66 → −4.06 dB)
             fx!(Eq {
                 hp: 220.0,
+                mid: 1.5,
+                mid_freq: 1500.0,
                 mid2: 3.5,
                 mid2_freq: 2800.0
             }),
