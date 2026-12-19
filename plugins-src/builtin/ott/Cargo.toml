@@ -1,0 +1,13 @@
+[package]
+name = "fx-ott"
+version = "0.1.0"
+edition = "2024"
+# 組み込みのエフェクト `ott` (docs/plugins.md 「WASM プラグインの書き方」)
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ibgm-sdk.workspace = true
+ibgm-dsp.workspace = true
+ibgm-xover.workspace = true

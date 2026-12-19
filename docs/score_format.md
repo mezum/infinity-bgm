@@ -759,7 +759,7 @@ inst: {type: synth, preset: warm_pad, step: {glide: 0.15, values: [0, -1, 0, -1]
 同じ場所の `*.wasm` は WASM のエフェクト・音源で、譜面の `type: 作者名/プラグイン名/名前` で使える (見本は `plugins-src/example/basic` と
 [`examples/plugins/example/basic/gain.wasm`](../examples/plugins/example/basic/gain.wasm))。プラグインにはファイル・ネットワーク・時刻を渡さない。
 止まった (パニック・時間切れ) プラグインはその後ずっと無音になる。書き方は `docs/plugins.md` 3.5。
-組み込みのエフェクト 17 種・`hardclip`・`fm4`・シンセ (`synth`)・ドラム (`drum`) も同じ形の WASM (`plugins/builtin/{名前}/{名前}.wasm`、1 つ 1 ファイル。元のソースは `plugins-src/builtin/{名前}/` の 1 クレート) で動く。
+組み込みのエフェクト 17 種・`hardclip`・`ott`・`fm4`・シンセ (`synth`)・ドラム (`drum`) も同じ形の WASM (`plugins/builtin/{名前}/{名前}.wasm`、1 つ 1 ファイル。元のソースは `plugins-src/builtin/{名前}/` の 1 クレート) で動く。
 作者名の位置の `builtin` は組み込みの予約名で、このフォルダの `.wasm` だけは名前に接頭辞が付かない (`type: eq`・`type: synth`)。組み込みのエフェクト・音源のソース
 (`plugins-src/`) と共有の部品 (`crates/sdk`・`crates/dsp`・`crates/osc`) を変えたら `cargo xtask wasm` で作り直してコミットする (要るもの: `rustup target add wasm32-unknown-unknown`。
 作り直し忘れはテスト `wasm_builtin_matches_source` が捕まえる)。テストは、リポジトリの `plugins/` を読む (`ibgm-core` の feature `test-util`。カレントディレクトリに依らない)。
@@ -878,6 +878,7 @@ inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_
 | `drive` | `amount` (2、入力ゲイン倍率)、`mix` (1)、`oversample` (false) | tanh サチュレーション / オーバードライブ。出力は amount に関係なくほぼ同じ音量に正規化。`oversample: true` で 4 倍のレートで歪ませる (下記) |
 | `crush` | `bits` (8、1〜24)、`downsample` (1 サンプル)、`mix` (1) | ビットクラッシュ + サンプルホールド |
 | `hardclip` | `drive` (1、入力ゲイン倍率)、`ceiling` (1、クリップする高さ)、`bias` (0)、`mix` (1) | ハードクリップ (プラグイン `plugins-src/builtin/hardclip`)。`clamp(x × drive + bias, ±ceiling)` から bias の分を引き戻す。`bias` で片側だけ先に潰れる非対称の歪み。音量は正規化しない。`oversample` (false) は drive と同じ |
+| `ott` | `cross_low` (120 Hz)、`cross_high` (2500 Hz)、`above` (-24 dB)、`down_ratio` (8)、`below` (-36 dB)、`up_ratio` (3)、`up_max` (18 dB)、`attack` (5 ms)、`release` (120 ms)、`low_gain` `mid_gain` `high_gain` (0 dB)、`depth` (1)、`mix` (1) | 3 帯域の上下方向のコンプ (OTT。プラグイン `plugins-src/builtin/ott`)。4 次 Linkwitz-Riley で低域・中域・高域に分け、帯域ごとの包絡 (左右リンクのピーク、`attack` / `release`) が `above` より上なら `down_ratio` で下げ、`below` より下なら `up_ratio` で持ち上げる (最大 `up_max`)。しきい値と比は 3 帯域で共通。圧縮の量 (dB) に `depth` を掛け、帯域ごとのゲイン (`*_gain`、depth に関係なく掛かる) を足す。`mix` は全域通過にそろえた元の音と混ぜる (`depth: 0` と `mix: 0` は、帯域に分けて足しただけの、振幅が平らな音。元の波形とは位相が少しずれる)。小さい音 (余韻・ノイズ) を最大 `up_max` 持ち上げるので、リードやパッドなら `depth` 0.3〜0.6・`mix` 0.3〜0.6 から |
 
 `oversample: true` (`drive`・`hardclip`): 入力を 4 倍のレートに上げてから歪ませ、24 kHz より上を削って戻す (直線位相の FIR、257 タップ)。歪みで生まれた倍音が可聴域へ折り返す成分 (高い音を強く歪ませたときのザラつき) が大きく減る (3 kHz のサインを tanh ×8 で歪ませた試験で、調波でない成分が -21 dB → -105 dB)。処理の中では 64 サンプル (48 kHz で 1.3 ms) 遅れるが、描画が揃える (遅れの少ないトラックを曲でいちばん遅れるトラックに合わせて遅らせ、その分は曲の頭を詰める) ので、拍の位置は使わない譜面と同じ。描画は重くなる。18 kHz より上はわずかに削れる
 
@@ -899,7 +900,7 @@ inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_
 | `reverb` | `size` (0.7、0〜1)、`damp` (0.4、0〜1)、`mix` (0.25)、`width` (1、0〜1)、`predelay` (0 ms、最大 250)、`lowcut` (0 Hz)、`highcut` (0 Hz)、`dry` (1)、`modulation` (0、0〜1)、`duck` (0、0〜1)、`freeze` (0) | Freeverb 系 (コム 8 + オールパス 4、左右で長さを変えて非相関化)。`size` で残響時間、`damp` で高域の減衰。`lowcut` / `highcut` は残響への入力に掛ける 1 次フィルタ (低域のこもり・高域の刺さりを抑える)。入力は L+R のモノ。`modulation` はコムの読み出し位置を 0.3〜1.1 Hz で揺らして鳴き (金属的な共振) を抑える (1 で最大 ±12 サンプル @44.1 kHz、ピッチの揺れ 3.3 セント以下。尾は 1 dB ほど短くなり、CPU は約 2 倍)。`duck` は入力の包絡 (アタック 1 ms・リリース 50 ms) で wet を下げる (1 で鳴っている間 −20 dB ほど。切れ目で尾が戻る)。`freeze` は 0.5 以上で入力を止め帰還を 1 にして尾を保つ (オートメーションで途中から。切り替えは 32 サンプルの直線)。この 3 つは 0 なら処理しない |
 | `autopan` | `period` (2 拍)、`depth` (0.5、0〜1) | テンポ同期オートパン (サイン、曲頭に位相を揃える)。波形や Hz 指定が要るときは `tremolo` の `phase: 0.5` |
 | `notepan` | `mode` (random)、`depth` (0.5、0〜1) | ノートごとにパンを変える (`triggers` につないだ track のノートで切り替える)。`random` はノートごとに -depth〜depth (決定的)、`alternate` は右左右左…。3 ms で移動 (クリック防止) |
-| `width` | `amount` (1) | M/S のステレオ幅。0 = モノ、1 = そのまま、2 = 広げる |
+| `width` | `amount` (1)、`mono_freq` (0 Hz = 無効) | M/S のステレオ幅。0 = モノ、1 = そのまま、2 = 広げる。`mono_freq` > 0 なら、その周波数より下の Side (L−R) を消してモノに保ち、上だけ `amount` で広げる (4 次 Linkwitz-Riley で分ける。Mid も同じ全域通過に通して位相をそろえるので、振幅は全域で平ら)。ベース・キックを含むバスやパッドを広げるときに 100〜150 Hz。`mono_freq` を 0 から上げるオートメーションは効かない (作る時に 0 より大きいときだけ分割を作る。周波数の変化は効く) |
 | `haas` | `time` (12 ms、-40〜40)、`mix` (1) | Haas 効果。片チャンネルを遅らせて広げる (正で右、負で左を遅らせる)。モノラルにすると櫛形フィルタになる (L+R で特定の周波数が打ち消し合う) ので、ベースやキックには使わず、`mix` を下げるか 5〜15 ms 程度にする |
 
 モノラル互換の注意: L+R で打ち消しが起きるのは `haas` (片チャンネルの遅延による櫛形フィルタ) だけ。`width` は M/S 処理なので L+R (= M) は amount に関係なく変わらない (広げすぎると逆にモノで薄く聞こえるだけ)。リバーブ・ピンポンディレイ・オートパン・コーラスも L+R で極端には打ち消さない。

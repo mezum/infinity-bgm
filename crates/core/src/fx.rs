@@ -505,8 +505,11 @@ fx_params!(
     }
 );
 fx_params!(
-    /// ステレオ幅 (0 = モノ, 1 = そのまま, 2 = 広げる)
-    Width { amount: f32 = 1.0 }
+    /// ステレオ幅 (0 = モノ, 1 = そのまま, 2 = 広げる)。mono_freq (Hz) > 0 ならそれより下をモノにし、上だけ広げる (0 で無効)
+    Width {
+        amount: f32 = 1.0,
+        mono_freq: f32 = 0.0
+    }
 );
 fx_params!(
     /// サイドチェインダッキング。source トラックのノート頭で音量を下げ、release 拍かけて戻す
@@ -653,7 +656,7 @@ params!(Reverb {
     freeze
 });
 params!(Autopan { period, depth });
-params!(Width { amount });
+params!(Width { amount, mono_freq });
 params!(Duck { depth, release });
 params!(Comp {
     threshold,
@@ -1522,6 +1525,26 @@ mod tests {
         let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
         assert!(near(l[0], 0.5) && near(r[0], -0.5) && near(l[63], 0.2) && near(r[63], -0.2));
         assert!(spec.clone().set("ceiling", 0.0) && !spec.clone().set("ceil", 0.0));
+    }
+
+    /// 帯域分割のエフェクト (P4) を譜面の YAML から使える: `ott` (WASM のプラグイン) と `width` の `mono_freq`。
+    /// 書き出しは既定と違う項目だけ (`mono_freq` を書かない width は今までと同じ綴り)
+    #[test]
+    fn multiband_fx_from_yaml() {
+        for (src, has_mono) in [
+            ("{type: ott, depth: 0.5}", false),
+            ("{type: width, amount: 1.5, mono_freq: 120}", true),
+            ("{type: width, amount: 1.5}", false),
+        ] {
+            let spec: FxSpec = serde_saphyr::from_str(src).unwrap();
+            let y = serde_saphyr::to_string(&spec).unwrap();
+            assert_eq!(serde_saphyr::from_str::<FxSpec>(&y).unwrap(), spec, "{y}");
+            assert_eq!(y.contains("mono_freq"), has_mono, "{y}");
+            let mut fx = Fx::new(&spec, SR).unwrap();
+            let (mut l, mut r) = (vec![0.3f32; 4800], vec![-0.1f32; 4800]);
+            run(&mut fx, &mut l, &mut r, None);
+            assert!(l.iter().chain(&r).all(|x| x.is_finite()));
+        }
     }
 
     #[test]
