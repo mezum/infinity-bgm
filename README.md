@@ -36,7 +36,7 @@ DJ のように 2 台のデッキで次の曲へ繋いでいく。音は全て�
 ```sh
 cargo build --release      # GUI は target/release/infinity-bgm、CLI は target/release/infinity-bgm-cli
 cargo xtask plugins        # 最初に 1 回: 組み込みの音源・エフェクト (plugins/) を target/release・target/debug の横に置く
-cargo run --release -p infinity-bgm   # GUI を起動
+cargo run-gui              # GUI を起動 (cargo run --release -p infinity-bgm の別名)
 ```
 
 **必ず `--release` でビルドする**。デバッグビルドは描画がとても遅い (起動すると警告が出る)。

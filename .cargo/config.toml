@@ -1,4 +1,6 @@
 [alias]
+# GUI を起動する (cargo run は GUI と CLI のどちらか決められないので)。例: cargo run-gui -- --volume 0.5
+run-gui = "run --release -p infinity-bgm"
 # 自動更新して再起動する監視コマンド (docs/gui.md の「自動更新して動かし続ける」、中身は crates/xtask/src/live.rs)。例: cargo live -- --volume 0.5
 live = "run -q -p xtask -- live"
 # Web 版を手元で配り、更新を取り込んで作り直す (docs/web_player.md の 17 章、中身は crates/xtask/src/serve.rs)。例: cargo web --port 8080
