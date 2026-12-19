@@ -1055,6 +1055,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-transient"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
 name = "fx-tremolo"
 version = "0.1.0"
 dependencies = [
@@ -1529,6 +1537,7 @@ dependencies = [
  "fx-reverb",
  "fx-ringmod",
  "fx-saturate",
+ "fx-transient",
  "fx-tremolo",
  "fx-width",
  "ibgm-dsp",
