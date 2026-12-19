@@ -10,6 +10,7 @@ mod expression;
 mod harmony;
 mod lead_layers;
 mod melody;
+mod melody_hook;
 mod mood;
 mod motion;
 mod preset_census;

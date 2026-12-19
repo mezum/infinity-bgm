@@ -24,6 +24,23 @@ use super::{Harm, Rng};
 use crate::score::{NoteSeq, Pitch, Token};
 use std::f64::consts::PI;
 
+// 主旋律の報告 (ibgm-compose の `melody_hook_report`) が仕上げの前後を数えるための取り出し口。
+// feature `probe` のときだけ、`PROBE_ON` を立てた間の線を写して残す。乱数も線も変えない (出力は同じ)
+#[cfg(feature = "probe")]
+thread_local! {
+    pub static PROBE_ON: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// (印, モチーフの小節数, 線)。印は 0 = `phrase` の仕上げ前、1 = 仕上げ後、2 = `theme` の主題の 8 小節の後
+    pub static PROBE: std::cell::RefCell<Vec<(u8, i32, Vec<Note>)>> = const { std::cell::RefCell::new(vec![]) };
+}
+#[cfg(feature = "probe")]
+fn probe(tag: u8, bars: i32, v: &[Note]) {
+    if PROBE_ON.with(|p| p.get()) {
+        PROBE.with(|p| p.borrow_mut().push((tag, bars, v.to_vec())));
+    }
+}
+#[cfg(not(feature = "probe"))]
+fn probe(_: u8, _: i32, _: &[Note]) {}
+
 /// メロディの時間の単位: 1 拍 = 12 (16 分 = 3、8 分 3 連 = 4、16 分 3 連 = 2)。16 分音符 1 つの長さ。
 /// `Style` の値 (リズムの型の 1 文字・`strong`・`pickup_unit`・`pickup_lens`) は 16 分で書き、使うときにこれを掛ける
 pub const S16: i32 = 3;
@@ -1276,7 +1293,9 @@ pub fn phrase(
         last = v.last().map(|n| n.step).or(last);
         line.extend(v);
     }
+    probe(0, st.bars, &line);
     polish(rng, st, h, &mut line, at, bars * BAR);
+    probe(1, st.bars, &line);
     (line, base)
 }
 
@@ -2606,6 +2625,7 @@ pub fn theme(
     };
     let stair = (th.stair > 0.0 && sr.chance(th.stair)).then_some(&mut sr);
     let (mut line, base, form) = theme_base(rng, st, h, at, cad, th.qa);
+    probe(2, (8 / form.len() as i32).max(1), &line);
     shape_line(&mut own, st, h, &mut line, at, form, th.line, stair);
     connect(st, h, &mut line);
     if th.flourish > 0.0 {

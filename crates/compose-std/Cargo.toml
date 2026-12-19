@@ -11,3 +11,7 @@ ibgm-core.workspace = true
 ibgm-sdk.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
+
+[features]
+# 主旋律の報告が仕上げの前後を取り出す口 (melody.rs の `PROBE`)。ibgm-compose の `reports` が立てる。作曲の出力は変わらない
+probe = []
