@@ -1037,6 +1037,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "fx-saturate"
+version = "0.1.0"
+dependencies = [
+ "ibgm-dsp",
+ "ibgm-sdk",
+ "ibgm-xover",
+]
+
+[[package]]
 name = "fx-tremolo"
 version = "0.1.0"
 dependencies = [

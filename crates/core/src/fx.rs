@@ -1527,7 +1527,7 @@ mod tests {
         assert!(spec.clone().set("ceiling", 0.0) && !spec.clone().set("ceil", 0.0));
     }
 
-    /// 帯域分割のエフェクト (P4) を譜面の YAML から使える: `ott` (WASM のプラグイン) と `width` の `mono_freq`。
+    /// 帯域分割のエフェクト (P4・P5) を譜面の YAML から使える: `ott`・`saturate` (WASM のプラグイン) と `width` の `mono_freq`。
     /// 書き出しは既定と違う項目だけ (`mono_freq` を書かない width は今までと同じ綴り)
     #[test]
     fn multiband_fx_from_yaml() {
@@ -1535,6 +1535,10 @@ mod tests {
             ("{type: ott, depth: 0.5}", false),
             ("{type: width, amount: 1.5, mono_freq: 120}", true),
             ("{type: width, amount: 1.5}", false),
+            (
+                "{type: saturate, mode: tube, drive: 4, clean_freq: 150}",
+                false,
+            ),
         ] {
             let spec: FxSpec = serde_saphyr::from_str(src).unwrap();
             let y = serde_saphyr::to_string(&spec).unwrap();

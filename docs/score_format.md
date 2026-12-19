@@ -759,7 +759,7 @@ inst: {type: synth, preset: warm_pad, step: {glide: 0.15, values: [0, -1, 0, -1]
 同じ場所の `*.wasm` は WASM のエフェクト・音源で、譜面の `type: 作者名/プラグイン名/名前` で使える (見本は `plugins-src/example/basic` と
 [`examples/plugins/example/basic/gain.wasm`](../examples/plugins/example/basic/gain.wasm))。プラグインにはファイル・ネットワーク・時刻を渡さない。
 止まった (パニック・時間切れ) プラグインはその後ずっと無音になる。書き方は `docs/plugins.md` 3.5。
-組み込みのエフェクト 17 種・`hardclip`・`ott`・`fm4`・シンセ (`synth`)・ドラム (`drum`) も同じ形の WASM (`plugins/builtin/{名前}/{名前}.wasm`、1 つ 1 ファイル。元のソースは `plugins-src/builtin/{名前}/` の 1 クレート) で動く。
+組み込みのエフェクト 17 種・`hardclip`・`ott`・`saturate`・`fm4`・シンセ (`synth`)・ドラム (`drum`) も同じ形の WASM (`plugins/builtin/{名前}/{名前}.wasm`、1 つ 1 ファイル。元のソースは `plugins-src/builtin/{名前}/` の 1 クレート) で動く。
 作者名の位置の `builtin` は組み込みの予約名で、このフォルダの `.wasm` だけは名前に接頭辞が付かない (`type: eq`・`type: synth`)。組み込みのエフェクト・音源のソース
 (`plugins-src/`) と共有の部品 (`crates/sdk`・`crates/dsp`・`crates/osc`) を変えたら `cargo xtask wasm` で作り直してコミットする (要るもの: `rustup target add wasm32-unknown-unknown`。
 作り直し忘れはテスト `wasm_builtin_matches_source` が捕まえる)。テストは、リポジトリの `plugins/` を読む (`ibgm-core` の feature `test-util`。カレントディレクトリに依らない)。
@@ -879,6 +879,7 @@ inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_
 | `crush` | `bits` (8、1〜24)、`downsample` (1 サンプル)、`mix` (1) | ビットクラッシュ + サンプルホールド |
 | `hardclip` | `drive` (1、入力ゲイン倍率)、`ceiling` (1、クリップする高さ)、`bias` (0)、`mix` (1) | ハードクリップ (プラグイン `plugins-src/builtin/hardclip`)。`clamp(x × drive + bias, ±ceiling)` から bias の分を引き戻す。`bias` で片側だけ先に潰れる非対称の歪み。音量は正規化しない。`oversample` (false) は drive と同じ |
 | `ott` | `cross_low` (120 Hz)、`cross_high` (2500 Hz)、`above` (-24 dB)、`down_ratio` (8)、`below` (-36 dB)、`up_ratio` (3)、`up_max` (18 dB)、`attack` (5 ms)、`release` (120 ms)、`low_gain` `mid_gain` `high_gain` (0 dB)、`depth` (1)、`mix` (1) | 3 帯域の上下方向のコンプ (OTT。プラグイン `plugins-src/builtin/ott`)。4 次 Linkwitz-Riley で低域・中域・高域に分け、帯域ごとの包絡 (左右リンクのピーク、`attack` / `release`) が `above` より上なら `down_ratio` で下げ、`below` より下なら `up_ratio` で持ち上げる (最大 `up_max`)。しきい値と比は 3 帯域で共通。圧縮の量 (dB) に `depth` を掛け、帯域ごとのゲイン (`*_gain`、depth に関係なく掛かる) を足す。`mix` は全域通過にそろえた元の音と混ぜる (`depth: 0` と `mix: 0` は、帯域に分けて足しただけの、振幅が平らな音。元の波形とは位相が少しずれる)。小さい音 (余韻・ノイズ) を最大 `up_max` 持ち上げるので、リードやパッドなら `depth` 0.3〜0.6・`mix` 0.3〜0.6 から |
+| `saturate` | `mode` (tape)、`drive` (2、入力ゲイン倍率)、`mix` (1)、`bias` (0.3、tube だけ)、`hyst` (0.3、0〜1、tape だけ)、`tone` (14000 Hz、0 = 無効、tape だけ)、`bump` (1.5 dB、tape だけ)、`bump_freq` (70 Hz、tape だけ)、`clean_freq` (0 Hz = 無効) | アナログ風のサチュレーター (プラグイン `plugins-src/builtin/saturate`)。いつも 4 倍のレートで歪ませる (64 サンプル遅れ、描画が揃える)。`tape`: 対称の tanh にヒステリシスの近似 (入力から `hyst` × 包絡 × 飽和の深さ だけ遅れて付いてくる値との平均を歪ませる。小さい音はほぼ線形、飽和するほどループが開く)、後ろに高域のロールオフ (`tone`、12 dB/oct) とヘッドバンプ (`bump_freq` に `bump` dB)。倍音は奇数次。`tube`: `bias` だけずらした tanh (非対称、偶数次の倍音)。直流は 10 Hz のハイパスで除く。`clean_freq` > 0 なら、その周波数より下 (4 次 Linkwitz-Riley) を歪ませずに足し戻す (マルチバンドの歪み。tape のフィルタも上の帯域だけ)。音量は小さい音で元のまま (傾き 1) にそろえ、大きい音ほど潰れる (`drive` のエフェクトの「振幅 1 が 1 のまま」とは違う。`drive` を上げると大きい音は下がるので、トラックの volume で戻す)。`mix` は同じだけ遅らせた元の音と混ぜる |
 
 `oversample: true` (`drive`・`hardclip`): 入力を 4 倍のレートに上げてから歪ませ、24 kHz より上を削って戻す (直線位相の FIR、257 タップ)。歪みで生まれた倍音が可聴域へ折り返す成分 (高い音を強く歪ませたときのザラつき) が大きく減る (3 kHz のサインを tanh ×8 で歪ませた試験で、調波でない成分が -21 dB → -105 dB)。処理の中では 64 サンプル (48 kHz で 1.3 ms) 遅れるが、描画が揃える (遅れの少ないトラックを曲でいちばん遅れるトラックに合わせて遅らせ、その分は曲の頭を詰める) ので、拍の位置は使わない譜面と同じ。描画は重くなる。18 kHz より上はわずかに削れる
 
