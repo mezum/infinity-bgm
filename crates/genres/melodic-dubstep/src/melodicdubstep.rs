@@ -15,6 +15,7 @@ use super::{
     ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
+use crate::compose::parts::growl;
 use crate::compose::sound::{AIR_PAD_GAIN, BELL_KEYS_GAIN, drum, duck, fx, sidechain};
 use crate::compose::transition::{Fx, SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
@@ -757,6 +758,57 @@ pub fn wobble(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// グロウルベースの位置の基準と lfo1 → osc1 の深さ: ドロップの外 (位置は止め、FM の半分の終わり = 倍音の多い所。
+/// フィルタのウォブルが開閉する素材を saw に近い厚さで残す。位置の低い所は倍音が少なく、HP 150 Hz で痩せる)
+const GROWL_CALM: (f32, f32) = (0.5, 0.0);
+/// ドロップの前半 (8 小節。位置 0.25〜0.75 = FM の「ウォ」→ 潰れ始め)・後半 (16 小節のドロップの 9 小節目から。
+/// 1 小節かけて基準を上げ、0.3〜0.9 の荒い側へ)
+const GROWL_DROP: (f32, f32) = (0.5, 0.25);
+const GROWL_DROP_B: (f32, f32) = (0.6, 0.3);
+/// lfo1 の周期 (拍) の候補と重み: 1/2 (資料の Trigger 1/2) を主に、1 小節と 1/4 を混ぜる。4 小節ごとに選ぶ
+const GROWL_RATES: &[(f32, f64)] = &[(2.0, 0.5), (4.0, 0.25), (1.0, 0.25)];
+/// グロウルの音量 (ウォブルの 0.37 の +1.5 dB。OTT の下向きの圧縮で下がる分を戻し、曲全体の RMS をウォブルの曲と揃える)
+const GROWL_VOLUME: f32 = 0.44;
+/// グロウルの後段の OTT の深さ (浅く。0.35 では下向きの圧縮でベースが 6 dB 以上下がった)
+const GROWL_OTT: f32 = 0.25;
+
+/// グロウルベース (`bass` に表 growl を差した曲だけ) の位置・深さ・LFO の速さをセクションごとに置く (`wobble` の後)。
+/// ドロップだけ位置を動かし、外は止める。乱数は専用の系列 (`dub-growl`)
+pub fn growl(b: &mut Builder, p: &Plan) {
+    if !b.oscs.iter().any(|o| o.track == "bass") {
+        return;
+    }
+    let mut rng = Rng::new(p.seed, "dub-growl");
+    let set = |b: &mut Builder, bar: u32, (pos, depth): (f32, f32)| {
+        b.hold("bass", growl::POSITION, bar, pos);
+        b.hold("bass", growl::DEPTH, bar, depth);
+    };
+    for s in &p.secs {
+        let (a, n) = (s.at, s.bars);
+        if !matches!(s.part, Part::Drop | Part::Riff) {
+            set(b, a, GROWL_CALM);
+            continue;
+        }
+        set(b, a, GROWL_DROP);
+        if n >= 16 {
+            // 1 小節で上げてドロップの終わりまで保つ (オートメーションの配置は 4 小節の格子に置く。レンダラは配置の間を
+            // 直線で結ぶので、終わりまで 1 つの env にする)
+            let (x, y, len) = (GROWL_DROP.0, GROWL_DROP_B.0, (n - 8) * 4);
+            let c = b.env(
+                &format!("growl_up_{x}_{y}_{len}"),
+                &format!("0={x} 4={y} {len}={y}"),
+                false,
+            );
+            b.auto("bass", &c, a + 8, growl::POSITION);
+            b.hold("bass", growl::DEPTH, a + 8, GROWL_DROP_B.1);
+        }
+        for k in (0..n).step_by(4) {
+            let r = *rng.weighted(GROWL_RATES);
+            b.hold("bass", growl::RATE, a + k, r);
+        }
+    }
+}
+
 /// ドロップのベースの型を曲構造に合わせて差し替える (docs/genres.md 5d.2)。`wobble` の前に呼ぶ
 /// (ヴァースの呼びかけと応答のウォブルは `rhythm::sparse` が選ぶ)。
 /// - 16 小節のドロップ: 前半 8 小節 (A) と後半 8 小節 (B) で型を変える。2 回目以降のドロップは A と B を入れ替えた変形
@@ -1068,33 +1120,49 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     };
     // レゾナンスはウォブル 0.6 → 0.7・リース 0.35 → 0.45 (開閉の山の「うなり」を強く)、800 Hz を +2 dB (中域を前へ。
     // トラックの EQ)
-    b.track(
-        "bass",
-        synth(preset, |s| {
-            s.filter.cutoff = cut;
-            s.filter.reso = ((s.filter.reso + 0.1) * 100.0).round() / 100.0;
+    let inst = synth(preset, |s| {
+        s.filter.cutoff = cut;
+        s.filter.reso = ((s.filter.reso + 0.1) * 100.0).round() / 100.0;
+    });
+    let mut bass_fx = vec![
+        fx!(Drive {
+            amount: 2.4,
+            mix: 0.45
         }),
-        0.37,
-        0.0,
-        vec![
-            fx!(Drive {
-                amount: 2.4,
-                mix: 0.45
-            }),
-            fx!(Eq {
-                hp: 110.0,
-                lp: 5000.0,
-                mid: 2.0,
-                mid_freq: 800.0,
-                mid2: -2.0,
-                mid2_freq: 2500.0,
-                high: -3.0,
-                high_freq: 5000.0
-            }),
-            sidechain(6.0, 4.0, 1.0, (0.3 * beat_ms).round()),
-        ],
-        (Follow::Root, -2),
-    );
+        fx!(Eq {
+            hp: 110.0,
+            lp: 5000.0,
+            mid: 2.0,
+            mid_freq: 800.0,
+            mid2: -2.0,
+            mid2_freq: 2500.0,
+            high: -3.0,
+            high_freq: 5000.0
+        }),
+        sidechain(6.0, 4.0, 1.0, (0.3 * beat_ms).round()),
+    ];
+    if reese {
+        b.track("bass", inst, 0.37, 0.0, bass_fx, (Follow::Root, -2));
+    } else {
+        // ウォブルの曲は主のオシレータに表 growl を差したグロウルベース (docs/sound_issues_plan.md P14 の A、
+        // docs/genres/melodic-dubstep.md 7 章)。フィルタのウォブルはそのまま、ドロップだけ位置を lfo1 で動かす ([`growl`])。
+        // 後段は歪み → OTT (浅く) → EQ (HP 150 Hz。最低域はサブのトラック)。リースの曲 (3 割) は今のまま
+        bass_fx.insert(1, growl::ott(GROWL_OTT));
+        // 2.5 kHz の谷は -2 → -6 dB、LP は 5 → 4 kHz (位置の高い所の倍音と OTT の持ち上げが、リードの 1〜5 kHz に被るので)
+        if let FxSpec::Eq(e) = &mut bass_fx[2] {
+            (e.hp, e.mid2, e.lp) = (150.0, -6.0, 4000.0);
+        }
+        growl::growl_bass(
+            b,
+            "bass",
+            inst,
+            GROWL_CALM.0,
+            0.0,
+            GROWL_VOLUME,
+            bass_fx,
+            (Follow::Root, -2),
+        );
+    }
 
     // 応答のベース (ドロップの掛け合い。`bass_lead` が置く): FM のグロウル。テンポ同期の LFO1 で変調指数 (うなり) と
     // カットオフを揺らし、バンドパス (レゾナンス強め) をフィルタの LFO で動かして母音のように (yoi / yai)。
@@ -1575,6 +1643,7 @@ fn rework(b: &mut Builder, p: &Plan) {
     half_time(b, p);
     bass_form(b, p);
     wobble(b, p);
+    growl(b, p);
     jungle(b, p);
     dub_fx(b, p);
     break_arp(b, p);

@@ -6,6 +6,7 @@ pub mod deephouse;
 pub mod detroit_techno;
 pub mod fm;
 pub mod future_bass;
+pub mod growl;
 pub mod happy_hardcore;
 pub mod hard_techno;
 pub mod house_ride;

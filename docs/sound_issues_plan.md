@@ -622,10 +622,10 @@ drum のスイープ系の頭 (2026-12-19、#29):
   (単音、C4、ベロシティ 0.8、0.5 秒: 頭 32 サンプルの RMS は無音 → −11.0 / −13.6 dBFS)。`riser`・`uplifter` は頭の包絡がほぼ 0 なので聞こえは変わらない。
   単体テスト `sweep_from_voice_start` (`plugins-src/builtin/drum`。直す前は落ちる)。
 
-### P14 ウェーブテーブルを使う音色の提案 (2026-12-19、#26-1・#30。提案だけで、実装はしていない)
+### P14 ウェーブテーブルを使う音色の提案 (2026-12-19、#26-1・#30。A は実装した。下の「実装の記録」)
 
 前提: 作曲の側からシンセの差し込み口にウェーブテーブルを差せるようになった (`Draft::oscs`・`Builder::osc`。docs/osc_plugin.md 7.1 の段 5)。
-表は 6 つ (basic・pwm・growl・vowel・sync・clip。中身と測った数は docs/sound_design.md の「ウェーブテーブル」)。どのジャンルにもまだ使っていない。
+表は 6 つ (basic・pwm・growl・vowel・sync・clip。中身と測った数は docs/sound_design.md の「ウェーブテーブル」)。使っているのは A (melodic-dubstep) だけ。
 **[事実]** = 資料・コードで確かめたこと、**[推測]** = 資料からの見込み (聴いて確かめていない)。
 
 #### 調べたこと
@@ -676,3 +676,66 @@ drum のスイープ系の頭 (2026-12-19、#29):
 差すのは主の `osc` だけ (osc2・サブは組み込みのまま。サブはサインで足りる)。この範囲なら 1 トラックは 200 本以下で、`cargo live` の実時間の描画に収まるかは
 最初のジャンルで測ってから決め直す (測るコマンドは `IBGM_GENRES=<ジャンル> cargo test --release -p ibgm-compose -- tests::render`)。
 和音のスーパーソー (6 声 × ユニゾン 7) にウェーブテーブルを差すのは重さに対して得が無い (今の saw で作れる) ので勧めない。
+
+#### 実装の記録: A グロウルベース (melodic-dubstep のドロップ、2026-12-19)
+
+曲の側の書き方と聴こえ方は docs/genres/melodic-dubstep.md の 7 章。部品は `crates/compose-std/src/compose/parts/growl.rs`
+(`growl_bass`: `Builder::track` と `Builder::osc` を両方呼ぶ。`Preset` に欄は足していない)、曲の側は `melodicdubstep::growl` (位置・深さ・LFO の周期のオートメーション)。
+
+調べた作り方 (上の「調べたこと」に足した分):
+
+- 位置の LFO は 1/2 (2 拍)・Trigger、LFO 1 本で表の位置・ワープ・カットオフをまとめて動かす。後段は歪み → マルチバンドの圧縮 (OTT) → EQ の低域カット 153 Hz
+  [事実: BassGorilla「Super Growl Bass」]。LFO は 1 小節・Trigger で両方のオシレータの位置とカットオフへ、OTT、最後の EQ の低域カット 137 Hz
+  [事実: BassGorilla「Snails Bass (Hybrid Trap Dubstep Bass)」]。
+- ウォブルの LFO は 4 分・8 分、ドロップは 4 分を基本に「ある句で」8 分・16 分。FM は浅く、歪みは 20 % ほど。サブはサインでモノ・中央、上の層とは帯域を分ける
+  [事実: Unison「How To Make Dubstep」]。サブと上の層の境目は 100〜130 Hz の例が多い [事実: MusicTech・MusicRadar のサブベースの記事 (検索の要約で読んだ)]。
+- melodic dubstep に絞った具体の値の資料は見つからなかった (Seven Lions・Illenium の音色の解説は動画・有料のもの)。MD4 の「派手なベースを抑えて旋律の場所を空ける」は 1.1 のまま。
+
+実装の対応:
+
+| 資料 | 実装 |
+|---|---|
+| 位置の LFO 1/2〜1 小節 (Trigger) | lfo1 (サイン) の周期を 4 小節ごとに 2 拍 (0.5)・4 拍 (0.25)・1 拍 (0.25) から。Trigger は無い (位相は曲頭に揃い、周期は 4 小節を割り切る) |
+| LFO 1 本で位置とカットオフ | 位置は lfo1、カットオフは今のフィルタの LFO (ウォブルのレートの並び) のまま。速い動き (1/8〜1/32・3 連) はフィルタ、遅い形は位置 |
+| 句で動きを変える | 4 小節ごとに周期を選び直す。16 小節のドロップの後半は 1 小節かけて位置の基準を上げる (0.5 → 0.6、深さ 0.25 → 0.3) |
+| 歪み → OTT → EQ の低域カット 137〜153 Hz (Snails の記事は 2.74 kHz も深く削る) | 今の歪み → `ott` (深さ 0.25) → EQ の HP 150 Hz (110 から)・2.5 kHz −6 dB (−2 から)・LP 4 kHz (5 から) → サイドチェイン |
+| サブは別でモノ | 今のサブのトラック (`sub`、サイン、LP 150 Hz) のまま。シンセの組み込みのサブは切る |
+| ユニゾンで大きく | ユニゾン 3 (detune 0.1。重さの目安の上限)、声 1、グライド 60 ms |
+
+照らした数 (`IBGM_GENRES=melodic-dubstep cargo test --release -p ibgm-compose -- --nocapture melodicdubstep_growl`。ウォブルの曲の seed 2・3・4・6、ドロップの間。
+前は同じ検査を main の作曲で流した値):
+
+| 指標 | 前 (ウォブル) | グロウル |
+|---|---|---|
+| lfo1 の周期の割合 (ドロップの小節) | — | 1 拍 21 %・2 拍 48 %・4 拍 31 % |
+| ベースの倍音の重心 (100 Hz〜8 kHz、43 ms ごと) p10 / p50 / p90 | 124〜159 / 282〜348 / 465〜477 Hz | 144〜215 / 397〜454 / 680〜736 Hz |
+| 重心の動く幅 (p90 / p10) | 1.55〜1.94 oct | 1.76〜2.35 oct |
+| ベースの RMS (出力比、マスター前) | −3.4〜−4.6 dB | −4.8〜−5.4 dB (150 Hz 以下がサブだけになった分) |
+| ベースの 200 Hz〜2 kHz (出力比) | −6.5〜−7.8 dB | −5.6〜−6.1 dB |
+| サブ・リード (出力比) | −4.5〜−6.0・−8.6〜−10.5 dB | −4.5〜−5.9・−8.6〜−10.3 dB |
+| 出力の 120 Hz 以下のサイド / ミッド | −13.2〜−14.5 dB | −23.8〜−24.8 dB |
+| 120 Hz 以下のミッドの小節ごとの RMS のばらつき | 0.91〜1.61 dB | 1.01〜1.92 dB |
+| 曲全体の RMS (`melodicdubstep_loudness` の 10 曲) | −16.3〜−17.8 dBFS、ばらつき 1.44 dB | −16.4〜−17.9 dBFS、1.50 dB (曲ごとに 0〜−0.3 dB。基準のばらつき 1.5 dB ちょうど) |
+
+- 決めるときに外した値: OTT の深さ 0.35 では下向きの圧縮でベースが 6 dB 以上下がり、音量を上げても曲全体の RMS が 0.2〜0.6 dB 下がって
+  `melodicdubstep_loudness` (下限 −18 dBFS・ばらつき 1.5 dB) を外れた (seed 12 で −18.3)。HP 125 Hz と 150 Hz、ドロップの外の位置 0.35 と 0.65 は曲全体の RMS をほぼ変えなかった。
+  位置の基準 0.35 (0.05〜0.65) では、位置の低い所がサインに近く HP で痩せ、ベースが前の 4 dB 下になった。
+- 小節ごとのばらつきが少し増えた (seed 4 で 1.61 → 1.92 dB) のは、ベースの 110〜150 Hz が抜けてサブのダッキングの動きがそのまま出るため [推測]。
+- 2.5 kHz の谷と LP 4 kHz: 最初は EQ を今のまま (2.5 kHz −2 dB・LP 5 kHz) にしたが、`lead_stands_out` の seed 2 の最初のドロップで
+  1〜5 kHz のリード − ほか が −5.2 dB (基準 −4.5) になった。2.5 kHz −5 dB で −4.6、−6 dB と LP 4 kHz で基準に入った。
+- 新しい検査 `melodicdubstep_growl`: 重心の p90 / p10 が 1 オクターブ以上、120 Hz 以下のサイド / ミッドが −20 dB 以下。
+
+重さ (分けた形のシンセ。置き場は 1 × (3 × 3 + 28) + 1 × 1 × 8 + 2 = 47 本):
+
+- デスクトップ版: `cargo run --release -p infinity-bgm-cli -- bench --genre melodic-dubstep --songs 4 --render-threads 1` で、1 スレッドでも実時間に対して十分な余裕がある
+  (グロウルの曲は前より描画が重くなるが、桁は変わらない)。既定のスレッド数ではさらに余裕がある。
+- Web 版 (単スレッド): `cargo xtask web && node apps/web-player/check.mjs target/web-player/infinity-bgm.wasm melodic-dubstep` が通る。
+  グロウルの曲 (seed 2・3・4・6) を node で 1 曲ずつ描き切っても、実時間に対して余裕がある。
+- なので、声・ユニゾン・4 倍で軽くする手当ては入れていない。
+
+出典:
+
+- BassGorilla「Serum Tutorial: Super Growl Bass In Ableton Live」 https://bassgorilla.com/serum-tutorial-super-growl-bass-in-ableton-live/
+- BassGorilla「Serum Tutorial: Snails Bass (Hybrid Trap Dubstep Bass)」 https://bassgorilla.com/serum-tutorial-snails-bass-hybrid-trap-dubstep-bass/
+- Unison「How To Make Dubstep」 https://unison.audio/how-to-make-dubstep/
+- MusicRadar「How to create a neurofunk bass sound in Serum」(上の「調べたこと」) https://www.musicradar.com/tuition/tech/how-to-create-a-neurofunk-bass-sound-in-xfer-records-serum-640465
