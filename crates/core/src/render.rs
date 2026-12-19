@@ -822,6 +822,8 @@ impl Renderer {
             s[..frames * 2].fill(0.0);
         }
         let wires = self.graph.wires("master");
+        // 描いた後で読むので、マスターの mixer の入力の置き場は返さない
+        self.graph.pin_inputs("master");
         self.deliver(out, |me, done, at, k| {
             // mixer のポートは in[0..n] の後に weight[0..n] (トラックは in の分だけ)
             for (&g, w) in group.iter().zip(&wires) {
@@ -2339,5 +2341,47 @@ nodes:
         let mut st = vec![vec![0.0; 4096 * 2]];
         let n = r.render_stems(&mut out, &vec![0; d.tracks.len()], &mut st);
         assert!(n > 0 && st[0].iter().any(|x| *x != 0.0));
+    }
+
+    /// 出力の置き場の使い回し (docs/node_graph.md 5.9): 作る置き場の数が出力のチャンネルの合計よりずっと少なく、
+    /// トラックを増やしても 1 トラックあたりマスターの入力の分 (ステレオ) とその前後の数本しか増えない。スレッド数・チャンクの長さで PCM は同じ
+    #[test]
+    fn buffers_are_reused() {
+        let d = draft(EXAMPLE).unwrap();
+        let count = |d: &Draft, threads: usize| {
+            let mut r = renderer(d).unwrap();
+            r.set_threads(threads, || {});
+            let mut pcm = vec![0.0; r.total_frames() as usize * 2];
+            r.render_block(&mut pcm);
+            (r.graph.buffers(), r.graph.total_chans(), pcm)
+        };
+        let (made, total, base) = count(&d, 1);
+        eprintln!(
+            "トラック {}: 置き場 {made} / 出力のチャンネル {total}",
+            d.tracks.len()
+        );
+        assert!(made * 3 < total, "{made} / {total}");
+        let mut more = d.clone();
+        let extra: Vec<_> = d
+            .tracks
+            .iter()
+            .cloned()
+            .map(|mut t| {
+                t.name = format!("{}x", t.name);
+                t
+            })
+            .collect();
+        more.tracks.extend(extra);
+        let (made2, total2, _) = count(&more, 1);
+        eprintln!(
+            "トラック {}: 置き場 {made2} / 出力のチャンネル {total2}",
+            more.tracks.len()
+        );
+        assert!(made2 - made < (total2 - total) / 3, "{made2} {total2}");
+        for threads in [2, 5] {
+            let (m, _, pcm) = count(&d, threads);
+            assert!(pcm == base, "{threads} スレッドで PCM が変わった");
+            eprintln!("{threads} スレッド: 置き場 {m}");
+        }
     }
 }
