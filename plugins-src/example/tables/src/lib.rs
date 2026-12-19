@@ -22,7 +22,11 @@ fn organ() -> Table {
         let x = f as f32 / (FRAMES - 1) as f32;
         for (i, k) in BARS.iter().enumerate() {
             // 8' はいつも全開、ほかは位置に合わせて順に引き出す
-            let level = if i == 0 { 1.0 } else { (x * 5.0 - (i - 1) as f32).clamp(0.0, 1.0) };
+            let level = if i == 0 {
+                1.0
+            } else {
+                (x * 5.0 - (i - 1) as f32).clamp(0.0, 1.0)
+            };
             h[k - 1] = (level, 0.0);
         }
     })

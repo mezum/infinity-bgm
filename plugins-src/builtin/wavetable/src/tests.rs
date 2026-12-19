@@ -17,7 +17,13 @@ fn hz(midi: f32) -> f32 {
 
 /// 表 `table` を f0 Hz で 1 声・ユニゾン 1 として描き、Down4 で 48 kHz に落とした左の音。
 /// `pos(s)` は出力のサンプル s の `mod1` (位置。パラメータは 0)、`set` は (s, 位置のパラメータ) のオートメーション
-fn render(table: &str, f0: f32, len: usize, pos: &dyn Fn(usize) -> f32, set: &[(usize, f32)]) -> Vec<f32> {
+fn render(
+    table: &str,
+    f0: f32,
+    len: usize,
+    pos: &dyn Fn(usize) -> f32,
+    set: &[(usize, f32)],
+) -> Vec<f32> {
     let mut p = ParamMap::defaults(WAVETABLE.params());
     p.0[0].1 = Value::Text(table.into());
     let mut node = WAVETABLE.create(&p, SR, 1).unwrap();
@@ -37,7 +43,16 @@ fn render(table: &str, f0: f32, len: usize, pos: &dyn Fn(usize) -> f32, set: &[(
         let mut outs_v = vec![vec![0.0; n]; 8];
         let mut outs: Vec<&mut [f32]> = outs_v.iter_mut().map(|v| &mut v[..]).collect();
         let notes: Vec<(u32, BlockEvent)> = if s0 == 0 {
-            vec![(0, BlockEvent::NoteOn { id: 7, midi: None, vel: 1.0, legato: false, len: 0 })]
+            vec![(
+                0,
+                BlockEvent::NoteOn {
+                    id: 7,
+                    midi: None,
+                    vel: 1.0,
+                    legato: false,
+                    len: 0,
+                },
+            )]
         } else {
             vec![]
         };
@@ -47,7 +62,13 @@ fn render(table: &str, f0: f32, len: usize, pos: &dyn Fn(usize) -> f32, set: &[(
             .map(|(s, v)| ((s - s0) as u32, BlockEvent::Set(1, *v)))
             .collect();
         let mut ev_out = vec![vec![]; 1];
-        let mut io = NodeIo { n, ins: &ins, outs: &mut outs, ev_in: &[&notes[..]], ev_out: &mut ev_out };
+        let mut io = NodeIo {
+            n,
+            ins: &ins,
+            outs: &mut outs,
+            ev_in: &[&notes[..]],
+            ev_out: &mut ev_out,
+        };
         node.run(&mut io, &ev);
         for i in 0..n {
             y[s0 + i] = down.push([0, 2, 4, 6].map(|c| outs_v[c][i]));
@@ -67,9 +88,20 @@ fn saw_ref(f0: f32, len: usize) -> Vec<f32> {
     let (mut l, mut r) = (vec![0.0; 4 * len], vec![0.0; 4 * len]);
     let v = vec![inc; 4 * len];
     let z = vec![0.0; 4 * len];
-    let m = OscIn { unison: 1, inc: &v, base: &v, duty: &z, stepped: false, fm: &z, gain: &[[1.0, 1.0]], params: &[] };
+    let m = OscIn {
+        unison: 1,
+        inc: &v,
+        base: &v,
+        duty: &z,
+        stepped: false,
+        fm: &z,
+        gain: &[[1.0, 1.0]],
+        params: &[],
+    };
     o.render(&mut l, &mut r, &m);
-    (0..len).map(|s| down.push([l[4 * s], l[4 * s + 1], l[4 * s + 2], l[4 * s + 3]])).collect()
+    (0..len)
+        .map(|s| down.push([l[4 * s], l[4 * s + 1], l[4 * s + 2], l[4 * s + 3]]))
+        .collect()
 }
 
 /// Blackman-Harris 窓の振幅スペクトル (ビンの幅 SR / N)
@@ -91,7 +123,10 @@ fn db(x: f64) -> f64 {
 /// k 本目の倍音の振幅 (近くのビンの最大)
 fn harm(sp: &[f64], f0: f32, k: usize) -> f64 {
     let c = (k as f32 * f0 / SR * N as f32).round() as usize;
-    sp[c.saturating_sub(4)..(c + 5).min(sp.len())].iter().cloned().fold(0.0, f64::max)
+    sp[c.saturating_sub(4)..(c + 5).min(sp.len())]
+        .iter()
+        .cloned()
+        .fold(0.0, f64::max)
 }
 
 /// 倍音から `guard` Hz より離れた 20 kHz 以下のビンの最大 (基音比 dB)
@@ -115,9 +150,15 @@ fn aliasing() {
     let saw_pos = 2.0 / 3.0;
     for midi in [84.0, 96.0, 103.0, 108.0] {
         let f = hz(midi);
-        let a = alias(&spectrum(&render("basic", f, SKIP + N, &|_| saw_pos, &[])), f, 30.0);
+        let a = alias(
+            &spectrum(&render("basic", f, SKIP + N, &|_| saw_pos, &[])),
+            f,
+            30.0,
+        );
         let b = alias(&spectrum(&saw_ref(f, SKIP + N)), f, 30.0);
-        eprintln!("折り返し midi {midi} ({f:.0} Hz): 表 basic の saw {a:.1} dB / 既存の 4 倍の saw {b:.1} dB");
+        eprintln!(
+            "折り返し midi {midi} ({f:.0} Hz): 表 basic の saw {a:.1} dB / 既存の 4 倍の saw {b:.1} dB"
+        );
         assert!(a < -78.0 && a < b + 3.0, "{midi}: {a} {b}");
     }
     // 位置を速く動かす (8 Hz のサインで 0〜1 を往復)。変調の側帯と折り返しを分けるため、同じ表を同じ段の選び方で
@@ -132,10 +173,15 @@ fn aliasing() {
             let fund = harm(&spectrum(&a), f, 1);
             let d: Vec<f32> = a.iter().zip(&b[8..]).map(|(x, y)| x - y).collect();
             let e = spectrum(&d);
-            let m = e[..(20_000.0 / SR * N as f32) as usize].iter().cloned().fold(0.0, f64::max);
+            let m = e[..(20_000.0 / SR * N as f32) as usize]
+                .iter()
+                .cloned()
+                .fold(0.0, f64::max);
             worst = worst.max(db(m / fund));
         }
-        eprintln!("折り返し (位置を 8 Hz で往復、C7・G7。16 倍で読んだものとの差): {name} {worst:.1} dB");
+        eprintln!(
+            "折り返し (位置を 8 Hz で往復、C7・G7。16 倍で読んだものとの差): {name} {worst:.1} dB"
+        );
         assert!(worst < -78.0, "{name}: {worst}");
     }
 }
@@ -175,8 +221,14 @@ fn direct(t: &Table, f0: f32, over: usize) -> Vec<f32> {
     y
 }
 
-const WAVETABLE_TABLES: [(&str, ()); 6] =
-    [("basic", ()), ("pwm", ()), ("growl", ()), ("vowel", ()), ("sync", ()), ("clip", ())];
+const WAVETABLE_TABLES: [(&str, ()); 6] = [
+    ("basic", ()),
+    ("pwm", ()),
+    ("growl", ()),
+    ("vowel", ()),
+    ("sync", ()),
+    ("clip", ()),
+];
 
 /// basic の saw の位置 (2/3) は、既存の saw と倍音の並び (基音比) が近い (C2・C4、18 kHz 以下の倍音)
 #[test]
@@ -190,7 +242,10 @@ fn basic_saw_matches_existing() {
         for k in 1..=(18_000.0 / f) as usize {
             worst = worst.max((db(harm(&a, f, k) / fa) - db(harm(&b, f, k) / fb)).abs());
         }
-        eprintln!("basic の saw と既存の saw の倍音の差 (midi {midi}): 最大 {worst:.2} dB、基音の音量の差 {:.2} dB", db(fa / fb));
+        eprintln!(
+            "basic の saw と既存の saw の倍音の差 (midi {midi}): 最大 {worst:.2} dB、基音の音量の差 {:.2} dB",
+            db(fa / fb)
+        );
         assert!(worst < 0.5, "{midi}: {worst}");
     }
 }
@@ -212,7 +267,10 @@ fn per_table_dc_peak_click() {
             peaks.push(peak);
             steady = steady.max(d2(y));
         }
-        let spread = 20.0 * (peaks.iter().cloned().fold(0.0, f32::max) / peaks.iter().cloned().fold(9.0, f32::min)).log10();
+        let spread = 20.0
+            * (peaks.iter().cloned().fold(0.0, f32::max)
+                / peaks.iter().cloned().fold(9.0, f32::min))
+            .log10();
         // オートメーション: 位置のパラメータを 1 拍ごとに 0 と 1 で切り替える (制御ブロックの頭の段)
         let set: Vec<(usize, f32)> = (1..8).map(|i| (SKIP + i * 2048, (i % 2) as f32)).collect();
         let y = &render(name, f, len, &|_| 0.0, &set)[SKIP..];
@@ -228,7 +286,9 @@ fn per_table_dc_peak_click() {
 
 /// 二階差分の絶対値の最大 (段差・角の大きさの目安)
 fn d2(y: &[f32]) -> f32 {
-    y.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0, f32::max)
+    y.windows(3)
+        .map(|w| (w[2] - 2.0 * w[1] + w[0]).abs())
+        .fold(0.0, f32::max)
 }
 
 /// 表ごとの狙いの特徴を数で: growl の明るさ、vowel のフォルマント、sync の倍音の山、clip の飽和、pwm の幅
@@ -238,14 +298,23 @@ fn table_character() {
     let len = SKIP + N;
     let harms = |name: &str, pos: f32| -> Vec<f64> {
         let sp = spectrum(&render(name, f, len, &|_| pos, &[]));
-        (1..=(20_000.0 / f) as usize).map(|k| harm(&sp, f, k)).collect()
+        (1..=(20_000.0 / f) as usize)
+            .map(|k| harm(&sp, f, k))
+            .collect()
     };
     // 倍音の重心 (倍音の番号)
     let centroid = |h: &[f64]| -> f64 {
         let e: f64 = h.iter().map(|x| x * x).sum();
-        h.iter().enumerate().map(|(i, x)| (i + 1) as f64 * x * x).sum::<f64>() / e
+        h.iter()
+            .enumerate()
+            .map(|(i, x)| (i + 1) as f64 * x * x)
+            .sum::<f64>()
+            / e
     };
-    let c: Vec<f64> = [0.0, 0.25, 0.5, 0.75, 1.0].iter().map(|p| centroid(&harms("growl", *p))).collect();
+    let c: Vec<f64> = [0.0, 0.25, 0.5, 0.75, 1.0]
+        .iter()
+        .map(|p| centroid(&harms("growl", *p)))
+        .collect();
     eprintln!("growl: 倍音の重心 (位置 0・0.25・0.5・0.75・1) {:.1?}", c);
     assert!(c.windows(2).all(|w| w[1] > w[0]), "{c:?}");
     // vowel: 1000 Hz 以下と 1300〜2600 Hz で、倍音の振幅 × k (鋸歯の傾きを戻した包絡) が最大の倍音の高さ
@@ -262,8 +331,11 @@ fn table_character() {
     };
     for (pos, v) in [(0.0, 0), (0.25, 1), (0.5, 2), (0.75, 3), (1.0, 4)] {
         let h = harms("vowel", pos);
-            let t2 = VOWELS[v][1][0];
-        let (f1, f2) = (peak_in(&h, 150.0, 1000.0), peak_in(&h, t2 - 300.0, t2 + 300.0));
+        let t2 = VOWELS[v][1][0];
+        let (f1, f2) = (
+            peak_in(&h, 150.0, 1000.0),
+            peak_in(&h, t2 - 300.0, t2 + 300.0),
+        );
         eprintln!(
             "vowel 位置 {pos} ({}): F1 {f1} Hz (表 {})、F2 {f2} Hz (表 {t2})",
             ["A", "E", "I", "O", "U"][v],
@@ -277,9 +349,16 @@ fn table_character() {
     // sync: 比 r = 1 + 7 × 位置 の近くの倍音が山
     for pos in [0.0, 1.0 / 7.0, 0.5, 5.0 / 7.0, 1.0] {
         let h = harms("sync", pos);
-        let k = h.iter().enumerate().fold((0, 0.0), |m, (i, x)| if *x > m.1 { (i + 1, *x) } else { m }).0;
+        let k = h
+            .iter()
+            .enumerate()
+            .fold((0, 0.0), |m, (i, x)| if *x > m.1 { (i + 1, *x) } else { m })
+            .0;
         let r = 1.0 + 7.0 * pos;
-        eprintln!("sync 位置 {pos:.3} (比 {r:.2}): いちばん大きい倍音 {k}、重心 {:.1}", centroid(&h));
+        eprintln!(
+            "sync 位置 {pos:.3} (比 {r:.2}): いちばん大きい倍音 {k}、重心 {:.1}",
+            centroid(&h)
+        );
         assert!((k as f32 - r).abs() < 1.0, "{pos}: {k}");
     }
     // clip: 位置を上げると波高率 (ピーク / RMS) が下がり (潰れて四角に近づく)、3 本目の倍音が増える

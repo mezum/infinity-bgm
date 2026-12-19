@@ -88,7 +88,10 @@ impl Table {
     /// 1 周期の波形から作る。`f(フレーム, y)` が y (長さ `len`、2 の冪) に 1 周期を書く。FFT で倍音に分けてから [`from_harmonics`](Self::from_harmonics) と同じ道で作る
     /// (`len / 2` 本より上の倍音は無いものとする。角や段差のある波形は `len` を大きくすると表の中の折り返しが減る。16384 で −80 dB 程度)
     pub fn from_cycles(frames: usize, len: usize, mut f: impl FnMut(usize, &mut [f32])) -> Table {
-        assert!(len.is_power_of_two() && len >= 4, "1 周期の長さは 4 以上の 2 の冪");
+        assert!(
+            len.is_power_of_two() && len >= 4,
+            "1 周期の長さは 4 以上の 2 の冪"
+        );
         let mut y = vec![0.0f32; len];
         let (mut re, mut im) = (vec![0.0; len], vec![0.0; len]);
         Table::from_harmonics(frames, |fr, h| {
@@ -132,7 +135,11 @@ impl Table {
             }
         };
         let x = at(a);
-        if wa < 1.0 { at(b) + (x - at(b)) * wa } else { x }
+        if wa < 1.0 {
+            at(b) + (x - at(b)) * wa
+        } else {
+            x
+        }
     }
 
     fn cycle(&self, j: usize, fr: usize, phase: f32) -> f32 {
@@ -451,7 +458,10 @@ mod tests {
             let ph = i as f32 / 100.0;
             for pos in [0.0, 1.0] {
                 let y = t.read(pos, ph, 0.001);
-                assert!((y - (ph * std::f32::consts::TAU).sin()).abs() < 1e-3, "{pos} {ph} {y}");
+                assert!(
+                    (y - (ph * std::f32::consts::TAU).sin()).abs() < 1e-3,
+                    "{pos} {ph} {y}"
+                );
             }
         }
         // 波形から: 方形波 (直流を足しても消える)
@@ -460,7 +470,10 @@ mod tests {
                 *y = if n < 2048 { 1.5 } else { -0.5 };
             }
         });
-        let m: f32 = (0..1000).map(|i| t.read(0.0, i as f32 / 1000.0, 0.0001)).sum::<f32>() / 1000.0;
+        let m: f32 = (0..1000)
+            .map(|i| t.read(0.0, i as f32 / 1000.0, 0.0001))
+            .sum::<f32>()
+            / 1000.0;
         assert!(m.abs() < 1e-3, "直流 {m}");
     }
 }

@@ -32,8 +32,8 @@ const MOD_SRCS: &[&str] = &[
 /// 変調の行き先 (譜面の `mods[].dst`)
 /// (`osc1`〜`osc4` はオシレータのノードへ渡す汎用の行き先。組み込みのオシレータは使わない。docs/osc_plugin.md O4)
 const MOD_DSTS: &[&str] = &[
-    "pitch", "pw", "cutoff", "amp", "pan", "fm", "decay", "detune", "reso", "vowel", "osc1", "osc2",
-    "osc3", "osc4",
+    "pitch", "pw", "cutoff", "amp", "pan", "fm", "decay", "detune", "reso", "vowel", "osc1",
+    "osc2", "osc3", "osc4",
 ];
 /// 変調の割り当ての欄の数 (`mods.<i>.src`・`dst`・`depth`)
 const MAX_MODS: usize = 16;
@@ -531,7 +531,11 @@ fn rate_of(oversample: bool, drive: f32) -> usize {
 
 /// 声の数 (0 は 1、上限 32)
 fn voice_count(p: &Params) -> usize {
-    if p.voices == 0 { 1 } else { p.voices.min(32) as usize }
+    if p.voices == 0 {
+        1
+    } else {
+        p.voices.min(32) as usize
+    }
 }
 
 /// `WAVES` の位置の組み込みのオシレータ
@@ -785,7 +789,6 @@ fn uni_off(p: &Params, i: usize, n: usize, detune: f32) -> f32 {
     };
     detune * x
 }
-
 
 /// まとめた形の描画の作業領域 (ボイスごとに使い回す)
 struct Bufs {
@@ -1333,7 +1336,17 @@ impl Post {
         quantize(r, p.osc_bits);
         // osc2・サブ: 量子化し、音量 level・パン pan・減衰 (decay 秒、e を 1 サンプルごとに c 倍) で足す
         #[allow(clippy::too_many_arguments)]
-        fn side(l: &mut [f32], r: &mut [f32], x: &mut [f32], bits: u32, level: f32, pan: f32, decay: f32, e: &mut f32, c: f32) {
+        fn side(
+            l: &mut [f32],
+            r: &mut [f32],
+            x: &mut [f32],
+            bits: u32,
+            level: f32,
+            pan: f32,
+            decay: f32,
+            e: &mut f32,
+            c: f32,
+        ) {
             quantize(x, bits);
             if pan == 0.0 && decay <= 0.0 {
                 for ((l, r), x) in l.iter_mut().zip(r.iter_mut()).zip(&*x) {
@@ -1346,7 +1359,17 @@ impl Post {
             }
         }
         if let Some(x) = o2 {
-            side(l, r, x, p.osc_bits, p.osc2_level, p.osc2_pan, p.osc2_decay, &mut v.side_e[0], self.side_c[0]);
+            side(
+                l,
+                r,
+                x,
+                p.osc_bits,
+                p.osc2_level,
+                p.osc2_pan,
+                p.osc2_decay,
+                &mut v.side_e[0],
+                self.side_c[0],
+            );
         }
         if p.noise > 0.0 {
             // 内側のレートでは、出力のレートの 1 サンプルの値を os サンプル続ける (ノイズの量と色を変えない)
@@ -1365,7 +1388,17 @@ impl Post {
             }
         }
         if let Some(x) = sub {
-            side(l, r, x, p.osc_bits, p.sub, p.sub_pan, p.sub_decay, &mut v.side_e[1], self.side_c[1]);
+            side(
+                l,
+                r,
+                x,
+                p.osc_bits,
+                p.sub,
+                p.sub_pan,
+                p.sub_decay,
+                &mut v.side_e[1],
+                self.side_c[1],
+            );
         }
     }
 

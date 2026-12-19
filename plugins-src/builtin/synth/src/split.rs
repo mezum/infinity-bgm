@@ -438,7 +438,10 @@ impl CtlNode {
             }
             // osc2・サブの口 (ユニゾンなし・中央): 鳴らすのは音量が 0 でない間だけ (まとめた形は音量 0 の間は描かず、位相も進めない)。
             // 増分 = 基音 × osc2_pitch / 基音の半分、base = 同じ増分、デューティ = 主の (段階の前の) 値 / 0.5、FM = 0、音量 = 1・1
-            for (at, level, inc, duty) in [(O2, o2_level, v.inc2, v.duty), (SUB, sub_level, v.sub_inc, 0.5)] {
+            for (at, level, inc, duty) in [
+                (O2, o2_level, v.inc2, v.duty),
+                (SUB, sub_level, v.sub_inc, 0.5),
+            ] {
                 let x = &mut outs[o[at] + vi][a..b];
                 x.fill(0.0);
                 if level > 0.0 {
@@ -967,7 +970,12 @@ mod tests {
 
     /// 本体の描画と同じ形 (ブロックごとに、制御ブロックの頭に set → Control、ノートは別の口) で、まとめた形と
     /// 分けた形 (WIRES のとおりにつないだ 5 つ) を描き、左右を返す
-    fn render(set: &[(&'static str, Value)], evs: &[(usize, Ev)], len: usize, blocks: &[usize]) -> [Vec<f32>; 4] {
+    fn render(
+        set: &[(&'static str, Value)],
+        evs: &[(usize, Ev)],
+        len: usize,
+        blocks: &[usize],
+    ) -> [Vec<f32>; 4] {
         let mut sm = ParamMap::defaults(synth_params());
         for (n, v) in set {
             sm.0.iter_mut().find(|(k, _)| k == n).unwrap().1 = v.clone();
@@ -1077,7 +1085,11 @@ mod tests {
                     let s = done.iter().find(|y| y.id == sid).unwrap();
                     let si = s.kind.outputs().iter().position(|p| p.name == sp).unwrap();
                     let sd = &s.kind.outputs()[si];
-                    assert_eq!(ibgm_sdk::count(&s.map, sd).unwrap() as usize, k, "{to} ← {sp}");
+                    assert_eq!(
+                        ibgm_sdk::count(&s.map, sd).unwrap() as usize,
+                        k,
+                        "{to} ← {sp}"
+                    );
                     assert_eq!(sd.ty, d.ty, "{to}");
                     if d.ty == PortType::Events {
                         let e0: usize = s.kind.outputs()[..si]
@@ -1154,9 +1166,30 @@ mod tests {
     }
 
     fn mods(list: &[(&'static str, &'static str, f32)]) -> Vec<(&'static str, Value)> {
-        const S: [&str; 6] = ["mods.0.src", "mods.1.src", "mods.2.src", "mods.3.src", "mods.4.src", "mods.5.src"];
-        const D: [&str; 6] = ["mods.0.dst", "mods.1.dst", "mods.2.dst", "mods.3.dst", "mods.4.dst", "mods.5.dst"];
-        const P: [&str; 6] = ["mods.0.depth", "mods.1.depth", "mods.2.depth", "mods.3.depth", "mods.4.depth", "mods.5.depth"];
+        const S: [&str; 6] = [
+            "mods.0.src",
+            "mods.1.src",
+            "mods.2.src",
+            "mods.3.src",
+            "mods.4.src",
+            "mods.5.src",
+        ];
+        const D: [&str; 6] = [
+            "mods.0.dst",
+            "mods.1.dst",
+            "mods.2.dst",
+            "mods.3.dst",
+            "mods.4.dst",
+            "mods.5.dst",
+        ];
+        const P: [&str; 6] = [
+            "mods.0.depth",
+            "mods.1.depth",
+            "mods.2.depth",
+            "mods.3.depth",
+            "mods.4.depth",
+            "mods.5.depth",
+        ];
         let mut v = vec![];
         for (i, (s, d, x)) in list.iter().enumerate() {
             v.push((S[i], text(s)));
@@ -1175,7 +1208,14 @@ mod tests {
         let mut cases: Vec<Vec<(&'static str, Value)>> = vec![];
         for (k, mode) in FilterMode::NAMES.iter().enumerate() {
             let mut c = vec![
-                ("osc", text(["saw", "square", "pulse", "triangle", "fm", "ks", "saw", "sine"][k % 8])),
+                (
+                    "osc",
+                    text(
+                        [
+                            "saw", "square", "pulse", "triangle", "fm", "ks", "saw", "sine",
+                        ][k % 8],
+                    ),
+                ),
                 ("filter.mode", text(mode)),
                 ("filter.cutoff", n(1800.0)),
                 ("filter.reso", n(0.5)),
@@ -1232,7 +1272,11 @@ mod tests {
             ("filter.mode", text("lp24")),
             ("filter.drive", n(0.8)),
         ]);
-        cases.push(vec![("voices", i(2)), ("arp", text("0,4,7")), ("arp_rate", n(20.0))]);
+        cases.push(vec![
+            ("voices", i(2)),
+            ("arp", text("0,4,7")),
+            ("arp_rate", n(20.0)),
+        ]);
         let ev = score();
         let len = 24_000;
         for (ci, c) in cases.iter().enumerate() {
@@ -1244,7 +1288,10 @@ mod tests {
                 assert_eq!(bits(x), bits(y), "case {ci}: 区切り方 ({j})");
             }
             for c in 0..2 {
-                let p = a[c].iter().zip(&a[c + 2]).position(|(x, y)| x.to_bits() != y.to_bits());
+                let p = a[c]
+                    .iter()
+                    .zip(&a[c + 2])
+                    .position(|(x, y)| x.to_bits() != y.to_bits());
                 assert_eq!(p, None, "case {ci}: まとめた形と分けた形 (ch {c})");
             }
         }
