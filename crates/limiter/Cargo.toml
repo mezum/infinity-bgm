@@ -1,0 +1,9 @@
+[package]
+name = "ibgm-limiter"
+version = "0.1.0"
+edition = "2024"
+# 先読みのリミッタ。マスターの limiter ノード (ibgm-core) とプラグイン maximizer が共有する。
+# ibgm-dsp に置くと全部の WASM の材料が変わるので分けた (docs/sound_issues_plan.md の P3 の記録)
+
+[dependencies]
+ibgm-dsp.workspace = true

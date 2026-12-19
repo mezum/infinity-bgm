@@ -6,13 +6,11 @@
 
 use crate::render::Ctx;
 use crate::synth::{FilterMode, LfoWave};
-use ibgm_dsp::os::{UP4_DELAY, Up4};
 use ibgm_sdk::{
     BlockEvent, Effect, EffectKind, MAX_BLOCK, Param, ParamDesc, ParamMap, Registry, Value,
 };
 use serde::de::{self, IntoDeserializer, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
-use std::collections::VecDeque;
 use std::fmt;
 use std::marker::PhantomData;
 use std::sync::LazyLock;
@@ -957,74 +955,8 @@ impl Limiter {
     }
 }
 
-/// 先読みリミッタ (マスターの `lookahead: true`)。4 倍に補間したトゥルーピークから要るゲインを求め、先読み 5 ms の窓の
-/// 最小を取り、リリース (100 ms) を掛けてから同じ 5 ms の移動平均で滑らかにして、その分だけ遅らせた音に掛ける。
-/// 移動平均の窓は全部がピークの要るゲイン以下なので、ピークの時刻のゲインは必ず足りる (潰す前に下げ始める)。
-/// 出力は `delay()` サンプル遅れる (48 kHz で 271 サンプル = 5.6 ms)。最後に標本値を ceiling で切る (保険)
-pub struct LookaheadLimiter {
-    up: [Up4; 2],
-    /// 遅らせる音の輪
-    delay: Vec<[f32; 2]>,
-    at: usize,
-    /// 先読みの窓の中の要るゲインの最小 (番号と値の単調な列)
-    mins: VecDeque<(u64, f32)>,
-    /// リリースを掛けたゲインの移動平均の窓 (輪) と和
-    hold: Vec<f32>,
-    sum: f64,
-    gain: f32,
-    rel: f32,
-    n: u64,
-}
-
-impl LookaheadLimiter {
-    pub fn new(sr: f32) -> LookaheadLimiter {
-        let w = (0.005 * sr).round() as usize;
-        LookaheadLimiter {
-            up: Default::default(),
-            delay: vec![[0.0; 2]; UP4_DELAY + w - 1],
-            at: 0,
-            mins: VecDeque::new(),
-            hold: vec![1.0; w],
-            sum: w as f64,
-            gain: 1.0,
-            rel: 1.0 - (-1.0 / (0.1 * sr)).exp(),
-            n: 0,
-        }
-    }
-
-    /// 出力の遅れ (サンプル数)
-    pub fn delay(&self) -> usize {
-        self.delay.len()
-    }
-
-    #[inline]
-    pub fn process(&mut self, l: &mut f32, r: &mut f32, ceiling: f32) {
-        let up = [self.up[0].push(*l), self.up[1].push(*r)];
-        let peak = up.iter().flatten().fold(0f32, |m, v| m.max(v.abs()));
-        // 0.3 dB 下を狙う: 4 倍の補間の点の間の山と、補間の帯域 (21 kHz) より上の成分は見えないので、曲 (ユーロビートの
-        // 5 曲) を 8 倍の補間で測ると狙いより 0.1〜0.2 dB 高かった
-        let target = ceiling * 0.966;
-        let need = if peak > target { target / peak } else { 1.0 };
-        let w = self.hold.len();
-        while self.mins.back().is_some_and(|b| b.1 >= need) {
-            self.mins.pop_back();
-        }
-        self.mins.push_back((self.n, need));
-        while self.mins[0].0 + (w as u64) <= self.n {
-            self.mins.pop_front();
-        }
-        self.gain = self.mins[0].1.min(self.gain + (1.0 - self.gain) * self.rel);
-        let i = (self.n % w as u64) as usize;
-        self.sum += (self.gain - self.hold[i]) as f64;
-        self.hold[i] = self.gain;
-        self.n += 1;
-        let g = ((self.sum / w as f64) as f32).min(1.0);
-        let [dl, dr] = std::mem::replace(&mut self.delay[self.at], [*l, *r]);
-        self.at = (self.at + 1) % self.delay.len();
-        *l = (dl * g).clamp(-ceiling, ceiling);
-        *r = (dr * g).clamp(-ceiling, ceiling);
-    }
-}
+/// 先読みリミッタ (マスターの `lookahead: true`。クレート `ibgm-limiter` に置き、プラグイン `maximizer` と共有する)
+pub use ibgm_limiter::LookaheadLimiter;
 
 /// 組み込みのエフェクト 17 種のネイティブの定義 (plugins-src/builtin/ の各クレート。WASM と比べるテスト用。並びは `BUILTIN` と同じ)
 #[cfg(test)]
@@ -1052,6 +984,7 @@ pub(crate) const NATIVE: &[&dyn EffectKind] = &[
 mod tests {
     use super::*;
     use crate::render::CTRL;
+    use ibgm_dsp::os::Up4;
     use ibgm_dsp::rand;
     use std::f32::consts::TAU;
 
@@ -1527,7 +1460,7 @@ mod tests {
         assert!(spec.clone().set("ceiling", 0.0) && !spec.clone().set("ceil", 0.0));
     }
 
-    /// 帯域分割のエフェクト (P4・P5) を譜面の YAML から使える: `ott`・`saturate` (WASM のプラグイン) と `width` の `mono_freq`。
+    /// 帯域分割などのエフェクト (P3・P4・P5) を譜面の YAML から使える: `ott`・`saturate`・`maximizer` (WASM のプラグイン) と `width` の `mono_freq`。
     /// 書き出しは既定と違う項目だけ (`mono_freq` を書かない width は今までと同じ綴り)
     #[test]
     fn multiband_fx_from_yaml() {
@@ -1539,6 +1472,7 @@ mod tests {
                 "{type: saturate, mode: tube, drive: 4, clean_freq: 150}",
                 false,
             ),
+            ("{type: maximizer, ceiling: -0.5, gain: 4}", false),
         ] {
             let spec: FxSpec = serde_saphyr::from_str(src).unwrap();
             let y = serde_saphyr::to_string(&spec).unwrap();

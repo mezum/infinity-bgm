@@ -24,6 +24,7 @@ pub(crate) const BUILTIN: &[(&str, Register)] = &[
     ("fm4", inst_fm4::register),
     ("haas", fx_haas::register),
     ("hardclip", fx_hardclip::register),
+    ("maximizer", fx_maximizer::register),
     ("notepan", fx_notepan::register),
     ("ott", fx_ott::register),
     ("phaser", fx_phaser::register),
