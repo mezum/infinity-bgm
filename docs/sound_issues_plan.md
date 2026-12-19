@@ -739,3 +739,49 @@ drum のスイープ系の頭 (2026-12-19、#29):
 - BassGorilla「Serum Tutorial: Snails Bass (Hybrid Trap Dubstep Bass)」 https://bassgorilla.com/serum-tutorial-snails-bass-hybrid-trap-dubstep-bass/
 - Unison「How To Make Dubstep」 https://unison.audio/how-to-make-dubstep/
 - MusicRadar「How to create a neurofunk bass sound in Serum」(上の「調べたこと」) https://www.musicradar.com/tuition/tech/how-to-create-a-neurofunk-bass-sound-in-xfer-records-serum-640465
+
+### P11 ディレイ (2026-12-20、#28-2)
+
+足したもの (`delay` のパラメータの並びの末尾。全部省略でき、省略すると今までと 1 ビットも同じ。書き方は [score_format.md](score_format.md) の `delay` の行):
+
+| 項目 | 中身 |
+|---|---|
+| `wow` (0 ms) | テープの遅い揺れ。読み出し位置を `wow × (1 + sin(2π · 0.5 Hz · t))` だけ遅らせる (0〜2 倍の幅。遅れは time より短くならない) |
+| `flutter` (0 ms) | 速い揺れ。8.7 Hz と 13.1 Hz の正弦を 0.6 : 0.4 で混ぜた形で同じように揺らす (規則的な 1 本の揺れに聞こえにくくする) |
+| 小数の遅れ | 上の 2 つ・`drive`・`duck` のどれかを使うと、遅れを切り捨てずに線形補間で読む。揺れの位相は曲頭からのサンプル位置で決め (ブロックの区切りに依らない)、右は 1/4 周期ずらす |
+| `drive` (0) | 書き込み (録音ヘッド) の `tanh(g · x) / g` (小さい音の傾きは 1)。4 倍のレート (`ibgm_dsp::os::Os4`、`drive`・`hardclip` の `oversample` と同じ部品)。往復の遅れ 64 サンプルは読み出しを手前にして揃える (エコーの時刻は変わらない)。作った時に 0 より大きいときだけ効く |
+| `duck` (0、0〜1) | 入力 (L+R) の包絡 (アタック 1 ms・リリース 50 ms) で wet を `1 / (1 + 16 · duck · e)` 倍。reverb の `duck` と同じ式・定数 |
+| `offset` (0 拍) | 右の読み出しだけ `time + offset` 拍にする (左 8 分・右付点 8 分のような左右で違う時間) |
+
+- **計画との食い違い**: 計画の「帰還の drive」は、帰還路だけでなく書き込み全体 (入力 + 帰還) に掛けた。テープエコーは録音ヘッドで歪むので 1 回目のエコーから質感が付き、
+  帰還を重ねるほど潰れる (Space Echo の測定に基づくモデルの論文も録音側の飽和として扱う)。帰還路だけに置く形と比べて、計算は同じで項目も増えない。
+- `drive` を作る時だけ見るのは、4 倍の往復の遅れの分だけ読み出しをずらすため (途中で入ると時刻が 64 サンプル跳ぶ)。`filter.drive` (P1) と同じ扱い。
+- `duck` はバスの `comp` のサイドチェインでも作れる (計画 1.3) が、トラックに挿したディレイが自分の入力で下がる形は無かったので、reverb と同じ 1 行の形で足した。
+- 揺れの幅・速さの値は資料からの目安 [推測。聴いて決める]: wow の速さは 0.5 Hz (oximedia の tape echo の既定。Echoplex のモデルは 1.2〜1.5 Hz で、それより遅く大きいうねり寄り)、flutter は 8〜10.5 Hz (Echoplex のモデル) の辺りを 2 本 (8.7・13.1 Hz) に分けた。
+
+確かめたこと (`fx-delay` の単体テスト。数は `cargo test --release -p fx-delay -- --nocapture`):
+
+| 検査 | 前 (項目なし) | 後 |
+|---|---|---|
+| 既定の不変 (足す前の delay で描いた出力の FNV-1a。既定・帰還 0.7 と dry 0.4・ピンポンなし、の 3 つ) | — | 同じ |
+| 1 kHz のエコーの音の高さの範囲 (0 を横切る間隔) | 999.7〜1000.3 Hz | `wow: 2` で 993.5〜1006.6 Hz (計算の ±6.3 Hz)、左右とも。`flutter: 0.3` で 980.5〜1019.2 Hz |
+| `offset: 0.25` (time 1 拍) のインパルスの山 | 左右とも 24000 サンプル | 左 24000・右 30000 (揺らす形でも同じ) |
+| `duck: 1` のエコー (440 Hz を 1 秒、帰還 0.6) | 0 dB | 鳴っている間 −20.1 dB、切れたあと 0.2〜0.6 秒 −0.4 dB |
+| `drive: 4` の 200 Hz のエコーの 3 倍音 | (歪まない) | 振幅 0.8 で −12.2 dB、0.01 で −77.5 dB。0.01 の出力は `drive` なしとの差の最大 5e-6 (時刻も揃う) |
+| 帰還 0.95・`drive: 2`・振幅の大きいノイズ 6 秒 | — | 有限で、ピークは 2 未満 |
+| ブロックの長さ 1・7・32 (新しい項目を全部、ピンポンあり・なし) | — | 1 ビットも同じ |
+
+- `ibgm-core`: `fx::tests::multiband_fx_from_yaml` に delay の新しい項目の読み書きを足した。`--features static-builtin` の `ibgm-core` のテスト。
+- 不変: `scripts/baseline.sh compare` が一致 (534 ファイル)。作曲・ジャンル・マスターでは使っていない (どのジャンルにも入れていない。下の「使いどころ」は案)。
+
+使いどころの値の目安 [推測。聴いて決める]:
+- テープエコー (synthwave・nu-disco・deep-house のリード・鍵盤・ギター。docs/space_fx_plan.md 4 章の 5): `wow` 1〜2・`flutter` 0.1〜0.2・`drive` 1.5〜3・`damp` 0.4〜0.6・`lowcut` 200〜400。
+- ダッキングディレイ (主旋律の長いエコーが旋律と重ならないように。uplifting・psytrance・melodic-dubstep): `duck` 0.5〜1・`feedback` 0.4〜0.6・`mix` を今より 3〜6 dB 上げる (鳴っている間は下がるので)。
+- 左右で違う時間: `time: 0.5`・`offset: 0.25`、`pingpong: false` (左 8 分・右付点 8 分)。
+
+出典:
+- Downing・Terjesen「Real-time digital modeling of the Roland Space Echo」(Rochester 大、2016。wow・flutter・遅れの動き・テープの飽和を測って作る) https://hajim.rochester.edu/ece/sites/zduan/teaching/ece472/projects/2016/Downing_Terjesen_paper.pdf
+- oximedia-effects の tape echo (wow・flutter の深さは最大 5 ms、wow の速さの既定 0.5 Hz) https://docs.rs/crate/oximedia-effects/0.1.5/source/src/tape_echo.rs
+- torvalds/GuitarPedal の `Effects/echo.h` (Echoplex の型ごとの値: wow 1.2〜1.5 Hz・flutter 8〜10.5 Hz、帰還ごとに暗くなるトーン、遅れの動きの均し) https://github.com/torvalds/GuitarPedal/blob/main/Effects/echo.h
+- Sound On Sound「Vintage FX: Faking Tape Loop Echo」(LFO で遅れた音の高さをわずかに揺らす) https://www.soundonsound.com/techniques/vintage-fx-faking-tape-loop-echo
+- ダッキングの目安 (attack 0・release 40〜50 ms、TC 2290) は docs/space_fx_plan.md 3 章の出典 (Sound On Sound「Duck tails」、MusicRadar「How to sidechain reverb and delay」)
