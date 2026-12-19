@@ -20,6 +20,7 @@ pub fn lowpass(open: f32, reso: f32) -> FxSpec {
         mode: FilterMode::Lp,
         cutoff: open,
         reso,
+        ..Default::default()
     })
 }
 

@@ -413,12 +413,17 @@ fx_params!(
     FilterFx {
         mode: FilterMode = FilterMode::Lp,
         cutoff: f32 = 20000.0,
-        reso: f32 = 0.1
+        reso: f32 = 0.1,
+        /// 入力の大きさの包絡 (振幅、1 で頭打ち) 1 あたりにカットオフを動かすオクターブ (オートフィルタ)。0 で無効
+        follow: f32 = 0.0,
+        follow_attack: f32 = 5.0,
+        follow_release: f32 = 150.0
     }
 );
 fx_params!(
     /// パラメトリック EQ (RBJ biquad)。low / high はシェルフ、mid / mid2 はピーキング (dB)。
-    /// hp / lp は 12 dB/oct のハイパス / ローパス (Hz、0 で無効)
+    /// hp / lp はハイパス / ローパス (Hz、0 で無効。傾きは hp_slope / lp_slope の 12〜48 dB/oct)、notch はノッチ (Hz、0 で無効)。
+    /// channel で L/R・Mid・Side のどれに掛けるか。dyn_range ≠ 0 なら mid2 のゲインを帯域の大きさで動かす (Dynamic EQ)
     Eq {
         low: f32 = 0.0,
         mid: f32 = 0.0,
@@ -431,7 +436,17 @@ fx_params!(
         mid2_freq: f32 = 2500.0,
         mid2_q: f32 = 1.0,
         hp: f32 = 0.0,
-        lp: f32 = 0.0
+        lp: f32 = 0.0,
+        hp_slope: f32 = 12.0,
+        lp_slope: f32 = 12.0,
+        notch: f32 = 0.0,
+        notch_q: f32 = 4.0,
+        /// mid2 のゲインを動かす最大 (dB、負で大きいとき削る)。0 で無効
+        dyn_range: f32 = 0.0,
+        dyn_threshold: f32 = -24.0,
+        dyn_attack: f32 = 5.0,
+        dyn_release: f32 = 120.0,
+        channel: EqChannel = EqChannel::Stereo
     }
 );
 fx_params!(
@@ -595,6 +610,24 @@ pub enum NotepanMode {
     Alternate,
 }
 
+/// eq を掛けるチャンネル
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum EqChannel {
+    /// L・R それぞれ (今までどおり)
+    #[default]
+    Stereo,
+    /// Mid ((L + R) / 2) だけ
+    Mid,
+    /// Side ((L − R) / 2) だけ
+    Side,
+}
+impl ToValue for EqChannel {
+    fn to_value(&self) -> Value {
+        Value::Text(format!("{self:?}").to_lowercase())
+    }
+}
+
 fx_params!(
     /// ノートごとにパン位置を変える。source を省略するとそのトラック自身のノートで切り替える
     Notepan {
@@ -604,7 +637,13 @@ fx_params!(
     }
 );
 
-params!(FilterFx { cutoff, reso });
+params!(FilterFx {
+    cutoff,
+    reso,
+    follow,
+    follow_attack,
+    follow_release
+});
 params!(Eq {
     low,
     mid,
@@ -617,7 +656,15 @@ params!(Eq {
     mid2_freq,
     mid2_q,
     hp,
-    lp
+    lp,
+    hp_slope,
+    lp_slope,
+    notch,
+    notch_q,
+    dyn_range,
+    dyn_threshold,
+    dyn_attack,
+    dyn_release
 });
 params!(Drive { amount, mix });
 params!(Crush {
@@ -1474,6 +1521,14 @@ mod tests {
             ),
             ("{type: maximizer, ceiling: -0.5, gain: 4}", false),
             ("{type: transient, attack: 6, sustain: -3}", false),
+            (
+                "{type: eq, hp: 150, hp_slope: 48, notch: 700, channel: side, dyn_range: -4, dyn_threshold: -30}",
+                false,
+            ),
+            (
+                "{type: filter, mode: comb, cutoff: 400, reso: 0.8, follow: 2, follow_release: 80}",
+                false,
+            ),
         ] {
             let spec: FxSpec = serde_saphyr::from_str(src).unwrap();
             let y = serde_saphyr::to_string(&spec).unwrap();

@@ -871,8 +871,8 @@ inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_
 
 | type | プロパティ (既定) | 説明 |
 |---|---|---|
-| `eq` | `low` `mid` `high` `mid2` (0 dB)、`low_freq` (150 Hz)、`mid_freq` (1000 Hz)、`mid_q` (0.8)、`high_freq` (6000 Hz)、`mid2_freq` (2500 Hz)、`mid2_q` (1.0)、`hp` (0 Hz = 無効)、`lp` (0 Hz = 無効) | パラメトリック EQ (RBJ biquad)。low / high はシェルフ (傾き 1)、mid / mid2 はピーキング、hp / lp は 12 dB/oct (Butterworth)。周波数は 20 Hz〜21.6 kHz に制限。それ以上のバンドが要るときは eq を 2 つ挿す |
-| `filter` | `mode` (lp)、`cutoff` (20000 Hz)、`reso` (0.1、0〜1) | 状態変数フィルタ (lp / hp / bp / lp24 / notch。lp24 は 24 dB/oct、シンセの `filter.mode` と同じ。`comb`・`formant` はシンセだけ)。レゾナンス付きの DJ 風スイープ向き |
+| `eq` | `low` `mid` `high` `mid2` (0 dB)、`low_freq` (150 Hz)、`mid_freq` (1000 Hz)、`mid_q` (0.8)、`high_freq` (6000 Hz)、`mid2_freq` (2500 Hz)、`mid2_q` (1.0)、`hp` (0 Hz = 無効)、`lp` (0 Hz = 無効)、`hp_slope` `lp_slope` (12 dB/oct)、`notch` (0 Hz = 無効)、`notch_q` (4)、`dyn_range` (0 dB = 無効)、`dyn_threshold` (-24 dB)、`dyn_attack` (5 ms)、`dyn_release` (120 ms)、`channel` (stereo) | パラメトリック EQ (RBJ biquad)。low / high はシェルフ (傾き 1)、mid / mid2 はピーキング、hp / lp は Butterworth で、傾きは `hp_slope` / `lp_slope` の 12・24・36・48 dB/oct (12 ごとに 2 次の段を重ねる。間の値は近い方へ丸める。段が増えた所は状態 0 から始まるので、曲の途中では変えない)。`notch` はノッチ (谷の幅は `notch_q`、大きいほど狭い)。周波数は 20 Hz〜21.6 kHz に制限。`channel` は掛ける先: `stereo` は L・R それぞれ (今までどおり)、`mid` は Mid ((L+R)/2) だけ、`side` は Side ((L−R)/2) だけ (もう片方は 1 ビットも変わらない)。Mid と Side に別の EQ を掛けるときは eq を 2 つ挿す (例: `channel: side` の `hp: 150`・`hp_slope: 48` で Side の低域を切る)。`dyn_range` ≠ 0 なら Dynamic EQ: mid2 の帯域 (`mid2_freq`・`mid2_q` のバンドパス) の包絡 (左右の大きい方のピーク、`dyn_attack` / `dyn_release`) が `dyn_threshold` を超えた分 (dB) だけ、mid2 のゲインを `dyn_range` の向きに動かす (最大 |`dyn_range`|。負で削る・正で持ち上げる)。`sidechain` の入力をつなぐと、その信号の同じ帯域で動く (キックが鳴る間だけベースの 60 Hz を削る、など。つなぎ方は下記のサイドチェインと同じ)。係数は制御ブロック (32 サンプル) ごと。それ以上のバンドが要るときは eq を 2 つ挿す |
+| `filter` | `mode` (lp)、`cutoff` (20000 Hz)、`reso` (0.1、0〜1)、`follow` (0 = 無効)、`follow_attack` (5 ms)、`follow_release` (150 ms) | 状態変数フィルタ (lp / hp / bp / lp24 / notch。lp24 は 24 dB/oct、シンセの `filter.mode` と同じ) と `comb` (帰還のコム。カットオフの整数倍に山、間に谷。遅れ = 1 / カットオフ、帰還 = 0.98 × reso で、reso 0 は素通し・0.9 で谷が −24 dB。シンセの `comb` と同じ式。`formant` はシンセだけ)。レゾナンス付きの DJ 風スイープ向き。`follow` ≠ 0 ならオートフィルタ (エンベロープフォロワー): 入力の左右の大きい方のピークの包絡 e (`follow_attack` / `follow_release`、1 で頭打ち) で、カットオフを cutoff × 2^(follow × e) にする (振幅 1 で `follow` オクターブ、−12 dBFS で 1/4。負なら大きい音で閉じる)。無音が続くと元の `cutoff` に戻る |
 | `comp` | `threshold` (-18 dB)、`ratio` (4、1 以上)、`attack` (5 ms)、`release` (120 ms)、`knee` (6 dB)、`makeup` (0 dB)、`mix` (1) | コンプレッサー。ピーク検出・左右リンク・ソフトニー。attack / release はゲインリダクションの時定数。`mix` < 1 でパラレルコンプ。`sidechain` の入力をつなぐとサイドチェイン (下記) |
 | `duck` | `depth` (0.6、0〜1)、`release` (0.5 拍) | ノート同期ダッキング。`triggers` につないだ track の **ノート頭** で音量を `depth` 分下げ、`release` 拍かけて (2 次カーブで) 戻す |
 | `drive` | `amount` (2、入力ゲイン倍率)、`mix` (1)、`oversample` (false) | tanh サチュレーション / オーバードライブ。出力は amount に関係なくほぼ同じ音量に正規化。`oversample: true` で 4 倍のレートで歪ませる (下記) |
@@ -911,6 +911,7 @@ inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_
 ### サイドチェイン
 
 `comp` の `sidechain` に他のトラックの信号をつなぐと、その信号で検出して自分を圧縮する (キックでベースやパッドを下げる、いわゆるポンピング)。
+`eq` の `sidechain` も同じつなぎ方で、Dynamic EQ (`dyn_range`) の検出に使う (帯域だけを下げる)。
 
 ```yaml
 - id: bass/fx1

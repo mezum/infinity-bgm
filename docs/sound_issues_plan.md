@@ -495,3 +495,62 @@ RMS は 2 小節の平均なので短い音色ほど低い (メタリックス�
 - 入力を 1/100 にした出力が、元の出力の 1/100 と 1e-6 以内。
 - `ibgm-core`: `fx::tests::multiband_fx_from_yaml` (`transient` の読み書き)、`wasm::`・`plugins::` (ネイティブと WASM の一致・材料のハッシュ・`static_builtin_lists_all`)。`ibgm-compose` の `static_builtin`。
 - 不変: `scripts/baseline.sh compare` が一致 (530 ファイル)。`score_digest` も一致。作曲・ジャンル・マスターでは使っていない。
+
+### P10 EQ・フィルタ (2026-12-19、#28-3 と #28-4 の `filter`)
+
+足したもの (`eq`・`filter` のパラメータの並びの末尾。全部省略でき、省略すると今までと 1 ビットも同じ。書き方は [score_format.md](score_format.md) の `eq`・`filter` の行):
+
+| 項目 | 中身 |
+|---|---|
+| `eq` の `hp_slope`・`lp_slope` (12) | 12・24・36・48 dB/oct。2 次の段を (傾き / 12) 段重ね、段ごとの Q は 2n 次の Butterworth (24 は 1.307・0.541、48 は 2.563・0.900・0.601・0.510)。12 は今までの 1 段 (Q 0.707) をそのまま使う |
+| `eq` の `notch`・`notch_q` (0 Hz = 無効、4) | RBJ のノッチ。lp の後ろに 1 段 |
+| `eq` の `channel` (stereo) | `mid` / `side` なら M = (L+R)/2・S = (L−R)/2 に分け、片方だけに全バンドを掛けて L = M+S・R = M−S に戻す。もう片方は 1 ビットも変わらない |
+| `eq` の `dyn_range`・`dyn_threshold`・`dyn_attack`・`dyn_release` (0 dB = 無効、-24 dB、5 ms、120 ms) と入力ポート `sidechain` | Dynamic EQ。mid2 の帯域 (`mid2_freq`・`mid2_q` のバンドパス、山 0 dB) を通した左右の大きい方の、ピークの追従の包絡 (comp と同じ 1 次の attack / release)。しきい値を超えた dB を 1:1 で、|`dyn_range`| を上限に mid2 のゲインへ足す (負で削る)。係数は制御ブロック (32 サンプル) ごと。`sidechain` をつなぐとその信号で検出 |
+| `filter` の `mode: comb` | 帰還のコム。シンセの `Comb` と同じ式 (遅れ = 1 / カットオフの小数の遅れ、帰還 0.98 × reso、出力 × (1 − 帰還))。下限 20 Hz |
+| `filter` の `follow`・`follow_attack`・`follow_release` (0 = 無効、5 ms、150 ms) | エンベロープフォロワー (オートフィルタ)。入力の左右の大きい方のピークの包絡 e (1 で頭打ち) で、カットオフ × 2^(`follow` × e)。制御ブロックの頭の e を使う。コムでも効く (遅れが動く) |
+
+- **置き場**: 全部 `plugins-src/builtin/eq`・`filter` のクレートの中。`crates/dsp`・`sdk` は触っていないので、作り直した WASM は `eq`・`filter` の 2 つだけ (`cargo xtask wasm`)。
+  型のある組み込み (`crates/core/src/fx.rs` の `Eq`・`FilterFx`) にも同じ項目を足した (`EqChannel` の enum を足した)。作曲のコードで `FilterFx` を全部の欄で書いていた所
+  (`compose/sound/filter_loop.rs` の `lowpass`) は `..Default::default()` を足しただけで、値は変えていない。
+- **M/S をバンドごとでなく eq ごとにした理由**: バンドごとに stereo / mid / side を選ぶと項目が 7 つ増え、1 つの eq の中で M と S の両方に掛けたいときにしか得が無い。
+  エフェクトは何個でも直列に挿せるので、「Side だけの eq」と「全体の eq」を 2 つ挿せば同じことができる。1 つの eq の中は今までと同じ形 (全バンドが同じチャンネル) のまま。
+- **コムはシンセのクレートから引かず写した**: `filter` が `synth` のクレートに依存すると、`filter.wasm` の材料 (`.src`) にシンセの全部が入り、シンセを直すたびに `filter` も作り直しになる。8 行の構造体なので写した。
+- **Dynamic EQ は mid2 の 1 バンドだけ**: 別のプラグインに分けるほどの量ではなかった (項目 4 つ + 入力ポート 1 つ)。動かす帯域が 2 つ要るときは eq を 2 つ挿す。
+  入力ポートを足したので、すべての `eq` のノードに `sidechain` の口ができる (つながなければ今までどおり。`baseline.sh compare` で確かめた)。
+  作曲の下書き (`fx:` の列) から相手のトラックを指す `source` は足していない (作曲では使わないため。使う段で comp と同じ形で足す)。
+
+使いどころの値の目安 [推測。聴いて決める]:
+- **Side の低域を切る** (パッド・コード・supersaw のバス、マスター): `channel: side`・`hp` 100〜150 Hz・`hp_slope` 24〜48。issue #28 の「Side の 150 Hz 未満を急峻に」。
+  `width` の `mono_freq` (P4) との違い: `mono_freq` は LR4 で Mid も同じ全域通過に通し、振幅が平らで位相がそろう。eq は Side だけを最小位相のハイパスに通すので、カットオフ付近で M と S の位相が少しずれる
+  (定位がわずかに揺れる)。ベースとキックを含むバスは `mono_freq`、高めのパッドで急に切りたいときに eq、の使い分け。
+- **Side のエア** (パッド・リードのバス): `channel: side`・`high` +1.5〜+3 dB・`high_freq` 8〜12 kHz。モノで聴くと消える成分なので、上げすぎると左右とモノで明るさが違って聞こえる。
+- **マスターに置くとき** (ユーザーの決定「OTT・M/S の持ち上げはマスターにも浅く」): Side の持ち上げは +1.5 dB まで、Side の低域のカットは 24 dB/oct・120 Hz 前後から。
+  リミッタ (`limiter`・`maximizer`) の手前に置く (持ち上げた分はリミッタが削る)。[マスターで持ち上げない] の決定は eurobeat の +2.5 dB の高域が耳に痛かった件なので、
+  Mid (= 主旋律のある所) の高域は上げない。持ち上げは Side の高域だけ・浅く。
+- **急峻なカット**: リード・パッドの不要な低域 (hp 100〜200 Hz・24 dB/oct。12 dB/oct より上の帯域の痩せが少ない)。lo-fi・city pop の電話の帯域 (hp 300・lp 3000・48 dB/oct)。
+- **ノッチ**: 共鳴の鳴き (supersaw・歪んだベースの 2.5〜4 kHz) を `notch_q` 4〜8 で。広く削るなら mid のピーキングを負に。
+- **Dynamic EQ (外のトリガー)**: ベースのバスに `mid2_freq` 50〜80 Hz・`mid2_q` 1・`dyn_range` −4〜−8 dB・`dyn_threshold` −20〜−30 dB・`dyn_attack` 1〜5 ms・`dyn_release` 80〜150 ms、
+  `sidechain` にキック。comp のサイドチェイン (全帯域が下がるポンピング) と違い、キックと重なる低域だけを下げ、ベースの中域 (アタック・倍音) は残る。big-room・future-bass・techno の分離。
+- **Dynamic EQ (自分で)**: リードの耳に痛い帯域 (`mid2_freq` 2.5〜4 kHz・`dyn_range` −3〜−5 dB) を大きい音のときだけ削る。小さい音では掛からないので、静的に削るより明るさが残る。
+- **コム**: カットオフを音程の周波数にすると、その音程で鳴る共鳴 (金属的・パイプ状)。reso 0.5〜0.9。カットオフのオートメーションでジェット風の掃引 (フランジャーより硬い)。dubstep のグロウルの金属感、FX の素材。
+- **オートフィルタ** (french-house・nu-disco のファンクのうねり、acid-house): `mode` lp か bp・`cutoff` 300〜600 Hz・`reso` 0.4〜0.6・`follow` 3〜5・`follow_attack` 2〜10 ms・`follow_release` 100〜250 ms。
+  強く弾いた音ほど開く (Mu-Tron III などのエンベロープフィルタの効き方)。音量の小さいトラックは包絡が小さく効きが浅いので、`follow` を大きめに (e は振幅なので −12 dBFS の音では `follow` の 1/4 オクターブ)。
+  dubstep の LFO のうねり (ワブル) は包絡ではなく、シンセのフィルタの LFO で作る。
+
+確かめたこと:
+- `fx-eq` の単体テスト: 傾き (1 kHz の hp / lp の 1 オクターブ外で 12 / 24 / 48 dB/oct が Butterworth の −12.3 / −24.1 / −48.2 dB の ±1 dB、カットオフで −3 ± 0.3 dB、通過域 ±0.1 dB)、
+  ノッチ (1 kHz で −40 dB より深く、2 オクターブ離れて ±0.1 dB)、M/S (モノの入力は `side` で、逆相の入力は `mid` で 1 ビットも変わらない。50 Hz の逆相は `side` の hp 150 Hz・48 dB/oct で −60 dB より下、同相は残る)、
+  既定の不変 (足す前の eq で描いた出力の FNV-1a と同じ。今までの項目の 4 つの組み合わせ・左右で違う入力。Mac だけ)、
+  Dynamic EQ (100 Hz・振幅 0.5 で `dyn_range` −6 が −6 ± 0.3 dB、山でしきい値を 3 dB 超える大きさで −1.8〜−3.1 dB (包絡の attack の分だけ山より低く見る)、小さい音と帯域の外 (3 kHz) は動かない、
+  `sidechain` が大きければ小さい入力でも −6 dB・`sidechain` が無音なら動かない、正の `dyn_range` は +4 dB)、ブロックの長さ (1・7・32) で出力が 1 ビットも変わらない (stereo・mid・side、全部の項目と `sidechain`)。
+- `fx-filter` の単体テスト: コムの山 (500 Hz・reso 0.9 で 500〜2000 Hz の整数倍が −1 dB より上、間の谷が −20 dB より下、reso 0 は素通し)、
+  オートフィルタ (lp 200 Hz・`follow` 4 で 2 kHz の大きい音が 20 dB より多く通る、1 秒の無音のあとの小さい音は `follow` 0 と 0.1 dB 以内、負の `follow` は閉じる)、
+  既定の不変 (足す前の filter の 6 モードの出力の FNV-1a と同じ。Mac だけ)、選択肢 (SVF の 6 種 + comb、formant はエラー)、ブロックの長さで出力が 1 ビットも変わらない (lp・comb + follow)。
+- `ibgm-core`: `fx::tests::multiband_fx_from_yaml` (eq・filter の新しい項目の読み書き)、`fx::`・`wasm::`・`plugins::` のテスト (ネイティブと WASM の一致・材料のハッシュ)。
+- 不変: `scripts/baseline.sh compare` が一致 (530 ファイル)。`score_digest` も一致。作曲・ジャンル・マスターでは使っていない。
+
+見送ったもの:
+- **バンドごとの M/S**: 上の理由。要る例が出たらバンドごとの `*_channel` を末尾に足す (既定は `channel` の値)。
+- **Dynamic EQ の 2 バンド目・検出のフィルタの別指定**: 検出は動かす帯域と同じ (`mid2_freq`・`mid2_q`)。キックの 60 Hz でベースの 120 Hz を削る、のように検出と動かす帯域を分けたい例が出たら `dyn_freq` を足す。
+- **オートフィルタの外のトリガー**: `filter` に `sidechain` の入力は足していない (自分の入力の包絡だけ)。キックでフィルタを開閉するような使い方は、今は comp / duck の音量か、フィルタのオートメーションで作る。
+- **傾きのオートメーション**: `hp_slope`・`lp_slope` は数値の項目なので書き換えられるが、段が増えた所は状態 0 から始まるので曲の途中で変えるとクリックが出うる。作る時の値で使う前提 (文書に書いた)。
