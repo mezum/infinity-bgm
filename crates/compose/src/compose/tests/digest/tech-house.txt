@@ -10,8 +10,8 @@ gap_snare 6748ec69fdbfbb08
 hat e2fc474eff5f8483
 impact 0300e9eeccfe2aea
 kick 85d403629411070e
-lead cc005c656017cdac
-lead2 ebf619c2d2e3e30d
+lead af1d257668e25364
+lead2 f09943af653e9c43
 master 7fe38468e20c3d3f
 ohat 2ed7ef11e325db78
 pad 7848ed2cc674ba5f
@@ -26,4 +26,4 @@ riser_short 10fbc2fae0dae301
 shaker c2d17c0610547773
 snare 4e1aa5a6db3763c4
 stab_loop 917102cd8e1ca653
-vox 7c73cbe3ca9839f1
+vox 69de836c2a118532

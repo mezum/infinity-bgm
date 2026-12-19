@@ -14,8 +14,8 @@ impact 791beaf36b8143e1
 keys 7badbd50131b9432
 kick 2f321861e98634c4
 kick_sc f019b4d70b03b024
-lead 93b1c89cfd3e5acc
-lead2 243f0555100c0b69
+lead 948cbf7a5b64ada9
+lead2 f0485d3279be0419
 master b797693a316775eb
 ohat f7206546301e1010
 pad 7ecdd250108d4632
@@ -29,4 +29,4 @@ riser_short 89a3990faf224f84
 snare 56d709b1f592bc8f
 subdrop 17782f86302e06fd
 uplift 76fe6eaf4ae715e6
-vox 13510461cb390728
+vox bccad707110f4e47

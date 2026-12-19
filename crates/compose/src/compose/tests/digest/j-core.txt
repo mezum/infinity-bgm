@@ -16,9 +16,9 @@ impact 01a02af7a83c93c7
 keys 21dfc78b728a215a
 keys_arp daf57c8b029aa546
 kick 2251262080f7359d
-lead aa6c03a62c54af89
-lead2 e69267fb03a453fd
-lead_wide 40433bc6cd0136df
+lead 5242078f912d70a0
+lead2 6097219f5fbe5ff3
+lead_wide 9831b4fa5504d4dc
 master a762b895b0777981
 ohat b76a56635010d5cf
 pad 76582deaf5292cfe
@@ -33,4 +33,4 @@ riser_short c823219e6a1a80cc
 snare 550731cd459ae861
 subdrop 61a41fad3cb97245
 uplift 0734ab30f7880c98
-vox e2663ac0c803d259
+vox 17193b94f241cbfa

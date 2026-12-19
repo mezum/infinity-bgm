@@ -43,5 +43,5 @@ str 7b0796e39fc6ad65
 toms 649a1b6d8333371f
 verb_hall 4fbdcadfcd763c01
 verb_room 14c2c466cb5c5f2a
-vox 5b129d5743a0fc0e
+vox 37949c15bb170913
 vox_dbl 82df416493a1994f

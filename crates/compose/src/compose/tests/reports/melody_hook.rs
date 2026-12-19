@@ -403,10 +403,14 @@ fn melody_hook_vel_report() {
         .and_then(|v| v.parse().ok())
         .unwrap_or(30)
         .min(5);
-    println!("| ジャンル | 平均 | 標準偏差 | 5 % 点 | 95 % 点 | 最小 | 最大 |");
-    println!("|---|---:|---:|---:|---:|---:|---:|");
+    println!(
+        "| ジャンル | 平均 | 標準偏差 | 5 % 点 | 95 % 点 | 最小 | 最大 | アクセントの音 % | アクセントの平均 - ほかの平均 |"
+    );
+    println!("|---|---:|---:|---:|---:|---:|---:|---:|---:|");
     for g in heavy_genres() {
         let mut vs = vec![];
+        // (ベロシティの和, 音数): [アクセントでない, アクセント]
+        let mut acc = [(0.0, 0usize); 2];
         for seed in 1..=n {
             let s = generate(g, seed, &Options::default());
             vs.extend(
@@ -414,7 +418,13 @@ fn melody_hook_vel_report() {
                     .into_iter()
                     .map(|x| x.1 as f64),
             );
+            for (a, v) in lead_accents(&s) {
+                acc[a as usize].0 += v as f64;
+                acc[a as usize].1 += 1;
+            }
         }
+        let am = |i: usize| acc[i].0 / acc[i].1.max(1) as f64;
+        let share = 100.0 * acc[1].1 as f64 / (acc[0].1 + acc[1].1).max(1) as f64;
         if vs.is_empty() {
             continue;
         }
@@ -424,12 +434,70 @@ fn melody_hook_vel_report() {
         vs.sort_by(f64::total_cmp);
         let q = |p: f64| vs[((n - 1.0) * p) as usize];
         println!(
-            "| {} | {m:.0} | {sd:.1} | {:.0} | {:.0} | {:.0} | {:.0} |",
+            "| {} | {m:.0} | {sd:.1} | {:.0} | {:.0} | {:.0} | {:.0} | {share:.0} | {:.1} |",
             g.name(),
             q(0.05),
             q(0.95),
             vs[0],
-            vs[vs.len() - 1]
+            vs[vs.len() - 1],
+            am(1) - am(0)
         );
     }
+}
+
+/// `lead` の音ごとの (主旋律のアクセントの位置か, ベロシティ)。位置は `sound/expression.rs` の M8 と同じ数え方: clip の
+/// アウフタクトの後の最初の音・拍の頭の 16 分前に始まり拍の頭をまたぐ音・トラックの最高音。ハモリ・ロール・刻みの clip は除く
+fn lead_accents(s: &crate::score::Score) -> Vec<(bool, u8)> {
+    use crate::score::{Pitch, Token};
+    let Some(t) = s.tracks.iter().find(|t| t.name == "lead") else {
+        return vec![];
+    };
+    let h = |ps: &[Pitch]| {
+        ps.iter()
+            .filter_map(|p| match *p {
+                Pitch::Degree { deg, oct, .. } => Some(deg + 7 * oct),
+                Pitch::Hit => None,
+            })
+            .max()
+    };
+    let clips: Vec<_> = t
+        .clips
+        .iter()
+        .filter(|p| p.param.is_none())
+        .filter(|p| {
+            !(stats::is_harm(&p.clip) || stats::is_roll(&p.clip) || stats::is_chop(&p.clip))
+        })
+        .filter_map(|p| Some((p, s.clips.get(&p.clip)?)))
+        .filter_map(|(p, c)| Some((p, c, c.notes.as_ref()?)))
+        .collect();
+    let top = clips
+        .iter()
+        .flat_map(|x| &x.2.0)
+        .filter_map(|t| match t {
+            Token::Note { pitches, .. } => h(pitches),
+            _ => None,
+        })
+        .max();
+    let mut out = vec![];
+    for (p, c, seq) in clips {
+        let mut x = p.at.beat - 1.0 - c.pickup;
+        let mut head = true;
+        for tok in &seq.0 {
+            match tok {
+                Token::Note {
+                    pitches, dur, vel, ..
+                } => {
+                    let first = head && x >= p.at.beat - 1.0 - 1e-6;
+                    head &= !first;
+                    let push = (x.rem_euclid(1.0) - 0.75).abs() < 1e-6 && *dur > 0.25 + 1e-6;
+                    let a = first || push || (top.is_some() && h(pitches) == top);
+                    out.push((a, vel.unwrap_or(crate::score::DEFAULT_VEL)));
+                    x += dur;
+                }
+                Token::Rest { dur } => x += dur,
+                Token::Bar => {}
+            }
+        }
+    }
+    out
 }
