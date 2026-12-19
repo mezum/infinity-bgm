@@ -1592,7 +1592,10 @@ mod tests {
 
     /// 登録簿のノード (見本の WASM の `example/basic/split`): 番号のある出力 (`copy[1]`) をつなげ、番号の外はエラー
     #[test]
-    #[cfg_attr(feature = "static-builtin", ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い")]
+    #[cfg_attr(
+        feature = "static-builtin",
+        ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い"
+    )]
     fn plugin_node_outputs_by_index() {
         use crate::score::{Node, NodeKind, PluginNode, PortRef};
         let wasm = include_bytes!("../../../examples/plugins/example/basic/gain.wasm");
@@ -2422,7 +2425,10 @@ nodes:
     /// bundle: 差し込み口が空ならまとめたノード 1 つ、必ず展開させても 1 ビット同じ (パラメータとオートメーションを中のノードへ配る)。
     /// 展開した形はチャンクの長さ・スレッド数でも変わらない。譜面に中のノードを手で並べたものとも同じ
     #[test]
-    #[cfg_attr(feature = "static-builtin", ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い")]
+    #[cfg_attr(
+        feature = "static-builtin",
+        ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い"
+    )]
     fn bundle_fast_and_expanded_match() {
         let p = "- {id: p, group: a, type: example/basic/amps, gain: 0.7, in: {audio: a/inst}, auto: {gain: \"a:lv\"}}
 - {id: out, group: a, type: renderer, in: {audio: p}}";
@@ -2455,7 +2461,10 @@ nodes:
     /// 差し込み口に指したノードが中のノードの代わりに入る。遅れのあるノード (oversample の drive) を差しても、
     /// 外の素通りの音との揃えは手で並べた配線と 1 ビット同じ。差し込むと必ず展開する
     #[test]
-    #[cfg_attr(feature = "static-builtin", ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い")]
+    #[cfg_attr(
+        feature = "static-builtin",
+        ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い"
+    )]
     fn bundle_insert_replaces_inner_node() {
         let p = "- {id: d, group: a, type: drive, oversample: true, amount: 0.8}
 - {id: p, group: a, type: example/basic/amps, gain: 0.7, in: {audio: a/inst, mid: d}}
@@ -2496,7 +2505,9 @@ nodes:
         threads: usize,
         expand: bool,
     ) -> Result<(Vec<f32>, Vec<String>, (usize, usize, usize)), String> {
-        let y = SYNTH_BUNDLE.replace("{SYNTH}", synth).replace("{IN}", nodes);
+        let y = SYNTH_BUNDLE
+            .replace("{SYNTH}", synth)
+            .replace("{IN}", nodes);
         let s = Score::from_yaml(&y)?;
         crate::bundle::FORCE.with(|f| f.set(expand));
         let r = Renderer::with_chunk(&s, chunk);
@@ -2506,7 +2517,11 @@ nodes:
         let mut pcm = vec![0.0; r.total_frames() as usize * 2];
         r.render_block(&mut pcm);
         let g = &r.graph;
-        Ok((pcm, g.ids().to_vec(), (g.buffers(), g.total_chans(), g.chunk())))
+        Ok((
+            pcm,
+            g.ids().to_vec(),
+            (g.buffers(), g.total_chans(), g.chunk()),
+        ))
     }
 
     /// シンセの機能を一通り使った音色 (ユニゾン・osc2・サブ・FM・ノイズ・フィルタの全部の型・歪みの 4 倍・グライド・
@@ -2530,10 +2545,19 @@ nodes:
             assert!(base.iter().any(|x| *x != 0.0), "{k}: 無音");
             assert!(!ids.iter().any(|x| x.contains('#')), "{k}");
             let (full, ids, _) = synth_pcm(syn, "", SEG, 1, true).unwrap();
-            for x in ["a/inst#ctl", "a/inst#osc", "a/inst#osc2", "a/inst#sub", "a/inst#post"] {
+            for x in [
+                "a/inst#ctl",
+                "a/inst#osc",
+                "a/inst#osc2",
+                "a/inst#sub",
+                "a/inst#post",
+            ] {
                 assert!(ids.iter().any(|y| y == x), "{k}: {x}");
             }
-            let at = base.iter().zip(&full).position(|(a, b)| a.to_bits() != b.to_bits());
+            let at = base
+                .iter()
+                .zip(&full)
+                .position(|(a, b)| a.to_bits() != b.to_bits());
             assert_eq!(at, None, "{k}: 展開した形が音源と違う");
             if k < 2 {
                 for (chunk, threads) in [(MAX_BLOCK, 1), (3 * MAX_BLOCK, 3)] {
@@ -2568,22 +2592,37 @@ nodes:
     /// 差し込み口 (osc・osc2・sub) に見本のサインのオシレータを指すと鳴る (声・ユニゾンの数は bundle がつなぐ相手から決める)。
     /// 形の合わないノードはエラー
     #[test]
-    #[cfg_attr(feature = "static-builtin", ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い")]
+    #[cfg_attr(
+        feature = "static-builtin",
+        ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い"
+    )]
     fn synth_bundle_insert() {
         let syn = "type: synth, voices: 3, unison: 3, osc2_level: 0.5, sub: 0.5, osc2: noise, sub_wave: lfsr";
         let (base, _, _) = synth_pcm(syn, "", SEG, 1, false).unwrap();
         for slot in ["osc", "osc2", "sub"] {
-            let s = syn.replace("type: synth,", &format!("type: synth, in: {{notes: a, {slot}: sin}},"));
+            let s = syn.replace(
+                "type: synth,",
+                &format!("type: synth, in: {{notes: a, {slot}: sin}},"),
+            );
             let s = s.replace("in: {notes: a}, ", "");
-            let y = SYNTH_BUNDLE.replace("- {id: a/inst, group: a, in: {notes: a}, {SYNTH}}", &format!("- {{id: a/inst, group: a, {s}}}"));
+            let y = SYNTH_BUNDLE.replace(
+                "- {id: a/inst, group: a, in: {notes: a}, {SYNTH}}",
+                &format!("- {{id: a/inst, group: a, {s}}}"),
+            );
             let y = y.replace("{IN}", "- {id: sin, group: a, type: example/basic/sine}");
             let sc = Score::from_yaml(&y).unwrap();
             let mut r = Renderer::with_chunk(&sc, SEG).unwrap();
             assert!(r.graph.ids().iter().any(|x| x == "sin"), "{slot}");
-            assert!(!r.graph.ids().iter().any(|x| *x == format!("a/inst#{slot}")), "{slot}");
+            assert!(
+                !r.graph.ids().iter().any(|x| *x == format!("a/inst#{slot}")),
+                "{slot}"
+            );
             let mut pcm = vec![0.0; r.total_frames() as usize * 2];
             r.render_block(&mut pcm);
-            assert!(pcm.iter().all(|x| x.is_finite()) && pcm != base, "{slot}: 変わらない");
+            assert!(
+                pcm.iter().all(|x| x.is_finite()) && pcm != base,
+                "{slot}: 変わらない"
+            );
             if slot != "osc" {
                 // osc2・サブは無音の波形 (noise・lfsr) なので、差し込んだサインの分だけ鳴る
                 let e: f32 = pcm.iter().zip(&base).map(|(a, b)| (a - b).abs()).sum();
@@ -2605,11 +2644,19 @@ nodes:
         let mut r = Renderer::with_chunk(&Score::from_yaml(&y).unwrap(), SEG).unwrap();
         let mut pcm = vec![0.0; r.total_frames() as usize * 2];
         r.render_block(&mut pcm);
-        assert!(pcm == base, "組み込みのオシレータを明示して差すと音が変わる");
+        assert!(
+            pcm == base,
+            "組み込みのオシレータを明示して差すと音が変わる"
+        );
         let y = SYNTH_BUNDLE
-            .replace("in: {notes: a}, {SYNTH}", "in: {notes: a, osc: d}, type: synth")
+            .replace(
+                "in: {notes: a}, {SYNTH}",
+                "in: {notes: a, osc: d}, type: synth",
+            )
             .replace("{IN}", "- {id: d, group: a, type: drive}");
-        let e = Score::from_yaml(&y).and_then(|s| Renderer::with_chunk(&s, SEG).map(|_| ())).unwrap_err();
+        let e = Score::from_yaml(&y)
+            .and_then(|s| Renderer::with_chunk(&s, SEG).map(|_| ()))
+            .unwrap_err();
         assert!(
             e.contains("nodes[1] (a/inst).in.osc: 'd' (drive) は差し込み口 osc の形ではありません"),
             "{e}"
@@ -2628,7 +2675,10 @@ nodes:
     /// シンセ `syn` の差し込み口に `ins` を書き、ノード `nodes` を足した譜面
     fn synth_with(syn: &str, ins: &str, nodes: &str) -> String {
         SYNTH_BUNDLE
-            .replace("in: {notes: a}, {SYNTH}", &format!("in: {{notes: a, {ins}}}, {syn}"))
+            .replace(
+                "in: {notes: a}, {SYNTH}",
+                &format!("in: {{notes: a, {ins}}}, {syn}"),
+            )
             .replace("{IN}", nodes)
     }
 
@@ -2646,7 +2696,10 @@ nodes:
             let e: f32 = pcm.iter().zip(&base).map(|(a, b)| (a - b).abs()).sum();
             assert!(e > 1.0, "{slot}: {e}");
             for (chunk, threads) in [(MAX_BLOCK, 1), (3 * MAX_BLOCK, 3)] {
-                assert!(yaml_pcm(&y, chunk, threads).unwrap() == pcm, "{slot}: {chunk} {threads}");
+                assert!(
+                    yaml_pcm(&y, chunk, threads).unwrap() == pcm,
+                    "{slot}: {chunk} {threads}"
+                );
             }
         }
         // 機能ごとに (それを使う形, 使わない形) が違う音になる
@@ -2655,11 +2708,35 @@ nodes:
         let w = "- {id: wt, group: a, type: wavetable, table: basic, position: 0.5}";
         let cases = [
             ("ユニゾン", s, w, "type: synth, voices: 3, unison: 1", w),
-            ("グライド", "type: synth, voices: 1, glide: 0.1", w, "type: synth, voices: 1", w),
+            (
+                "グライド",
+                "type: synth, voices: 1, glide: 0.1",
+                w,
+                "type: synth, voices: 1",
+                w,
+            ),
             ("声の奪い合い", "type: synth, voices: 1", w, s, w),
-            ("FM", "type: synth, fm_index: 2", "- {id: wt, group: a, type: wavetable, fm: 1}", "type: synth, fm_index: 2", "- {id: wt, group: a, type: wavetable}"),
-            ("osc1", "type: synth, mods: [{src: lfo1, dst: osc1, depth: 0.5}]", w, "type: synth", w),
-            ("位置のオートメーション", s, "- {id: wt, group: a, type: wavetable, auto: {position: \"a:lv\"}}", s, "- {id: wt, group: a, type: wavetable}"),
+            (
+                "FM",
+                "type: synth, fm_index: 2",
+                "- {id: wt, group: a, type: wavetable, fm: 1}",
+                "type: synth, fm_index: 2",
+                "- {id: wt, group: a, type: wavetable}",
+            ),
+            (
+                "osc1",
+                "type: synth, mods: [{src: lfo1, dst: osc1, depth: 0.5}]",
+                w,
+                "type: synth",
+                w,
+            ),
+            (
+                "位置のオートメーション",
+                s,
+                "- {id: wt, group: a, type: wavetable, auto: {position: \"a:lv\"}}",
+                s,
+                "- {id: wt, group: a, type: wavetable}",
+            ),
         ];
         for (name, s1, w1, s2, w2) in cases {
             let (a, b) = (one(s1, w1), one(s2, w2));
@@ -2689,7 +2766,10 @@ nodes:
         let pcm = yaml_pcm(&y, SEG, 1).unwrap();
         assert!(pcm.iter().all(|x| x.is_finite()) && rms_of(&pcm) > 0.01);
         for (chunk, threads) in [(MAX_BLOCK, 1), (3 * MAX_BLOCK, 3)] {
-            assert!(yaml_pcm(&y, chunk, threads).unwrap() == pcm, "{chunk} {threads}");
+            assert!(
+                yaml_pcm(&y, chunk, threads).unwrap() == pcm,
+                "{chunk} {threads}"
+            );
         }
         assert!(yaml_pcm(&d("", ""), SEG, 1).unwrap() != pcm);
         assert!(yaml_pcm(&d(osc, ""), SEG, 1).unwrap() != pcm);
@@ -2726,17 +2806,28 @@ nodes:
     #[test]
     fn osc_io_outside_bundle() {
         let chords = "[1 3 5 7]:4 [2 4 6]:8 [1 5]:8 3:16 5:16 .:8 [1 3 5 7 9 11 13]:2 8:4";
-        let y = osc_io(chords, 4, 2, "type: wavetable, table: basic, position: 0.66", "a/in:gain");
+        let y = osc_io(
+            chords,
+            4,
+            2,
+            "type: wavetable, table: basic, position: 0.66",
+            "a/in:gain",
+        );
         let pcm = yaml_pcm(&y, SEG, 1).unwrap();
         assert!(pcm.iter().all(|x| x.is_finite()) && pcm.iter().any(|x| x.abs() > 0.05));
         for (chunk, threads) in [(MAX_BLOCK, 1), (3 * MAX_BLOCK, 3)] {
-            assert!(yaml_pcm(&y, chunk, threads).unwrap() == pcm, "{chunk} {threads}");
+            assert!(
+                yaml_pcm(&y, chunk, threads).unwrap() == pcm,
+                "{chunk} {threads}"
+            );
         }
         // 組み込みの saw (synth/osc) を挟んだものと、シンセ (持続 1・フィルタなし・4 倍) の持続の所 (0.5〜0.9 秒) を比べる
         for u in [1, 3] {
             let y = osc_io("1:1", 1, u, "type: synth/osc, osc: saw", "a/in:gain");
             let got = yaml_pcm(&y, SEG, 1).unwrap();
-            let syn = format!("type: synth, voices: 1, unison: {u}, osc: saw, oversample: true, sustain: 1, decay: 0.01");
+            let syn = format!(
+                "type: synth, voices: 1, unison: {u}, osc: saw, oversample: true, sustain: 1, decay: 0.01"
+            );
             let want = SYNTH_BUNDLE
                 .replace("{SYNTH}", &syn)
                 .replace("{IN}", "")
@@ -2747,12 +2838,22 @@ nodes:
             let diff = a.iter().zip(b).fold(0f32, |m, (x, y)| m.max((x - y).abs()));
             // ユニゾン 2 本以上は初期位相の種が違うので、音量 (RMS) と音の高さ (左の 0 の横切りの数) で比べる
             let rms = |x: &[f32]| (x.iter().map(|v| v * v).sum::<f32>() / x.len() as f32).sqrt();
-            let cross = |x: &[f32]| x.chunks(2).map(|c| c[0]).collect::<Vec<_>>().windows(2).filter(|w| (w[0] < 0.0) != (w[1] < 0.0)).count();
+            let cross = |x: &[f32]| {
+                x.chunks(2)
+                    .map(|c| c[0])
+                    .collect::<Vec<_>>()
+                    .windows(2)
+                    .filter(|w| (w[0] < 0.0) != (w[1] < 0.0))
+                    .count()
+            };
             let (ra, rb, ca, cb) = (rms(a), rms(b), cross(a), cross(b));
             eprintln!(
                 "osc-in → synth/osc → osc-out とシンセ (ユニゾン {u}): 差の最大 {diff:.2e} (ピーク {peak:.3})、RMS {ra:.4} / {rb:.4}、0 の横切り {ca} / {cb}"
             );
-            assert!(peak > 0.1 && (20.0 * (ra / rb).log10()).abs() < 0.5, "{u}: {ra} {rb}");
+            assert!(
+                peak > 0.1 && (20.0 * (ra / rb).log10()).abs() < 0.5,
+                "{u}: {ra} {rb}"
+            );
             if u == 1 {
                 assert!(diff == 0.0, "{u}: {diff}");
             } else {
@@ -2767,15 +2868,22 @@ nodes:
             "{e}"
         );
         // osc-out の amp は必須
-        let y = osc_io(chords, 4, 2, "type: wavetable", "a/in:gain").replace(", amp: \"a/in:amp\"", "");
+        let y =
+            osc_io(chords, 4, 2, "type: wavetable", "a/in:gain").replace(", amp: \"a/in:amp\"", "");
         let e = yaml_pcm(&y, SEG, 1).unwrap_err();
-        assert!(e.contains("nodes[4] (a/out).in: 入力 'amp' は必須です"), "{e}");
+        assert!(
+            e.contains("nodes[4] (a/out).in: 入力 'amp' は必須です"),
+            "{e}"
+        );
     }
 
     /// bundle のエラー: 差し込み口に形の合わないノード・in: を書いたノード、知らない差し込み口、2 つの差し込み口、
     /// 知らない出力・パラメータ、循環 (中の ID で道を示す)
     #[test]
-    #[cfg_attr(feature = "static-builtin", ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い")]
+    #[cfg_attr(
+        feature = "static-builtin",
+        ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い"
+    )]
     fn bundle_errors() {
         let e = |nodes: &str| bundle_pcm(nodes, SEG, 1, false).unwrap_err();
         let out = "\n- {id: out, group: a, type: renderer, in: {audio: p}}";

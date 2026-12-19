@@ -1254,14 +1254,6 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
     } else {
         vec![cue(0, "IN")]
     };
-    // 全体波形の CUE 位置 (変わったときだけ描き直す)
-    let cues = memo(move || {
-        s.decks.with(|d| {
-            d[i].as_ref()
-                .map_or(vec![], |d| d.cues.iter().map(|c| c.0).collect::<Vec<f64>>())
-        })
-    });
-    let over_h = move || OVER_H * layout().zoom as f64;
     let zoom = svg()
         .w_full()
         .flex_1()
@@ -1325,6 +1317,30 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                     .dyn_style(|s| s.fill(pal().wave_hint)),
                 ),
         );
+    let zoom = grab_frame(s, i, send, zoom.into_view());
+    let over = deck_over(s, i, send);
+    div()
+        .flex()
+        .flex_col()
+        .flex_1()
+        .min_h(0.0)
+        .gap(4.0)
+        .child(zoom)
+        .child(over)
+}
+
+/// 1 デッキ分の全体波形 (デッキ A だけ Shift で飛ぶ先の線つき)。スタックの大きさを抑えるため `deck_panel` から分けた
+fn deck_over(s: Sigs, i: usize, send: &Send) -> View {
+    let color = move || pal().cue[i];
+    let geo = s.geo[i];
+    // 全体波形の CUE 位置 (変わったときだけ描き直す)
+    let cues = memo(move || {
+        s.decks.with(|d| {
+            d[i].as_ref()
+                .map_or(vec![], |d| d.cues.iter().map(|c| c.0).collect::<Vec<f64>>())
+        })
+    });
+    let over_h = move || OVER_H * layout().zoom as f64;
     // 全体波形の幅は拡大波形と同じ (同じ列に w_full で並ぶ)
     let ow = move || geo.get().w;
     let over = svg()
@@ -1383,8 +1399,7 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                         .stroke_width(2.0),
                 ),
         );
-    let zoom = grab_frame(s, i, send, zoom.into_view());
-    let over = if i == 0 {
+    if i == 0 {
         // Shift を押してポインタを乗せている間: 飛ぶ先 (上限で止めた位置) の線
         let over = over.child(
             svg::path(move || {
@@ -1406,15 +1421,7 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
         seek_frame_box(s, send, over.into_view())
     } else {
         over.into_view()
-    };
-    div()
-        .flex()
-        .flex_col()
-        .flex_1()
-        .min_h(0.0)
-        .gap(4.0)
-        .child(zoom)
-        .child(over)
+    }
 }
 
 /// 拡大波形をつかむ枠 (svg にはドラッグのイベントが無いので div で包む)。つかめるのはデッキ A だけ

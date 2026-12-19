@@ -255,15 +255,22 @@ pub(crate) fn expand(src: &[Node], force: bool) -> Result<Expanded, String> {
                 };
                 if !fport.contains('[')
                     && let NodeKind::Plugin(p) = &s.kind
-                    && let Some(o) = p.kind.outputs().iter().find(|o| Some(o.name) == r.out.as_deref())
+                    && let Some(o) = p
+                        .kind
+                        .outputs()
+                        .iter()
+                        .find(|o| Some(o.name) == r.out.as_deref())
                     && o.count != Count::Fixed(1)
                 {
-                    many = Some(ibgm_sdk::count(&p.params, o).map_err(|e| format!("{at}: {} {e}", s.id))?);
+                    many = Some(
+                        ibgm_sdk::count(&p.params, o).map_err(|e| format!("{at}: {} {e}", s.id))?,
+                    );
                 }
                 if let Some(&j) = filled.get(fnode) {
                     let x = inserts.iter_mut().rfind(|x| x.node == j).unwrap();
                     for k in 0..many.unwrap_or(1) {
-                        x.outs.push((r.out.clone().unwrap_or_default(), r.index + k));
+                        x.outs
+                            .push((r.out.clone().unwrap_or_default(), r.index + k));
                     }
                 }
                 vec![("", r)]
@@ -437,7 +444,8 @@ fn spread(nodes: &mut [Node], origin: &[usize], errs: &mut Vec<String>) {
                     Some(name) => outs.iter().find(|o| o.name == name),
                     None => outs.first(),
                 };
-                o.and_then(|o| ibgm_sdk::count(&p.params, o).ok()).unwrap_or(1)
+                o.and_then(|o| ibgm_sdk::count(&p.params, o).ok())
+                    .unwrap_or(1)
             }
             NodeKind::Voices { voices } => *voices,
             _ => 1,
@@ -475,7 +483,9 @@ fn spread(nodes: &mut [Node], origin: &[usize], errs: &mut Vec<String>) {
                 let (key, r) = n.ins[k].clone();
                 let d = p.kind.inputs().iter().find(|d| d.name == key).unwrap();
                 if let Count::Param(expr) = d.count {
-                    let (name, mul) = expr.split_once('*').map_or((expr, Some(1)), |(a, b)| (a, b.parse::<u32>().ok()));
+                    let (name, mul) = expr
+                        .split_once('*')
+                        .map_or((expr, Some(1)), |(a, b)| (a, b.parse::<u32>().ok()));
                     if let Some(m) = mul
                         && !fixed[i].contains(&name)
                         && l % m == 0

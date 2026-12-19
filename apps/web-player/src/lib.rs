@@ -613,8 +613,8 @@ pub extern "C" fn status(back: f64) -> *const u8 {
             }
             o.push_str("]}");
         }
-        let regen = a.dj.now_playing().is_some()
-            && a.dj.transition_info().is_none_or(|t| !t.active);
+        let regen =
+            a.dj.now_playing().is_some() && a.dj.transition_info().is_none_or(|t| !t.active);
         let _ = write!(
             o,
             "],\"regen\":{regen},\"done\":{},\"error\":",

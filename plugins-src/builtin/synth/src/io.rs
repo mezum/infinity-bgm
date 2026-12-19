@@ -79,7 +79,9 @@ impl NodeKind for OscInKind {
     fn create(&self, m: &ParamMap, sr: f32, seed: u32) -> Result<Box<dyn Node>, String> {
         let (v, u) = (m.int("voices")?, m.int("unison")?);
         if !(1..=MAX_UNI as i64).contains(&u) || v < 1 {
-            return Err(format!("osc-in: unison は 1〜{MAX_UNI}、voices は 1 以上にしてください"));
+            return Err(format!(
+                "osc-in: unison は 1〜{MAX_UNI}、voices は 1 以上にしてください"
+            ));
         }
         let (v, u) = (v as usize, u as usize);
         // ユニゾンの音程のずれ (半音) と左右の音量 (シンセの detune_shape 1・uni_mix 1 と同じ式)
@@ -141,7 +143,15 @@ impl Node for OscIn {
     fn run(&mut self, io: &mut NodeIo, _: &[(u32, BlockEvent)]) {
         let (v, u) = (self.env.len(), self.lanes.len());
         let (pitch, gate, vel) = (0, v, 2 * v);
-        let (on, amp, inc, base, duty, fm, gain) = (0, v, 2 * v, 2 * v + v * u, 3 * v + v * u, 4 * v + v * u, 5 * v + v * u);
+        let (on, amp, inc, base, duty, fm, gain) = (
+            0,
+            v,
+            2 * v,
+            2 * v + v * u,
+            3 * v + v * u,
+            4 * v + v * u,
+            5 * v + v * u,
+        );
         let mut j = vec![0; v];
         for s in 0..io.n {
             for vi in 0..v {
@@ -153,13 +163,26 @@ impl Node for OscIn {
                         let legato = self.env[vi] > 0.0;
                         self.count = self.count.wrapping_add(1);
                         let id = self.seed.wrapping_add(self.count.wrapping_mul(0x9E37_79B9)) | 1;
-                        io.ev_out[vi].push((s as u32, BlockEvent::NoteOn { id, midi, vel, legato, len }));
+                        io.ev_out[vi].push((
+                            s as u32,
+                            BlockEvent::NoteOn {
+                                id,
+                                midi,
+                                vel,
+                                legato,
+                                len,
+                            },
+                        ));
                     }
                     j[vi] += 1;
                 }
                 let g = io.ins[gate + vi][s] > 0.0;
                 let e = &mut self.env[vi];
-                *e = if g { (*e + self.up).min(1.0) } else { (*e - self.down).max(0.0) };
+                *e = if g {
+                    (*e + self.up).min(1.0)
+                } else {
+                    (*e - self.down).max(0.0)
+                };
                 io.outs[on + vi][s] = (g || *e > 0.0) as u8 as f32;
                 io.outs[amp + vi][s] = *e * io.ins[vel + vi][s];
                 let hz = 440.0 * ((io.ins[pitch + vi][s] - 69.0) / 12.0).exp2();
