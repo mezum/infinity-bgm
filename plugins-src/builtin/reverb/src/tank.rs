@@ -2,6 +2,7 @@
 //! 通して定位を保ち、初期反射 (左右で別のタップ) を足す。plate は Dattorro のプレート、hall は 8 本の FDN (アダマール行列)。
 //! 計算はサンプルごとに状態を進めるだけなので、ブロックの大きさに依らず同じ出力になる。
 
+use ibgm_dsp::flush;
 use std::f32::consts::TAU;
 
 /// 遅れの線 (書いた順の環)。`read(d)` は d 回前に書いた値 (d = 1 が直前)
@@ -62,6 +63,9 @@ pub struct Coef {
     pub modulation: f32,
     /// freeze の掛かり具合 (0〜1。1 で入力を止め、減衰と damp を外す)
     pub freeze: f32,
+    /// シマーの割合 (0〜1。帰還路でずらした音を混ぜる割合、0 で混ぜない) と音程の比
+    pub shimmer: f32,
+    pub ratio: f32,
 }
 
 /// Dattorro のプレート (1 入力 2 出力。長さは 29761 Hz のときのサンプル数)
@@ -77,6 +81,7 @@ pub struct Plate {
     /// 減衰の係数 (`rt` の秒に合わせたもの)
     g: f32,
     rt: f32,
+    sh: Shift,
 }
 
 const P_INS: [(f32, f32); 4] = [(142.0, 0.75), (107.0, 0.75), (379.0, 0.625), (277.0, 0.625)];
@@ -122,6 +127,7 @@ impl Plate {
             seg: total / 4.0 * k / sr,
             g: 0.0,
             rt: -1.0,
+            sh: Shift::new(sr, 2),
         }
     }
 
@@ -144,10 +150,14 @@ impl Plate {
         for (line, (n, gi)) in self.ins.iter_mut().zip(P_INS) {
             v = allpass(line, n * k, gi, v);
         }
-        let fb = [
+        let mut fb = [
             self.tank[1][3].read((P_TANK[1][3] * k) as usize) * g,
             self.tank[0][3].read((P_TANK[0][3] * k) as usize) * g,
         ];
+        let taps = self.sh.taps(c);
+        for (h, f) in fb.iter_mut().enumerate() {
+            *f = self.sh.run(h, *f, taps, c);
+        }
         for h in 0..2 {
             let [n0, n1, n2, _] = P_TANK[h].map(|n| n * k);
             let t = &mut self.tank[h];
@@ -180,6 +190,7 @@ pub struct Fdn {
     /// 線ごとの減衰 (`rt` の秒に合わせたもの)
     g: [f32; 8],
     rt: f32,
+    sh: Shift,
 }
 
 /// 線の長さ (ms) と、入力の拡散の長さ (ms)
@@ -204,6 +215,7 @@ impl Fdn {
             sr,
             g: [0.0; 8],
             rt: -1.0,
+            sh: Shift::new(sr, 4),
         }
     }
 
@@ -243,6 +255,12 @@ impl Fdn {
             }
             self.lp[i] = o[i] * (1.0 - a) + self.lp[i] * a;
             s[i] = self.lp[i] * g;
+        }
+        let taps = self.sh.taps(c);
+        // ずらすのは 8 本のうち 4 本 (アダマールで全部の線へ混ざる)。8 本全部だと線が短い (31〜74 ms) ぶん
+        // 1 秒に何度も上へ移り、元の高さが残らない (shimmer 0.5 で尾の 880 Hz が 440 Hz と同じ大きさ)
+        for (i, v) in s.iter_mut().take(4).enumerate() {
+            *v = self.sh.run(i, *v, taps, c);
         }
         // アダマール (8 次、正規化)
         let mut h = 1;
@@ -401,3 +419,65 @@ impl Space {
 /// 出力の大きさ (`level_matches_freeverb` で合わせた)
 const PLATE_GAIN: f32 = 2.79;
 const HALL_GAIN: f32 = 2.4;
+
+/// シマー: 帰還路の線に、音程をずらした音を混ぜる。遅れの線を 2 つの読み出しで読み、遅れを一定の速さで縮めて (ドップラー)
+/// 音程を上げる。読み出しは半周期ずらし、三角窓で交差フェード (窓の和が 1)。ずらした音には [`SH_TONE`] Hz の 1 次ローパス
+/// (回るたびに上へ積もる高域と線形補間の荒れを抑える) と [`SH_LOW`] Hz の 1 次ハイパス
+pub struct Shift {
+    n: f32,
+    ph: f32,
+    a: f32,
+    hp: f32,
+    /// 線ごとの (遅れの線, ローパスの状態, ハイパスの [x1, y1])
+    lines: Vec<(Line, f32, [f32; 2])>,
+}
+
+/// 窓の長さ (秒)。資料の粒 50〜100 ms の真ん中 (docs/space_fx_plan.md 4.1 の 4096 サンプル @48 kHz ≒ 85 ms)
+const SH_WINDOW: f32 = 0.08;
+/// 三角窓の交差フェードの大きさの補い。2 つの読み出しが非相関 (残響の尾) なら窓の 2 乗の和の平均は 2/3 なので、
+/// √(3/2) 倍で平均の大きさを揃える (補わないと 1 周ごとに 1.8 dB 減り、シマーを掛けるほど尾が短くなる)。
+/// 2 つの読み出しが揃う成分では 1 周で最大 √(3/2) 倍になるが、ずらした音は 1 周ごとに上の音程へ移り、ローパスと damp で減るので積もらない。
+/// 揃ったまま動かない直流と低い所は [`SH_LOW`] で切り、shift は 1 半音以上の上向きだけにする (`sustains_without_growth` で確かめた)
+const SH_GAIN: f32 = 1.224_744_9;
+/// ずらした音のローパス (Hz)
+const SH_TONE: f32 = 9000.0;
+/// ずらした音のハイパス (Hz)
+const SH_LOW: f32 = 100.0;
+
+impl Shift {
+    pub fn new(sr: f32, count: usize) -> Shift {
+        let n = SH_WINDOW * sr;
+        Shift {
+            n,
+            ph: 0.0,
+            a: (-TAU * SH_TONE / sr).exp(),
+            hp: (-TAU * SH_LOW / sr).exp(),
+            lines: (0..count)
+                .map(|_| (Line::new(n as usize + 4), 0.0, [0.0; 2]))
+                .collect(),
+        }
+    }
+
+    /// `c.shimmer` > 0 なら窓の位相を 1 サンプル進め、2 つの読み出しの (遅れ, 窓) を返す (ratio > 1 で上げる)
+    #[inline]
+    fn taps(&mut self, c: &Coef) -> Option<[(f32, f32); 2]> {
+        (c.shimmer > 0.0).then(|| {
+            self.ph = (self.ph + (c.ratio - 1.0) / self.n).rem_euclid(1.0);
+            [self.ph, (self.ph + 0.5).fract()]
+                .map(|p| (1.0 + self.n * (1.0 - p), 1.0 - (2.0 * p - 1.0).abs()))
+        })
+    }
+
+    /// 線 i に x を書き、taps があればずらした音を `c.shimmer` の割合で混ぜて返す (無ければ x のまま)
+    #[inline]
+    fn run(&mut self, i: usize, x: f32, taps: Option<[(f32, f32); 2]>, c: &Coef) -> f32 {
+        let (line, lp, [x1, y1]) = &mut self.lines[i];
+        line.push(x);
+        let Some(taps) = taps else { return x };
+        let s: f32 = taps.iter().map(|&(d, w)| line.frac(d) * w).sum::<f32>() * SH_GAIN;
+        *lp = s + (*lp - s) * self.a;
+        *y1 = flush(self.hp * (*y1 + *lp - *x1));
+        *x1 = *lp;
+        x + (*y1 - x) * c.shimmer
+    }
+}

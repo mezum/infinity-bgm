@@ -561,7 +561,11 @@ fx_params!(
         /// 初期反射の量 (0〜1。plate・hall だけ)
         early: f32 = 0.0,
         /// 入力の Side の倍率 (plate・hall だけ。1 で入力の定位のまま、0 でモノにまとめる)
-        spread: f32 = 1.0
+        spread: f32 = 1.0,
+        /// シマー: 帰還路で `shift` 半音ずらした音を混ぜる割合 (0〜1。plate・hall だけ、0 でずらさない)
+        shimmer: f32 = 0.0,
+        /// シマーのずらす量 (半音、1〜24 の上向き)
+        shift: f32 = 12.0
     }
 );
 
@@ -776,7 +780,9 @@ params!(Reverb {
     duck,
     freeze,
     early,
-    spread
+    spread,
+    shimmer,
+    shift
 });
 params!(Autopan { period, depth });
 params!(Width { amount, mono_freq });
@@ -1629,6 +1635,7 @@ mod tests {
             ),
             ("{type: maximizer, ceiling: -0.5, gain: 4}", false),
             ("{type: transient, attack: 6, sustain: -3}", false),
+            ("{type: reverb, algo: hall, shimmer: 0.4, shift: 7}", false),
             (
                 "{type: delay, wow: 1.5, flutter: 0.2, drive: 2, duck: 0.5, offset: 0.25}",
                 false,

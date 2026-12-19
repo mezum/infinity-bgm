@@ -785,3 +785,66 @@ drum のスイープ系の頭 (2026-12-19、#29):
 - torvalds/GuitarPedal の `Effects/echo.h` (Echoplex の型ごとの値: wow 1.2〜1.5 Hz・flutter 8〜10.5 Hz、帰還ごとに暗くなるトーン、遅れの動きの均し) https://github.com/torvalds/GuitarPedal/blob/main/Effects/echo.h
 - Sound On Sound「Vintage FX: Faking Tape Loop Echo」(LFO で遅れた音の高さをわずかに揺らす) https://www.soundonsound.com/techniques/vintage-fx-faking-tape-loop-echo
 - ダッキングの目安 (attack 0・release 40〜50 ms、TC 2290) は docs/space_fx_plan.md 3 章の出典 (Sound On Sound「Duck tails」、MusicRadar「How to sidechain reverb and delay」)
+
+### P12 シマー (2026-12-20、#28-1 のシマー)
+
+足したもの: `reverb` の末尾の項目 `shimmer` (0、0〜1) と `shift` (12 半音、1〜24)。plate・hall の残響の帰還路で、音程をずらした音を `shimmer` の割合で混ぜる。
+省略すると今までと 1 ビットも同じ (書き方は [score_format.md](score_format.md) の `reverb` の行)。
+
+| 部品 | 中身 |
+|---|---|
+| 音程のずらし (`tank::Shift`) | 遅れの線を 2 つの読み出しで読み、遅れを 1 サンプルに (比 − 1) ずつ縮めて (ドップラー) 音程を上げる。窓は 80 ms、読み出しは半周期ずらし、三角窓で交差フェード。窓の位相は線ごとでなく残響ごとに 1 つ |
+| 置き場 | plate は 2 つの半分の帰還 (8 の字の交差の所)、hall は 8 本の線のうち 4 本 (減衰とローパスの後、アダマールの前)。左右の残響 (2 つ) にそれぞれ |
+| ずらした音の整え | 9 kHz の 1 次ローパス (回るたびに上へ積もる高域と線形補間の荒れ)、100 Hz の 1 次ハイパス、√(3/2) 倍 (三角窓の 2 乗の和の平均 2/3 の補い) |
+
+- **計画との食い違い (置き場)**: 計画は「新プラグイン」、docs/space_fx_plan.md 4.1 は「帰還路に入れ、`fb·(1−amount) + shifted·amount` を入力に足す」。
+  コードを正として、段 7 で入った plate・hall (`reverb` の `algo`) の帰還路の中に入れ、`reverb` の項目にした。理由:
+  (1) 計画の行は「新しいリバーブの帰還路に +12 半音」で、その新しいリバーブ (plate・hall) が `reverb` の中にある。別のプラグインにすると tank.rs (400 行) を写すか、
+  共有のクレートに出して `reverb` の材料 (`.src`) も変わる。(2) 共有のホールのバスにそのまま掛けられる (配線を変えずに値だけで)。(3) issue #28 も「Shimmer モード」と書いている。
+  新しい WASM は増えないので `static-builtin` の一覧 (`wasm_static.rs`・`Cargo.toml`) は触っていない。
+- **最初の形 (外の帰還) をやめた理由**: 残響の出力をずらして入力へ戻す形 (Eventide・Reason の記事の図と同じ) を先に作ったところ、残響の出力は入力より大きく積もる
+  (長い尾ほど) ので、戻す量 0.5 でも 2 秒ごとに +22 dB ずつ大きくなった (hall・plate とも)。戻す量を残響の長さごとに合わせる必要があり、`size` のオートメーションで崩れる。
+  帰還路の中に入れると 1 周の利得は減衰の係数 g (< 1) で抑えられる。
+- **三角窓の補いとハイパス**: 三角窓は和が 1 なので、ずらした音が元より大きくならない (発散しない) が、非相関の尾では 2 乗の和の平均が 2/3 で、1 周ごとに 1.8 dB 減る。
+  補わないと hall の size 0.6 で shimmer 0.5 の 2 秒目が −82 dB (shimmer 0 は −35 dB) になり、尾がすぐ消えた。√(3/2) 倍で補うと、2 つの読み出しが揃う成分 (ずらしても動かない直流と低い所) が
+  1 周に 1.22 g 倍で積もって発散したので、ずらした音の 100 Hz より下を切り、`shift` を 1 半音以上に丸めた (0 = ずらさないと、hall で 1 秒に 8 dB ずつ大きくなった)。
+- **hall で 4 本だけずらす理由**: 線が短い (31〜74 ms) ので、8 本全部だと 1 秒に何度も上へ移り、元の高さが残らない (補いなしでも shimmer 0.5 で尾の 880 Hz が 440 Hz と同じ大きさ)。
+  1 本・2 本では shimmer 1 でも 1 オクターブ上が −36〜−38 dB と弱かった。4 本で plate とほぼ同じ効き (下の表) になった。
+- **窓の形**: 資料 (Puckette の本) の 2 つの読み出しの作りどおり。窓の 2 乗の和が一定 (sin の窓) にすると非相関の尾の大きさは揃うが、2 つの読み出しが揃う音の高さでは 1.41 倍になり、
+  帰還路の中では発散しうるので、和が 1 の三角窓 + 平均の補いにした。
+- **重さ**: 足すのは、ずらす線ごとに遅れの線 1 本・補間の読み 2 回・1 次フィルタ 2 つ。plate は 4 本、hall は 8 本 (左右の残響 × 本数)。shimmer 0 のときは遅れの線へ書くだけ
+  (読まない。0 から上げたときに古い値を読まないため)。
+  Mac で 60 秒のノイズを 1 本の reverb に通すと、plate・hall とも shimmer を掛けても実時間に対して十分な余裕がある (hall は掛けると目に見えて重くなる)。
+  Web 版 (単スレッド) でも、共有のバス 1 本に掛ける程度なら収まる見込み [推測。ジャンルに入れる段で `check.mjs` で測る]。
+
+確かめたこと (`fx-reverb` の単体テスト。数は `cargo test --release -p fx-reverb -- --nocapture`):
+
+440 Hz を 0.5 秒鳴らした尾 (size 0.6。`shimmer_adds_octave`):
+
+| | shimmer 0 (前) | 0.3 | 0.6 | 0.6・shift 7 |
+|---|---|---|---|---|
+| plate: 尾 (1〜2 秒) の 880 Hz − 440 Hz | −40.7 dB | −6.8 dB | +2.0 dB | 659 Hz − 440 Hz +10.8 dB |
+| plate: 2 秒目の大きさ (頭の 0.5 秒との差) | −55.2 dB | −60.5 dB | −62.4 dB | |
+| hall: 尾の 880 Hz − 440 Hz | −43.8 dB | −15.4 dB | −6.3 dB | 659 Hz − 440 Hz −7.7 dB |
+| hall: 2 秒目の大きさ | −32.0 dB | −49.1 dB | −62.8 dB | |
+
+- 掛けるほど尾が早く小さくなるのは、上へ移った層が帰還路の `damp` (高い所ほど減る) で減るため。尾を長く残したいときは `damp` を下げる (0 で試した下の検査では 4 秒の入力のあと 1 秒ごとに約 −25〜−30 dB)。
+- 発散しない (`sustains_without_growth`): size 1・damp 0・shimmer 1 でノイズを 4 秒入れ、止めたあとの 1 秒ごとの大きさが入力中より大きくならず、10 秒で −40 dB より下。
+  shift 0 (1 に丸める)・1・7・12・24 と、1 秒から freeze を掛けたもの (freeze でも、ずらした層が上へ抜けて消えていく)。plate・hall とも。
+- freeverb で `shimmer` を 0 より大きくすると作る時にエラー (`shimmer_needs_plate_or_hall`)。
+- 既存の reverb の検査 (既定の出力のハッシュ・変調・ダック・フリーズ・定位・RT60・大きさ) はそのまま通る。
+- `ibgm-core`: `fx::tests::multiband_fx_from_yaml` に `shimmer`・`shift` の読み書き。`--features static-builtin` の `ibgm-core` のテスト。
+- 不変: `scripts/baseline.sh compare` が一致 (534 ファイル。plate・hall を使う eurobeat・uplifting・euphoric・rawstyle の共有のバスを含む)。どのジャンルにも入れていない。
+
+使いどころの値の目安 [推測。聴いて決める]:
+- トランス・メロディック系のブレイクのパッド・鍵盤の上の空気 (docs/space_fx_plan.md 4 章の 7: euphoric・uplifting・prog-house・melodic-dubstep・future-bass):
+  hall・`shimmer` 0.2〜0.4・`damp` 0.1〜0.3・`lowcut` 300〜500 (下を濁さない)。ブレイクだけ `shimmer` を上げるオートメーション。
+  共有のホールのバスに掛けると、そのバスへ送る全部のトラックにかかる (キック・ベースは送っていないが、リードの尾も上へ伸びる)。
+- 5 度上 (`shift: 7`) は和音の色が変わる (長調のパッドで 5 度の層)。アンビエントの例が多く、ドロップには掛けない。
+
+出典:
+- Sound On Sound「Creating shimmer reverb effects」・Valhalla Shimmer・Reason Studios「building shimmer reverb」(docs/space_fx_plan.md 3 章。ピッチシフタを長いリバーブの帰還に入れる)
+- Valhalla「ValhallaShimmer notes」(ずらしは帰還の中で −12〜+12 半音、帰還 0 では聞こえない、帰還の中のピッチシフタの荒れは金属的にしない) https://www.valhalladsp.com/shimmer/ValhallaShimmerNotes.pdf
+- Sound On Sound「Eventide ShimmerVerb」(残響の出力を 2 つのピッチシフタ → 3 帯域の EQ → 残響の入力へ戻す) https://www.soundonsound.com/reviews/eventide-shimmerverb
+- M. Puckette「The Theory and Technique of Electronic Music」7 章の Pitch shifting (遅れを動かす音程のずらし: 2 つの読み出しを半周期ずらして窓で交差フェード) https://msp.ucsd.edu/techniques/latest/book-html/node115.html
+- J. O. Smith「Physical Audio Signal Processing」の Time-Varying Delay Line Reads (読み出しと書き込みが近づく所の交差フェード) https://ccrma.stanford.edu/~jos/pasp05/Time_Varying_Delay_Line_Reads.html
