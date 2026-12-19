@@ -2778,10 +2778,7 @@ fn breathe(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64, long:
         let bar = at + (4 * q + 1) * BAR;
         let (r, e) = (bar + 12 * S16, bar + BAR);
         let hold = (0..line.len())
-            .filter(|&i| {
-                main(&line[i]) && (bar + 4 * S16..=bar + 10 * S16).contains(&line[i].start)
-            })
-            .next_back()
+            .rfind(|&i| main(&line[i]) && (bar + 4 * S16..=bar + 10 * S16).contains(&line[i].start))
             .filter(|&i| {
                 let n = line[i];
                 lt && h.is_ct(n.start, n.step)
