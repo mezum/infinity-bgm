@@ -385,3 +385,40 @@ RMS は 2 小節の平均なので短い音色ほど低い (メタリックス�
 - `ibgm-core`: `fx::tests::multiband_fx_from_yaml` (`ott`・`width` の `mono_freq` の読み書き、書かない width の綴りは今のまま)、`fx::`・`wasm::`・`plugins::` のテスト
   (ネイティブと WASM の一致、材料のハッシュ)。
 - 不変: `scripts/baseline.sh compare` が一致 (530 ファイル)。作曲のダイジェスト (`score_digest`) も一致。作曲・ジャンル・マスターでは使っていない。
+
+### P5 サチュレーション (2026-12-19、#27-3)
+
+足したもの: 新しいプラグイン `saturate` (`plugins-src/builtin/saturate`。書き方は [score_format.md](score_format.md) の `saturate` の行)。既存の音は変わらない。
+
+| 種類 | 中身 |
+|---|---|
+| `mode: tape` | 対称の tanh。ヒステリシスの近似は、入力から幅 w だけ遅れて付いてくる値 m (バックラッシュ、`m = clamp(m, x − w, x + w)`) と x の平均を歪ませる形。w = `hyst` × 包絡 × tanh(drive × 包絡)² で、小さい音ではほぼ 0 (線形)、飽和するほど開く。周波数に依らないループ (上向きに 0 を横切るときは負、下向きでは正)。後ろに `tone` (12 dB/oct のローパス) と `bump` (`bump_freq` の山、Q 1) |
+| `mode: tube` | `tanh(drive · x + bias) − tanh(bias)` (非対称)。偶数次が乗る。直流は 10 Hz のハイパス |
+| `clean_freq` | LR4 でその下を分け、歪ませない低域は 4 倍の往復と同じ 64 サンプルだけ遅らせて足し戻す。tape のフィルタも上の帯域だけ |
+
+- 歪みはいつも 4 倍のレート (`ibgm_dsp::os::Os4`。`drive`・`hardclip` の `oversample` と同じ部品)。
+- **音量のそろえ方**: 小さい音の傾きを 1 にした (`drive` のエフェクトは振幅 1 が 1 のまま = 小さい音は drive 倍)。帯域を分けたときに、歪ませない低域と上の帯域の小さい音の釣り合いが
+  drive で変わらないため (最初に `drive` と同じそろえ方で作ったら、`drive: 8` で上の帯域の小さい音が +18 dB になった)。`mix` で混ぜたときも音量がそろう。
+  代わりに `drive` を上げると大きい音が下がる (振幅 1 の入力は tanh(drive) / drive 倍)。出力のゲインの項目は足していない (トラックの volume で戻す)。
+- **`drive` の `shape` (docs/preset_plan.md 4.3) との関係**: テープ・チューブは新しいプラグインに置き、`drive` は触らなかった。理由:
+  `drive` は型のある組み込み (`crates/core/src/fx.rs` の構造体) で多くのジャンルが使い、状態を持たない 1 サンプルの関数 (4 倍は省略可)。
+  テープは状態 (ヒステリシス・フィルタ) と、常に 4 倍・帯域分割・遅れのそろえが要り、`drive` の中に入れると項目の半分が種類ごとにしか効かなくなる。
+  preset_plan 4.3 の `shape` (hard・fold・asym) はガバ・ローストールのキックとベースの形で、`hard` は `hardclip`、`asym` は `hardclip` の `bias` と `saturate` の tube で作れる。
+  残る `fold` (折り返しの歪み) は、要るジャンルを作るときに `drive` へ `shape` として足す (このときは既定 `tanh` で不変)。
+- 状態のある tape のヒステリシスを 4 倍のレートで回すので、包絡の時定数 (リリース 50 ms) は 4 倍のレートで決めた。
+
+使いどころの値の目安 [推測。聴いて決める]:
+- 暖かさ (synthwave・deep-house・french-house・nu-disco・detroit-techno のパッド・ベース・ドラムのバス): `tape`、`drive` 1.5〜3、`mix` 0.5〜1。
+  `tone` 12〜16 kHz で上を丸め、`bump` 1〜2 dB @ 60〜90 Hz。テープの頭打ちと高域の丸まりの典型 (issue #27 の 3 番の「デジタルの硬さを取る」)。
+- 太さ (ベース・リードの中域): `tube`、`drive` 2〜4、`bias` 0.2〜0.4。2 倍音が強く、同じ drive の tape より柔らかく聞こえる。
+- 低域を残して中域を歪ませる (rawstyle・hard-techno・gabber・melodic-dubstep のベース、キックを含むバス): `clean_freq` 120〜200 Hz と `drive` 4〜8。
+  サブの波形 (位相・ピーク) が変わらないので、リミッタの手前でも低域が潰れない。
+
+確かめたこと (`fx-saturate` の単体テスト):
+- `mix: 0` は 64 サンプル遅れた元の音と 1 ビット同じ (tape・tube)。無音は無音 (`clean_freq` あり)。
+- 倍音: 200 Hz・振幅 0.7・`drive` 4 で、tape は 2 倍音 −318 dB (無い)・3 倍音 −12.9 dB、tube は 2 倍音 −20.7 dB・3 倍音 −13.4 dB。tape の振幅 0.01 は 3 倍音 −60 dB 未満 (ほぼ線形)。
+- ヒステリシス: 50 Hz・振幅 0.9・`hyst` 0.5 で、0 を上向きに横切る点の出力が負、下向きが正。`hyst` 0 では 0。
+- 折り返し: 2998 Hz・振幅 0.9・`drive` 8 の調波でない成分が tape −81.5 dB・tube −113.8 dB (4 倍なしの tanh は −22.3 dB)。tape が高いのはバックラッシュの角の倍音 [推測]。
+- マルチバンド: 40 Hz・振幅 0.9・`drive` 8・`clean_freq` 200 の出力が `mix: 0` (遅れた全域通過) と 0.002 以内 (全帯域を歪ませると 0.05 より大きく違う)。
+- `ibgm-core` の `fx::tests::multiband_fx_from_yaml` (`saturate` の読み書き)、ネイティブと WASM の一致・材料のハッシュ。
+- 不変: `scripts/baseline.sh compare` が一致 (530 ファイル)。作曲・ジャンル・マスターでは使っていない。

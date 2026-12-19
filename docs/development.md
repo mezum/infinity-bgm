@@ -10,9 +10,9 @@ README から移した説明。入口は [README](../README.md)。
 |---|---|---|
 | `ibgm-sdk` | `crates/sdk` | プラグインの SDK (エフェクト・オシレータ・音源の trait・`Ctx`・パラメータの記述・登録簿)。第三者のプラグインはこれだけに依存する (`docs/plugins.md`) |
 | `ibgm-dsp` | `crates/dsp` | 音源とエフェクトが共有する部品 (`Svf`・`Lfo`・`LfoWave`・`read_frac` など、パラメータの並びの部品 `params`) |
-| `ibgm-xover` | `crates/xover` | 帯域分割 (4 次 Linkwitz-Riley の 2 帯域・3 帯域) の部品。`ott`・`width` が使う (`ibgm-dsp` に置くと全部の WASM の材料が変わるので分けた) |
+| `ibgm-xover` | `crates/xover` | 帯域分割 (4 次 Linkwitz-Riley の 2 帯域・3 帯域) の部品。`ott`・`width`・`saturate` が使う (`ibgm-dsp` に置くと全部の WASM の材料が変わるので分けた) |
 | `ibgm-osc` | `crates/osc` | 組み込みのオシレータ 10 種 (シンセの `osc:` など。SDK の trait で書き、登録簿に入れる。`docs/plugins.md` 4.1.7) |
-| `fx-eq`・`inst-synth` など 22 個 | `plugins-src/builtin/{名前}` | 組み込みのプラグイン (1 プラグイン 1 クレート。エフェクト 17 種・`hardclip`・`ott`・`fm4`・`synth`・`drum`)。`cargo xtask wasm` が `plugins/builtin/{名前}/{名前}.wasm` にする。パッケージ名は種類の接頭辞 (`fx-`・`inst-`・`dj-`) + フォルダ名 |
+| `fx-eq`・`inst-synth` など 23 個 | `plugins-src/builtin/{名前}` | 組み込みのプラグイン (1 プラグイン 1 クレート。エフェクト 17 種・`hardclip`・`ott`・`saturate`・`fm4`・`synth`・`drum`)。`cargo xtask wasm` が `plugins/builtin/{名前}/{名前}.wasm` にする。パッケージ名は種類の接頭辞 (`fx-`・`inst-`・`dj-`) + フォルダ名 |
 | `dj-brake` | `plugins-src/builtin/brake` | 繋ぎ方プラグイン `brake` (WASM にはせず、`ibgm-player` がネイティブで組み込む) |
 | `fx-gain` | `plugins-src/example/basic` | 第三者の WASM プラグインの見本 (`examples/plugins/example/basic/gain.wasm`) |
 | `ibgm-core` | `crates/core` | `score`・`synth`・`fx`・`render`・`plugins`・`wasm` (譜面・音源・エフェクト・レンダラ、`plugins/` からの読み込みと WASM の実行) |
@@ -29,7 +29,7 @@ README から移した説明。入口は [README](../README.md)。
 
 ## 組み込みの音源・エフェクトの場所 (`plugins/`) と配布物
 
-組み込みのエフェクト 17 種・`hardclip`・`ott`・`fm4`・シンセ・ドラムは、本体に埋め込まず、起動時に `plugins/builtin/{名前}/{名前}.wasm` (1 つ 1 ファイル。`plugins/builtin/eq/eq.wasm` など) を読む
+組み込みのエフェクト 17 種・`hardclip`・`ott`・`saturate`・`fm4`・シンセ・ドラムは、本体に埋め込まず、起動時に `plugins/builtin/{名前}/{名前}.wasm` (1 つ 1 ファイル。`plugins/builtin/eq/eq.wasm` など) を読む
 (第三者のプラグインと同じ手順。[score_format.md](score_format.md) の「データのプリセット・キット」)。1 つを差し替えるにはそのファイルを置き換える。探す場所は順に:
 
 1. `--plugin-dir DIR` で足した場所 (何回でも書ける。書いた順)
