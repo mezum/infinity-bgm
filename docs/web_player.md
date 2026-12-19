@@ -566,29 +566,31 @@ cargo web --port 8080 --interval 5 --upstream origin/main
 
 ## 19. `.wasm` の大きさ (2026-12-19)
 
-目標 (ユーザー): **圧縮前のファイルそのもので 1 MB 以内**。結論: **作りを変えずに届く手は無い**。設定だけで 4,290,407 → 2,899,229 バイトに減らした (速さ・音は同じ)。
-YAML をやめる (作曲の 5 か所の書き換え) と nightly の build-std を足しても約 1.93 MB で、ジャンルを全部外しても 1.5 MB 前後が残る。
-配るときの大きさ (brotli) なら、いまの 856 KB で 1 MB を切っている。
+目標 (ユーザー): **圧縮前のファイルそのもので 1 MB 以内**。結論: **作りを変えずに届く手は無い**。ユーザーの決定で「作りを変えずに届く下限まで」削り、
+4,290,407 → **1,868,351 バイト** (brotli 603,906) にした (速さ・音は同じ)。手は 4 つ: profile web (19.2 の段 2)、作曲が YAML を読まない (段 3)、
+nightly の build-std と immediate-abort (段 4)、ibgm-core の描画でない関数を大きさ優先 (段 5)。ジャンルを全部外しても 1.5 MB 前後が残る。
 
 ### 19.1 内訳
 
 `twiggy top` (wasm-opt の前の `.wasm` は関数名が残る) の関数を名前で振り分けた。単位 KB、wasm-opt の前の大きさ (`-Oz` の後はおおむね 9 割)。
 汎用の関数の単相化は、型の引数に出てくる最初の自前の crate に数える (`BTreeMap<String, Clip>::insert` は ibgm_core)。
 
-| 中身 | 前 (release) | いま (profile web) | YAML なし + build-std (試し) |
-|---|---|---|---|
-| YAML・serde (serde-saphyr・granit-parser・annotate-snippets と、型ごとの Deserialize) | 1,431 | 702 | 0 |
-| 作曲 (ibgm-compose・ibgm-compose-std) | 988 | 576 | 487 |
-| ibgm-core (譜面・下書き・グラフ・描画) | 645 | 495 | 476 |
-| データ (data 節: パターンの文字列・曲名の語彙・表・エラーの文言) | 455 | 391 | 298 |
-| ジャンル 30 個 (genre-*) | 422 | 336 | 289 |
-| 標準ライブラリ (alloc・core・std・malloc。汎用のコンテナの単相化) | 396 | 278 | 193 |
-| 組み込みプラグイン (plugins-src/builtin) | 196 | 245 | 213 |
-| DSP の部品 (dsp・osc・sdk・xover・limiter・transitions) | 87 | 54 | 48 |
-| 標準ライブラリ: fmt・panic・浮動小数点の書式 | 76 | 63 | 30 |
-| ibgm-player (Dj) | 43 | 40 | 16 |
-| infinity-bgm-web | 25 | 35 | 38 |
-| (関数名の節。wasm-opt で消える) | 795 | 667 | 403 |
+| 中身 | 前 (release) | profile web | YAML なし + build-std (試し) | いま (段 5) |
+|---|---|---|---|---|
+| YAML・serde (serde-saphyr・granit-parser・annotate-snippets と、型ごとの Deserialize) | 1,431 | 702 | 0 | 0 |
+| 作曲 (ibgm-compose・ibgm-compose-std) | 988 | 576 | 487 | 493 |
+| ibgm-core (譜面・下書き・グラフ・描画) | 645 | 495 | 476 | 368 |
+| データ (data 節: パターンの文字列・曲名の語彙・表・エラーの文言) | 455 | 391 | 298 | 302 |
+| ジャンル 30 個 (genre-*) | 422 | 336 | 289 | 324 |
+| 標準ライブラリ (alloc・core・std・malloc。汎用のコンテナの単相化) | 396 | 278 | 193 | 199 |
+| 組み込みプラグイン (plugins-src/builtin) | 196 | 245 | 213 | 213 |
+| DSP の部品 (dsp・osc・sdk・xover・limiter・transitions) | 87 | 54 | 48 | 48 |
+| 標準ライブラリ: fmt・panic・浮動小数点の書式 | 76 | 63 | 30 | 30 |
+| ibgm-player (Dj) | 43 | 40 | 16 | 17 |
+| infinity-bgm-web | 25 | 35 | 38 | 35 |
+| (関数名の節。wasm-opt で消える) | 795 | 667 | 403 | 417 |
+
+- 「いま」はジャンルが増えた後 (melodic-dubstep のグロウルベースなど) の main に 3 つの手を足したもの。
 
 - YAML の 702 KB (いま) の中身: 型ごとの Deserialize の単相化 440、字句・構文 168、エラーの文言の整形 (annotate-snippets) 67、書き出し 25。
 - 実行中に YAML を読むのは作曲の 5 か所だけ: `compose-std` の `parts/fm.rs` の `fm` (`{type: fm4, …}` を `Instrument` に)、`parts/rawstyle.rs` の
@@ -613,6 +615,11 @@ YAML をやめる (作曲の 5 か所の書き換え) と nightly の build-std 
 | 2 | + panic = immediate-abort (`-Zunstable-options -Cpanic=immediate-abort`) | 2,635,704 | 1,024,666 | 788,395 | 同じ | パニックの理由 (画面の赤い行) |
 | 3 | YAML をやめる (試し: 上の 5 か所を外して測った。採用の profile の上で) | 2,140,327 | 853,135 | 664,962 | 同じ見込み (YAML は作曲の一瞬だけ) | — (書き換えが要る) |
 | 3 | YAML をやめる + build-std + immediate-abort | 1,926,366 | 768,933 | 607,793 | 同じ (YAML の要らない deep-house で確かめた) | 上の 2 つ |
+| | **以下は採用した段 (2026-12-19 の 2 回目。main がグロウルベースの分だけ大きくなった後に測り直し)** | | | | | |
+| 2 | 採用: profile web (main、67871756) | 2,906,108 | 1,130,466 | 859,216 | (基準) | — |
+| **3** | **作曲が YAML を読まない** (下の 19.3) | **2,202,856** | **874,880** | **679,052** | **同じ** | **—** |
+| **4** | **+ nightly の build-std + optimize_for_size + immediate-abort** | **1,981,066** | **788,276** | **621,297** | **同じ** | **パニックの理由** |
+| **5** | **+ ibgm-core の描画でない関数を `#[optimize(size)]`** | **1,868,351** | **761,766** | **603,906** | **同じ** | **—** |
 
 - opt-level の効き方: 作曲 (1 曲に一瞬) は "z" でも速さが変わらない。時間のほとんどは描画 (ibgm-core・プラグイン・DSP) で、ここを "s"・"z" にすると遅くなる。
   lto の最適化の水準はリンクする crate (infinity-bgm-web) のものになるので、それを "z" にすると、描画の crate が 3 でも遅くなる。
@@ -624,27 +631,36 @@ YAML をやめる (作曲の 5 か所の書き換え) と nightly の build-std 
 
 - 採った: profile web (ルートの `Cargo.toml`)、ジャンルの crate を "z" にする `--config` (`cargo xtask web` が `crates/genres/` から足す)、`wasm-opt -Oz`。
   ネイティブの release・dev は変わらない (`cargo +nightly build -Z unstable-options --unit-graph [--release]` の出力が前後で同じ)。
+- 採った (段 3): 作曲が YAML を読まない。実行中に YAML を読んでいたのは作曲の 6 か所 (`parts/fm.rs` の `fm`、`parts/rawstyle.rs` の `hardclip`・`hardclip_os`、
+  `parts/growl.rs` の `ott`、hard-techno と electro-house の `hardclip`)。core の `FxSpec::plugin`・`Instrument::plugin` (値の並びから。書いていない項目は既定値)
+  で組み立てる。`fm` は書き方 (`名前: 値` の並び) をそのままに平らに区切って読む (数は YAML と同じく f64 で読んで f32 に)。ネイティブも同じ道。
+  **これだけで YAML の読み手・書き手と Deserialize の単相化は Web 版から全部消えた** (lto で、呼ばれない `plugins::parse`・`genre/data.rs`・譜面の読み書きは落ちる)。
+  そのため cfg や feature で外すコードは足していない (確かめ方: `twiggy top` の出力に `serde`・`saphyr`・`granit` の関数が無い。
+  名前の節の `…Cs…_12serde_saphyr` は、標準の汎用の関数を最初に単相化した crate の印で、YAML のコードではない)。
+- 採った (段 4): ツールチェーンを日付で固定した nightly にし (`rust-toolchain.toml`。docs/development.md)、`cargo xtask web` だけ
+  `-Zbuild-std=std,panic_abort -Zbuild-std-features=optimize_for_size` と `-Zunstable-options -Cpanic=immediate-abort`。デスクトップ版・CLI は nightly でコンパイルするだけで、
+  `scripts/baseline.sh compare` は stable の main の基準と一致 (組み込みプラグインの `.wasm` を nightly で作り直した後も一致)。
+  パニックの理由は残らないので、Web 版は hook と `panic_msg`・`panic_len` をやめ、Worker が `WebAssembly.RuntimeError` を「予期しないエラーで止まりました。ページを再読み込みしてください」と出す (16 章)。
+- 採った (段 5): ibgm-core の描画でない関数 (譜面の組み立て・配線・下ろし、音源の作成、文字列の読み) に `#[cfg_attr(target_arch = "wasm32", optimize(size))]`
+  (1.101 で安定化。モジュールには付けられないので関数ごと)。1 曲に 1 回の処理なので速さは同じ。Web 版の `status` などにも付けた (−5 KB)。
 - 採らなかった (速さ): 全部 "s"・"z"、ibgm-core を "z"。
-- 採らなかった (ビルドの手順): nightly の build-std・immediate-abort (−264 KB。決めるのはユーザー)。
-- 入れていない (作曲のコードの変更が要る): YAML をやめる (−759 KB)。`fm`・`hardclip` を、`PluginInst { kind, params: ParamMap }`・`FxSpec::Plugin` を直に作る形に
-  書き換える (値と既定値の埋め方を YAML の読み込みと同じにすれば音は変わらない)。あわせて core の `plugins::parse` と compose-std の `genre/data.rs` を wasm32 では外す
-  (ファイルが無いので通らない道)。並行で作曲を触っている間は入れない。
 - 効き目が小さいので入れない: wasm-opt の追加の引数、`Debug`・書式化を外す (fmt の全部で 30〜60 KB で、パニックの文言・画面の文字列が使っている)。
 
 ### 19.4 1 MB に届くか
 
-いま 2.90 MB。作りを変えない手を全部足すと約 1.93 MB (YAML なし + build-std + immediate-abort)。そこからの残りは作曲 (compose-std)・ibgm-core・プラグイン・データ・
-標準ライブラリで、どれも Web 版に要る。見積もり (wasm-opt の後):
+いま 1.87 MB (作りを変えない手を全部足した)。残りは作曲 (compose-std)・ibgm-core・ジャンル・データ・プラグイン・標準ライブラリで、どれも Web 版に要る。
+見積もり (wasm-opt の後):
 
 | 案 (作りを変える) | 減る見込み | 代償 |
 |---|---|---|
-| ibgm-core の描画でない部分 (譜面の文字列の読み・下書き・グラフ作り) を "z" に (crate を分けるか、nightly の `#[optimize(size)]`) | 100〜150 KB | core の分割 (大きい) か nightly |
+| ibgm-core の描画でない関数に `#[optimize(size)]` を広げる (いまは大きい関数 16 個。汎用の単相化には効かない) | 10〜30 KB | 関数ごとに描画で呼ばれないか確かめる |
+| データ (302 KB) のエラーの文言・曲名の語彙を削る | 30〜80 KB | エラーの読みやすさ・曲名のばらつき |
 | ジャンルの定義をデータ (表) にして処理を共通にする | 150〜250 KB (ジャンルのコードの半分強と、重なるパターンの文字列) | 30 ジャンルの書き換え。音を変えずに移すのが難しい |
 | ジャンル・音源を別の `.wasm` に分け、使うときに読む | 最初に読む分は減るが合計は増える | wasm32-unknown-unknown には動的リンクが無く、分けた `.wasm` はそれぞれ作曲・core の使う部分を抱える (1 つ 0.6 MB 以上の見込み) |
 | ジャンルを全部外す (試算) | 約 400 KB | ジャンル (それでも 1.5 MB 前後) |
 
-**現実的な下限は 1.5〜1.9 MB** (作りを変えない手 + YAML なしで約 1.9 MB、上の案を重ねて 1.5 MB 前後)。1 MB にするには、作曲・描画のエンジンそのものを小さく作り直すか、
-Web 版の機能を大きく削る必要がある。配るときの大きさ (brotli) は、いま 856 KB、YAML なし + build-std で約 610 KB。
+**作りを変えない手の下限は 1.87 MB** (いま)。上の案を重ねて 1.5 MB 前後。1 MB にするには、作曲・描画のエンジンそのものを小さく作り直すか、
+Web 版の機能を大きく削る必要がある。配るときの大きさ (brotli) は、いま 604 KB。
 
 ### 19.5 測り方
 
@@ -657,4 +673,7 @@ wasm-opt --metrics … ; gzip -9c F | wc -c ; brotli -c -q 11 F | wc -c
 - 段ごとの試しは、`--config 'profile.release.package."<crate>".opt-level="z"'` などを `cargo build` に渡して別の `--target-dir` に組んだ (Cargo.toml を書き換えずに比べられる)。
 - 速さ: 同じジャンル・シード (`restore`) で 1 曲を作曲 + 描画する時間を曲の長さで割った比を、j-core・euphoric・deep-house で比べる (`work` を描き終えるまで回す)。
   あわせて 60 秒ぶんの `mix` の出力のハッシュを比べる (音が同じか)。ほかの重い処理と同時に走らせると比が揺れるので、`scripts/heavy.sh` の順番待ちの中で、比べる版を続けて流す。
-- 確かめたこと: `node apps/web-player/check.mjs` が通る。3 曲の PCM のハッシュが前と同じ。描画の速さの比は前と同じ (揺れの範囲)。ブラウザでは確かめていない。
+- 確かめたこと (1 回目): `node apps/web-player/check.mjs` が通る。3 曲の PCM のハッシュが前と同じ。描画の速さの比は前と同じ (揺れの範囲)。ブラウザでは確かめていない。
+- 確かめたこと (2 回目、段 3〜5): `check.mjs` が通る。j-core・euphoric・deep-house と rawstyle・hard-techno・electro-house・melodic-dubstep・piano-house の PCM のハッシュが
+  段 2 と同じ。速さの比は段 2 と同じ (揺れの範囲)。`score_digest` は不変、`scripts/baseline.sh compare` は stable の main の基準と一致。
+  Chrome で 1 曲 (rawstyle) を鳴らしてコンソールにエラーが無い。パニックが `WebAssembly.RuntimeError` (`unreachable`) で届くことも確かめた。
