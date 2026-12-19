@@ -460,3 +460,38 @@ RMS は 2 小節の平均なので短い音色ほど低い (メタリックス�
 - `ibgm-core`: `fx::tests::multiband_fx_from_yaml` (`maximizer` の読み書き)、マスターの先読みリミッタの検査 (`lookahead_limiter_holds_true_peak`・`lookahead_limiter_keeps_slow_signals_clean`。移した先を同じテストで)、
   `wasm::`・`plugins::` (ネイティブと WASM の一致・材料のハッシュ・`static_builtin_lists_all`)。`ibgm-compose` の `static_builtin` (feature `static-builtin`)。
 - 不変: `scripts/baseline.sh compare` が一致 (530 ファイル)。`score_digest` も一致。作曲・ジャンル・マスターでは使っていない。
+
+### P6 トランジェントシェイパー (2026-12-19、#27-2)
+
+足したもの: 新しいプラグイン `transient` (`plugins-src/builtin/transient`。書き方は [score_format.md](score_format.md) の `transient` の行)。既存の音は変わらない。
+
+| 項目 | 中身 |
+|---|---|
+| 包絡 p | 左右の大きい方の \|x\| の、20 ms の窓の最大 (単調な列で求める)。窓は 25 Hz の半周期なので、それより高い定常の音では p が一定 (揺れが無い) |
+| `attack` (0 dB) と `attack_time` (20 ms) | a は p へ `attack_time` で上がり、下がるときはすぐ p に付く。ra = 1 − a / p は立ち上がりの直後だけ 0 より大きい (無音からなら 1 から `attack_time` で 0 へ) |
+| `sustain` (0 dB) と `sustain_time` (300 ms) | s は p へすぐ上がり、下がるときは `sustain_time` でゆっくり下がる。rs = 1 − p / s は減衰の途中だけ 0 より大きい (音の減衰が速いほど 1 に近い) |
+| ゲイン | `attack` × ra + `sustain` × rs (dB) を元の音に掛ける。遅れなし |
+
+- **しきい値なし**: ra・rs は包絡の比だけなので、入力を何倍にしても同じゲインになる (issue の「速い包絡と遅い包絡の差」を、差ではなく比で取った)。ゲインの上限は `attack` と `sustain` の絶対値 (各 ±24 dB まで)。
+- **包絡を窓の最大にした理由**: ピークの追従 (すぐ上がってリリースで下がる) だと、低い音 (40〜100 Hz) の周期ごとに包絡が揺れ、定常のベースにもゲインの揺れ (歪み) が乗る。
+  窓の最大なら 25 Hz より上の定常の音で揺れが 0 になる。代わりに減衰を見始めるのが 20 ms 遅れ、正の `attack` が掛かる長さは `attack_time` と「音が 20 ms の窓の最大より下がるまで」の短い方になる。
+- **ゲインは滑らかにしない**: 最初は 1 ms で滑らかにしたが、前の打音の余韻に掛かった `sustain` のゲインが次の打音の頭に残り、`sustain` だけで頭のピークが +2.3 dB 動いた。
+  ゲインが跳ぶのは p が跳ぶ立ち上がりの瞬間だけ (そこは音そのものが跳ぶ所) なので外した。持続音の上に打音が来るバスでクリックが気になれば、数 ms の先読みで頭に合わせて滑らかにする (コードに `ponytail:` の注)。
+- 左右は同じゲイン (リンク)。
+
+使いどころの値の目安 [推測。聴いて決める]:
+- ドラムの頭を前に出す (tech-house・minimal-techno・trap・breakbeat-hardcore・nu-disco のキック・スネア・ドラムのバス): `attack` +3〜+6 dB、`attack_time` 10〜20 ms。
+  根拠: 回答 4 (キックのクリックは立ち上がり 1〜5 ms に明確なピーク)、回答 3 (アタックの瞬発成分は 0〜15 ms)。`attack_time` をその長さに合わせる。
+- 余韻を引き締める (ハットを短くタイトに、ルームの尾を切る): `sustain` −4〜−8 dB、`sustain_time` 100〜300 ms。回答 2 の「ハットは短くタイトに」。
+- プラックの粒立ち: `attack` +2〜+4 dB と `sustain` −2〜−4 dB。
+- 余韻を伸ばす `sustain` は、無音の間 (減衰しきった後) も最大まで持ち上げるので、ノイズ・残響の尾も上がる。リバーブの前に置く。
+- リミッタ (`maximizer`) の手前に置くと、持ち上げた頭をリミッタが削るので、`attack` を上げるなら手前の音量か `gain` を下げる。
+
+確かめたこと (`fx-transient` の単体テスト):
+- `attack`・`sustain` が 0 なら 1 ビットも同じ (打音 + ノイズ)。
+- 無音から立ち上がり 50 ms で減衰する 200 Hz の打音で、頭 (最初の 10 ms) のピークが `attack` +6 で +5.7 dB・−6 で −5.2 dB、余韻 (60〜200 ms) の RMS は 0.00 dB。
+  `sustain` +6 で余韻 +4.1 dB・−6 で −4.0 dB、頭は 0.00 dB。
+- 定常のサイン (40 Hz・100 Hz・1 kHz、振幅 0.5) は `attack` +12・`sustain` +12 でも、後半の差の最大が 2e-5 (窓の中の標本の最大がわずかに揺れる分)。
+- 入力を 1/100 にした出力が、元の出力の 1/100 と 1e-6 以内。
+- `ibgm-core`: `fx::tests::multiband_fx_from_yaml` (`transient` の読み書き)、`wasm::`・`plugins::` (ネイティブと WASM の一致・材料のハッシュ・`static_builtin_lists_all`)。`ibgm-compose` の `static_builtin`。
+- 不変: `scripts/baseline.sh compare` が一致 (530 ファイル)。`score_digest` も一致。作曲・ジャンル・マスターでは使っていない。

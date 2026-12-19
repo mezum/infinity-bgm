@@ -33,6 +33,7 @@ pub(crate) const BUILTIN: &[(&str, Register)] = &[
     ("saturate", fx_saturate::register),
     ("synth", inst_synth::register),
     ("tremolo", fx_tremolo::register),
+    ("transient", fx_transient::register),
     ("width", fx_width::register),
 ];
 
