@@ -1,13 +1,13 @@
 // 画面 (メインスレッド): worker.js (作曲・描画・ミキサー) と AudioWorklet (worklet.js)、波形の Worker (wave.js) をつなぐ。
 // 並びと文言はデスクトップ版 (apps/player の GUI) に合わせる。ここでは重い処理をしない。
-// 保存するのは音量とジャンルの選択だけ (localStorage)。パスはすべてこのファイルからの相対
+// 保存するのは音量・ジャンルの選択・テーマ・つなぎ方 (localStorage)。パスはすべてこのファイルからの相対
 const V = "__VERSION__";
 const url = (f) => new URL(`./${f}?v=${V}`, import.meta.url).href;
 const $ = (id) => document.getElementById(id);
 const KEY = "infinity-bgm/web-player";
 let saved = {};
 try { saved = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
-const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ volume: saved.volume, genres: saved.genres })); } catch {} };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify({ volume: saved.volume, genres: saved.genres, theme: saved.theme, transition: saved.transition })); } catch {} };
 // 開発用サーバ (cargo web) の再読み込みが使う口。サイトに置いたページでは誰も触らない (ふだんは音量とジャンルの選択だけが戻る):
 // restore = 開き直したときの続き (ここで 1 回だけ読む)、state() = 続きに要るもの、isPlaying()、onBoundary = 曲の切れ目で呼ぶ
 const hook = (globalThis.infinityBgm ??= {});
@@ -30,7 +30,7 @@ if (restore) {
 }
 // 再読み込みの前の曲を、同じジャンル・シード・明るさで作り直して最初に鳴らす
 const first = restore?.seed != null ? { genre: restore.genre, seed: restore.seed } : undefined;
-worker.postMessage({ type: "init", wasm: url("infinity-bgm.wasm"), seed: [seed[0], seed[1]], genres: [...enabled], mood: mood(), restore: first });
+worker.postMessage({ type: "init", wasm: url("infinity-bgm.wasm"), seed: [seed[0], seed[1]], genres: [...enabled], mood: mood(), transition: saved.transition ?? "", restore: first });
 const sendOptions = () => worker.postMessage({ type: "options", genres: [...enabled], mood: mood() });
 
 // 波形の並び (wave.js と同じ): デッキごとに拡大波形と全体波形 (高さ 14 px)。デッキの中の間 4 px、デッキどうし 8 px
@@ -68,6 +68,8 @@ async function togglePlay() {
     }
     node = new AudioWorkletNode(ctx, "infinity-bgm-out", { outputChannelCount: [2] });
     node.connect(ctx.destination);
+    node.port.onmessage = (e) => { level = e.data.meter; meterDraw ||= requestAnimationFrame(drawMeter); };
+    meterSync();
     const ch = new MessageChannel(); // worker → AudioWorklet を直接
     node.port.postMessage({ audio: ch.port2, vol: vol() }, [ch.port2]);
     worker.postMessage({ type: "audio", port: ch.port1 }, [ch.port1]);
@@ -86,6 +88,64 @@ if (restore?.playing) {
   togglePlay().then(() => setTimeout(() => { if (playing && ctx?.state !== "running") togglePlay(); }, 500));
 }
 $("skip").onclick = () => worker.postMessage({ type: "skip" });
+
+// ---- メーター (L/R): AudioWorklet が出力へ書いた音の peak・RMS を 50 ms ごとに送ってくる (デスクトップ版のエンジンと同じ間隔)。
+// 画面へは次の描画のときに反映する。波形を畳んでいる・タブが裏のときは測るのも止める ----
+let level = null, meterDraw = 0;
+// リニア振幅 → 高さ (-60〜0 dBFS を 0〜1、1/200 に丸める。デスクトップ版の meter_unit)
+const unit = (x) => Math.round(Math.min(1, Math.max(0, (20 * Math.log10(x + 1e-9) + 60) / 60)) * 200) / 200;
+function drawMeter() {
+  meterDraw = 0;
+  const l = level ?? [0, 0, 0, 0];
+  [$("meterL"), $("meterR")].forEach((m, c) => {
+    const p = unit(l[c]);
+    m.style.height = `${p * 100}%`;
+    m.firstElementChild.style.height = `${Math.min(1, unit(l[c + 2]) / Math.max(p, 1e-6)) * 100}%`;
+  });
+}
+function meterSync() {
+  const on = !$("viz").classList.contains("closed") && !document.hidden;
+  node?.port.postMessage({ meter: on });
+  if (!on) { level = null; drawMeter(); }
+}
+document.addEventListener("visibilitychange", meterSync);
+
+// ---- 次の曲の操作: 作り直す (つなぎの最中は押せない)、つなぎ方 (自動 + 登録されている種類。選択は保存する) ----
+$("regen").onclick = () => worker.postMessage({ type: "regen" });
+$("transition").onchange = () => {
+  saved.transition = $("transition").value;
+  save();
+  worker.postMessage({ type: "transition", name: saved.transition });
+};
+
+// ---- テーマ (システムの設定の「設定…」。既定はダーク。システムに従うは OS の設定の変化にも追従) ----
+// 色は style.css のカスタムプロパティだけが持つ。波形の Worker へは、いまのテーマで解決した値を読んで渡す
+const WAVE_COLORS = ["wave-bg", "wave-peak", "wave-low", "wave-grid", "wave-section", "playhead", "wave-label", "overview", "cue-0", "cue-1", "cue-text"];
+function waveColors() {
+  const probe = document.body.appendChild(document.createElement("i"));
+  const c = {};
+  for (const n of WAVE_COLORS) {
+    probe.style.color = `var(--${n})`;
+    c[n] = getComputedStyle(probe).color;
+  }
+  probe.remove();
+  return c;
+}
+function setTheme(t) {
+  document.documentElement.dataset.theme = t;
+  waveWorker?.postMessage({ colors: waveColors() });
+}
+$("theme").value = ["system", "light"].includes(saved.theme) ? saved.theme : "dark";
+setTheme($("theme").value);
+$("theme").onchange = () => {
+  saved.theme = $("theme").value;
+  save();
+  setTheme(saved.theme);
+};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => setTheme($("theme").value));
+$("settingsOpen").onclick = () => $("settingsDialog").showModal();
+$("settingsClose").onclick = () => $("settingsDialog").close();
+$("settingsDialog").onclick = (e) => { if (e.target === $("settingsDialog")) $("settingsDialog").close(); };
 
 // ---- 明るさ (スライダー + おまかせ。おまかせの間はスライダーを薄く、動かすとおまかせが外れる) ----
 function moodShow() {
@@ -110,7 +170,7 @@ function setWave(on) {
   const off = cv.transferControlToOffscreen();
   waveWorker = new Worker(url("wave.js"));
   const ch = new MessageChannel(); // worker.js → wave.js を直接
-  waveWorker.postMessage({ canvas: off, port: ch.port2 }, [off, ch.port2]);
+  waveWorker.postMessage({ canvas: off, port: ch.port2, colors: waveColors() }, [off, ch.port2]);
   worker.postMessage({ type: "wave", port: ch.port1 }, [ch.port1]);
   layout();
 }
@@ -119,13 +179,16 @@ function layout() {
   const g = geom(r.width, r.height)[0];
   Object.assign($("seekbar").style, { left: "0", width: "100%", top: `${g.oy}px`, height: `${g.oh}px` });
   Object.assign($("refused").style, { left: `${Math.round(r.width / 2 + 12)}px`, top: `${Math.round(g.zh / 2 - 6)}px` });
-  waveWorker?.postMessage({ size: { w: r.width, h: r.height, dpr: devicePixelRatio || 1 } });
+  // 波形の中の文字 (A/B・CUE の札) はデスクトップ版の px を本文 (13 px = 1rem) と同じ比で大きくする
+  const fs = parseFloat(getComputedStyle(document.documentElement).fontSize) / 13;
+  waveWorker?.postMessage({ size: { w: r.width, h: r.height, dpr: devicePixelRatio || 1, fs } });
 }
 new ResizeObserver(layout).observe($("panel"));
 $("fold").onclick = () => {
   const open = !$("viz").classList.toggle("closed");
   $("fold").setAttribute("aria-expanded", open);
   setWave(open);
+  meterSync();
 };
 setWave(true);
 
@@ -145,27 +208,52 @@ $("seekbar").onpointerdown = (e) => {
   worker.postMessage({ type: "seek", frame: Math.min(f, a.limit) });
 };
 
-// ---- 「?」の説明 (押すと開き、もう一度押すか外側を押すと閉じる。同時に開くのは 1 つ) ----
+// ---- 吹き出し: 「?」とジャンルのタグ (data-help) は押すと開き、もう一度押す・外側を押す・Esc で閉じる (同時に開くのは 1 つ)。
+// 「Web 版では使えません」(.tip の data-tip) は乗せる・フォーカスで出す。下に出す (data-above は上)。入らなければ反対側へ ----
 let helpOpen = null;
-document.addEventListener("click", (e) => {
-  const b = e.target.closest("button.help");
-  const bub = $("bubble");
-  if (!b || b === helpOpen) {
-    bub.hidden = true;
-    helpOpen = null;
-    return;
-  }
+function place(bub, el, text, above) {
   bub.textContent = "";
-  for (const l of b.dataset.help.split("\n")) {
+  for (const l of text.split("\n")) {
     bub.append(l === "---" ? document.createElement("hr") : Object.assign(document.createElement("div"), { textContent: l }));
   }
   bub.hidden = false;
-  const r = b.getBoundingClientRect();
+  const r = el.getBoundingClientRect();
   const h = bub.getBoundingClientRect();
+  const up = above ? r.top - h.height - 4 >= 4 : r.bottom + 4 + h.height > innerHeight - 4 && r.top - h.height - 4 >= 4;
   bub.style.left = `${Math.max(4, Math.min(r.left, innerWidth - h.width - 4))}px`;
-  bub.style.top = `${"above" in b.dataset ? Math.max(4, r.top - h.height - 4) : r.bottom + 4}px`;
+  bub.style.top = `${up ? r.top - h.height - 4 : r.bottom + 4}px`;
+}
+function closeHelp() {
+  $("bubble").hidden = true;
+  helpOpen = null;
+}
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-help]");
+  if (!b || b === helpOpen) return closeHelp();
+  // ダイアログの中の「?」は、吹き出しをダイアログの上 (最前面) に出すためダイアログの中へ移す
+  (b.closest("dialog") ?? document.body).append($("bubble"));
+  place($("bubble"), b, b.dataset.help, "above" in b.dataset);
   helpOpen = b;
 });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && helpOpen) {
+    e.preventDefault(); // ダイアログを閉じずに吹き出しだけ閉じる
+    const b = helpOpen;
+    closeHelp();
+    b.focus();
+  }
+});
+const showTip = (e) => {
+  const t = e.target.closest?.(".tip");
+  if (!t) return;
+  (t.closest("dialog") ?? document.body).append($("tip"));
+  place($("tip"), t, t.dataset.tip, false);
+};
+const hideTip = (e) => { if (e.target.closest?.(".tip")) $("tip").hidden = true; };
+document.addEventListener("pointerover", showTip);
+document.addEventListener("pointerout", hideTip);
+document.addEventListener("focusin", showTip);
+document.addEventListener("focusout", hideTip);
 
 // ---- ジャンル (「ジャンル…」でダイアログ。系統ごとに 1 行、系統の見出しで系統をまとめて ON / OFF) ----
 $("genreOpen").onclick = () => $("genreDialog").showModal();
@@ -217,6 +305,19 @@ function changed() {
   renderGenres();
 }
 
+// ジャンルのタグ: 押すとそのジャンルの特徴の説明 (文は wasm のジャンルの定義から。説明が無ければ押せない)
+let blurbs = new Map();
+function setBadge(el, label) {
+  if (el.textContent === label) return;
+  if (helpOpen === el) closeHelp();
+  el.textContent = label;
+  const b = blurbs.get(label);
+  if (b) el.dataset.help = b;
+  else delete el.dataset.help;
+  el.tabIndex = b ? 0 : -1;
+  el.setAttribute("aria-label", b ? `${label} (押すと説明)` : label);
+}
+
 // ---- 状態の表示 ----
 let done = null; // 終わったつなぎの数 (増えたら曲の切れ目)
 function show(s) {
@@ -226,16 +327,18 @@ function show(s) {
   globalThis.infinityBgmStatus = s; // 確かめ用 (開発者ツールで状態と音切れの数 underruns を見る)
   const a = s.a, b = s.b;
   $("aTitle").textContent = a ? a.title : "-";
-  $("aGenre").textContent = a ? a.genre : "";
+  setBadge($("aGenre"), a ? a.genre : "");
   $("aLine").textContent = a ? a.line : "";
   $("aPlace").textContent = a ? a.place : "";
   $("bTitle").textContent = b ? b.title : "(未定)";
-  $("bGenre").textContent = b ? b.genre : "";
+  setBadge($("bGenre"), b ? b.genre : "");
   $("bLine").textContent = b ? b.line : "";
   $("foot").textContent = s.foot.text;
   $("footBar").style.width = `${s.foot.p * 100}%`;
   $("footBar").classList.toggle("tr", s.foot.tr);
   $("skip").disabled = !a || !playing || a.limit < 0;
+  $("regen").disabled = !s.regen;
+  $("loadText").textContent = `出力 Web Audio (48000 Hz) · アンダーラン ${s.underruns}`;
   $("moodNote").textContent = b ? "次の次の曲から反映" : "次の曲から反映";
   // 波形を描けないとき: A の全体波形の場所の帯に位置だけ
   if (a && s.decks[0]) $("seekfill").style.width = `${(100 * s.decks[0].frame) / a.total}%`;
@@ -247,9 +350,14 @@ worker.onmessage = (e) => {
   if (m.type === "status") show(m.s);
   else if (m.type === "genres") {
     groups = m.groups;
+    blurbs = new Map(groups.flatMap((g) => g.genres.map((x) => [x.label, x.blurb])).filter((x) => x[1]));
     const ids = new Set(groups.flatMap((g) => g.genres.map((x) => x.id)));
     enabled = new Set([...enabled].filter((x) => ids.has(x))); // 消えたジャンルの名前は落とす
     renderGenres();
+  } else if (m.type === "transitions") {
+    for (const k of m.kinds) $("transition").append(new Option(k.label, k.name));
+    $("transition").value = saved.transition ?? "";
+    if ($("transition").selectedIndex < 0) $("transition").value = ""; // 無くなった種類は自動に
   } else if (m.type === "error") $("error").textContent = `エラー: ${m.msg}`;
 };
 worker.onerror = (e) => { $("error").textContent = `エラー: ${e.message}`; };

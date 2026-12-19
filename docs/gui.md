@@ -206,12 +206,13 @@ Bluetooth のイヤホン・スピーカー、仮想デバイス、配信ソフ�
 - 窓のタイトルバーは OS の描くもので、このテーマでは変わらない (OS の設定に従う)
 - ダークの色 (波形の位置・大きさ・色を含む) はテーマを選べるようになる前と同じ
 
-色は `apps/player/src/theme.rs` の 1 つの表にまとめてある。Web 版はこの表を写す (変えたら両方を直す)。部品の色 (`ui.*`) は AntiWebUI の `Theme::dark()` / `Theme::light()` の値。
+色は `apps/player/src/theme.rs` の 1 つの表にまとめてある。Web 版はこの表を `apps/web-player/web/style.css` のカスタムプロパティに写す (変えたら両方を直す。`node apps/web-player/check.mjs` が下の表と同じ値かを確かめる)。部品の色 (`ui.*`) は AntiWebUI の `Theme::dark()` / `Theme::light()` の値。
 
 | 役割 | ダーク | ライト |
 |---|---|---|
 | `ui.page` ページの地 (波形とメーターのカードの外) | `#0d1117` | `#f6f8fa` |
 | `ui.surface` カードの地 | `#151b23` | `#ffffff` |
+| `ui.surface_muted` ボタンの地・ジャンルのタグの地 | `#212830` | `#f6f8fa` |
 | `ui.overlay` ダイアログ・メニューの地 | `#2a313c` | `#ffffff` |
 | `ui.hover` / `ui.pressed` | `#262c36` / `#2a313c` | `#eff2f5` / `#e6eaef` |
 | `ui.text` 文字 | `#f0f6fc` | `#1f2328` |
@@ -220,6 +221,7 @@ Bluetooth のイヤホン・スピーカー、仮想デバイス、配信ソフ�
 | `ui.border` / `ui.border_strong` 枠 | `#3d444d` / `#656c76` | `#d1d9e0` / `#8c959f` |
 | `ui.accent` アクセント (再生ボタン・スライダー・チェック) | `#1f6feb` | `#0969da` |
 | `ui.accent_hover` / `ui.accent_pressed` | `#388bfd` / `#1158c7` | `#0860ca` / `#0757ba` |
+| `ui.accent_muted` / `ui.accent_text` 押してあるトグル (ジャンルのダイアログ) の地 / 文字 | `#172f4f` / `#4493f8` | `#ddf4ff` / `#0969da` |
 | `ui.on_accent` アクセントの上の文字 | `#ffffff` | `#ffffff` |
 | `ui.danger` ミュート中のボタンの地 | `#da3633` | `#cf222e` |
 | `ui.danger_text` エラーの行 | `#f85149` | `#d1242f` |
