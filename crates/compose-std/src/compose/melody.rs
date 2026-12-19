@@ -349,6 +349,9 @@ pub struct ThemeDef {
     /// 強拍・長い音の色のテンション ([`color_tones`]。docs/melody_issues_plan.md M6-2): 1・3 拍目の頭か 4 分以上のコードトーンを、
     /// 9 度・6 度か sus4 → 3 度 (倚音) にする確率 (音ごと。系列 `melody-color`)。0 は掛けない
     pub color: f64,
+    /// 色のテンションで sus4 → 3 度 (音を 2 つに割る倚音) も使うか。false は 9 度・6 度への置き換えだけ (音の位置と長さを変えない。
+    /// リズムの型を保つジャンル: future-bass)
+    pub color_sus: bool,
     /// スケール外の装飾音 ([`chroma`]。docs/melody_issues_plan.md M6-1) を置く確率 (拍の頭のコードトーンごと。系列 `melody-chroma`)。
     /// 0 は掛けない
     pub chroma: f64,
@@ -374,6 +377,7 @@ impl ThemeDef {
         second: &[],
         drop_vary: &[],
         color: 0.0,
+        color_sus: true,
         chroma: 0.0,
     };
 }
@@ -2702,6 +2706,7 @@ pub fn theme(
             &mut line,
             at,
             th.color,
+            th.color_sus,
         );
     }
     if th.chroma > 0.0 {
@@ -3066,10 +3071,11 @@ fn chroma_ok(h: &Harm, e: &Note, q: Option<&Note>) -> bool {
 /// - 9 度・6 度 (13 度): 隣の段の、構成音と半音でぶつからない音 (`tension_ok`)。解決しない色の音 (add9・6 の響き) として残す
 /// - sus4 → 3 度: 長三和音・短三和音の 3 度で 4 分以上の音を割り、前半 (8 分単位) を 1 段上の 4 度 (倚音)、後半を元の 3 度にする。
 ///   3 度の音は 6 割で sus4 を先に試す (残りは 9 度・6 度を先に)
+///   `sus_ok` が false なら使わない ([`ThemeDef::color_sus`])
 ///
 /// 句の終わりの音 (4 小節ごとの最後の音)・主題の最高音は変えず、主題の音域 (最高音は除く) の外にもしない。彩りの和音 (借用など) の上は使わない。
 /// 仕上げが直す音や跳躍が増える・同じ高さが 5 つ続くなら置かない
-fn color_tones(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64) {
+fn color_tones(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64, sus_ok: bool) {
     let main = |n: &Note| n.role != Role::Pickup;
     let Some(top) = line.iter().filter(|n| main(n)).map(|n| n.step).max() else {
         return;
@@ -3106,7 +3112,8 @@ fn color_tones(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64) {
         if !go || cad.contains(&t) || n.step == top || !h.is_ct(t, n.step) || h.color(t) {
             continue;
         }
-        let sus = (h.tone_index(t, n.step) == Some(1)
+        let sus = (sus_ok
+            && h.tone_index(t, n.step) == Some(1)
             && h.rel(t, n.step + 1) == 5
             && h.alt(t, n.step + 1) == 0
             && n.step + 1 < top
