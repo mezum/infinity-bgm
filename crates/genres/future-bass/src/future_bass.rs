@@ -68,6 +68,16 @@ pub const DEF: GenreDef = GenreDef {
             (crate::compose::melody::DropVary::Push, 0.4),
             (crate::compose::melody::DropVary::Answer, 0.4),
         ],
+        // 主題の後半の展開 (docs/melody_issues_plan.md M4)。持ち上げ・応答は高さだけ変え、主な型 4+4+3+3+2 のリズムは変えない
+        second: &[
+            (crate::compose::melody::Second::Lift, 0.3),
+            (crate::compose::melody::Second::Answer, 0.25),
+            (crate::compose::melody::Second::Both, 0.45),
+        ],
+        // 強拍・長い音の 9 度・6 度 (M6。和音の add9・6 の響きを上の音で鳴らす)。sus4 → 3 度は音を割ってリズムの型が
+        // 変わる (`future_bass_main_rhythm`) ので使わない
+        color: 0.35,
+        color_sus: false,
         ..melody::ThemeDef::DEFAULT
     },
     form: FormDef {
@@ -804,10 +814,48 @@ fn rework(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// ドロップの最後の小節に入る鍵盤のアウフタクト (次のセクションの主題の入り) を外す。ドロップの上物は 1 小節に 4 つまで
+/// (`future_bass_kawaii`) で、アルペジオ・きらきら・lead2・pad2 の鳴る最後の小節に鍵盤が重なると 5 つになる。主題の高さを
+/// 変える (docs/melody_issues_plan.md M4・M6) と主の乱数の進み方が変わり、ブレイクの入りにアウフタクトが付く曲が出た
+fn drop_end_pickups(b: &mut Builder, p: &Plan) {
+    use crate::score::Token;
+    let ends: Vec<u32> = p
+        .secs
+        .iter()
+        .filter(|s| s.part == Part::Drop)
+        .map(|s| s.end())
+        .collect();
+    let Some(ti) = b.tracks.iter().position(|t| t.name == "keys") else {
+        return;
+    };
+    for ci in 0..b.tracks[ti].clips.len() {
+        let pl = &b.tracks[ti].clips[ci];
+        let name = pl.clip.clone();
+        if pl.param.is_some()
+            || !ends.contains(&pl.at.bar)
+            || pl.at.beat != 1.0
+            || b.clips.get(&name).is_none_or(|c| c.pickup <= 0.0)
+        {
+            continue;
+        }
+        let np = format!("{name}_np");
+        let mut c = b.clips[&name].clone();
+        if let Some(seq) = &mut c.notes
+            && let Some(i) = seq.0.iter().position(|t| matches!(t, Token::Bar))
+        {
+            seq.0.drain(..=i);
+        }
+        c.pickup = 0.0;
+        b.clips.insert(np.clone(), c);
+        b.tracks[ti].clips[ci].clip = np;
+    }
+}
+
 /// ミックスの後 (`Hooks::mixed`): ビルドで鍵盤が主旋律のロールを弾くときは、鍵盤を中央に寄せ、ビルドの後で元の位置に戻す
 /// (左右の相手がいない。共通の `sound::stereo` がブレイクでしているのと同じ。主な型 4+4+3+3+2 にしてロールの音が長くなり、
 /// ビルドの左右の差が `stereo_width_and_mono` の基準 2.5 dB を超えた。docs/genres/future-bass.md 20 章)
 fn center_build_keys(b: &mut Builder, p: &Plan) {
+    drop_end_pickups(b, p);
     let Some(t) = b.tracks.iter().find(|t| t.name == "keys") else {
         return;
     };
@@ -865,6 +913,13 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
     }
     b.hold("chords", "filter.cutoff", a, 5000.0);
     b.put("arp", p.kit.arp, a, n);
+    // パーカッション (小節の後半のゴースト。ユーザーの仕様 12 章) はドロップの頭から。4 つ打ちの編曲は主旋律の最高音の
+    // ブロックから入れるが、主題の後半を持ち上げる (docs/melody_issues_plan.md M4) と最高音が後半に移り、前半のゴーストが消える
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "perc") {
+        t.clips
+            .retain(|c| c.param.is_some() || !(a..e).contains(&c.at.bar));
+        b.put("perc", p.kit.perc, a, n);
+    }
 }
 
 /// 主旋律が動いて打ち直すときの、打ち直しの前後の最短 (拍。8 分。16 分の細かい動きでは打ち直さない)
