@@ -18,7 +18,7 @@ use ibgm_sdk::{
     Value,
 };
 
-const fn port(name: &'static str, ty: PortType, count: &'static str) -> PortDesc {
+pub(crate) const fn port(name: &'static str, ty: PortType, count: &'static str) -> PortDesc {
     PortDesc {
         name,
         ty,
@@ -26,7 +26,7 @@ const fn port(name: &'static str, ty: PortType, count: &'static str) -> PortDesc
         required: false,
     }
 }
-const fn mono(name: &'static str, count: &'static str) -> PortDesc {
+pub(crate) const fn mono(name: &'static str, count: &'static str) -> PortDesc {
     port(
         name,
         PortType::Value {
@@ -35,7 +35,7 @@ const fn mono(name: &'static str, count: &'static str) -> PortDesc {
         count,
     )
 }
-const fn stereo(name: &'static str, count: &'static str) -> PortDesc {
+pub(crate) const fn stereo(name: &'static str, count: &'static str) -> PortDesc {
     port(
         name,
         PortType::Value {

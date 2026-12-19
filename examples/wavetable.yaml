@@ -1,0 +1,112 @@
+# ウェーブテーブルの見本 (docs/osc_plugin.md 5 章、docs/score_format.md の「オシレータの差し込み」)。
+# シンセの差し込み口 (osc・osc2・sub) に組み込みのオシレータ `wavetable` を差す。差すとシンセの内側は 4 倍のレートになる。
+# bass: 表 growl の位置を lfo1 (osc1 の変調) で 1/8 ごとに動かすグロウル。
+# lead: 表 basic (sine → triangle → saw → square) の位置を env clip のオートメーションで 4 小節かけて動かすリード。サブに表 vowel を差す。
+title: Wavetable
+genre: melodic-dubstep
+seed: 1
+bars: 8
+
+tempo:
+  - { at: 1, bpm: 140 }
+
+key:
+  - { at: 1, root: F, scale: minor }
+
+chords:
+  - { at: 1, prog: "1 | 6 | 3 | 7 | 1 | 6 | 3 | 7" }
+
+clips:
+  bass:
+    notes: "1:4 . 1:8 1:8 . 1:4"
+  lead:
+    notes: "5:8 3:8 1:4 3:8 5:8 6:4"
+  morph:
+    env: 0=0 16=1
+
+nodes:
+- id: bass
+  group: bass
+  type: track
+  clips:
+  - {clip: bass, at: 1, loop: 8, follow: chord}
+- id: bass/inst
+  group: bass
+  type: synth
+  voices: 1
+  unison: 3
+  detune: 0.1
+  attack: 0.003
+  decay: 0.3
+  sustain: 0.8
+  release: 0.08
+  filter: {mode: lp, cutoff: 3000.0, reso: 0.2}
+  lfo1: {sync: 0.5}
+  mods: [{src: lfo1, dst: osc1, depth: 0.45}]
+  in: {notes: bass, osc: bass/osc}
+- id: bass/osc
+  group: bass
+  type: wavetable
+  table: growl
+  position: 0.5
+- id: bass/fader
+  group: bass
+  type: fader
+  volume: 0.3
+  in: {audio: bass/inst}
+- id: lead
+  group: lead
+  type: track
+  clips:
+  - {clip: lead, at: 1, loop: 8, follow: chord}
+  - {clip: morph, at: 1, out: pos}
+  - {clip: morph, at: 5, out: pos}
+- id: lead/inst
+  group: lead
+  type: synth
+  voices: 4
+  unison: 5
+  detune: 0.2
+  attack: 0.01
+  decay: 0.4
+  sustain: 0.6
+  release: 0.3
+  sub: 0.3
+  in: {notes: lead, osc: lead/osc, sub: lead/sub}
+- id: lead/osc
+  group: lead
+  type: wavetable
+  table: basic
+  auto: {position: lead:pos}
+- id: lead/sub
+  group: lead
+  type: wavetable
+  table: vowel
+  position: 0.25
+- id: lead/fx0
+  group: lead
+  type: reverb
+  mix: 0.2
+  in: {audio: lead/inst}
+- id: lead/fader
+  group: lead
+  type: fader
+  volume: 0.15
+  in: {audio: lead/fx0}
+- id: master
+  group: master
+  type: mixer
+  in: [bass/fader, lead/fader]
+- id: master/band
+  group: master
+  type: bandlimit
+  in: {audio: master}
+- id: master/limit
+  group: master
+  type: limiter
+  ceiling: -1.0
+  in: {audio: master/band}
+- id: out
+  group: master
+  type: renderer
+  in: {audio: master/limit}

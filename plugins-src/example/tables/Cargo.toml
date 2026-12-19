@@ -1,0 +1,12 @@
+[package]
+name = "osc-tables"
+version = "0.1.0"
+edition = "2024"
+# 第三者向けの見本: 表を書くだけでシンセの差し込み口に差せるオシレータを作る (docs/plugins.md の「表からオシレータを作る」)。依存は ibgm-sdk だけ。
+# `cargo xtask wasm` が examples/plugins/example/tables/tables.wasm に書き出す
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+ibgm-sdk.workspace = true

@@ -9,6 +9,7 @@
 
 pub mod dj;
 pub mod guest;
+pub mod wt;
 
 /// この SDK の版。0.x の間は minor の違いを破壊的変更とみなす
 pub const SDK_VERSION: &str = env!("CARGO_PKG_VERSION");
