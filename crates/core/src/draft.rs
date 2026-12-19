@@ -966,13 +966,16 @@ mod tests {
         assert!(e.contains("'fx.0.hp'") && e.contains("'fx.eq.hp'"), "{e}");
     }
 
-    /// 下ろした譜面を作曲のまとまりに戻して下ろし直すと同じ (examples すべて)
+    /// 下ろした譜面を作曲のまとまりに戻して下ろし直すと同じ (examples すべて。手で配線した osc_io.yaml・wavetable.yaml は下ろしの形でないので除く)
     #[test]
     fn lift_roundtrip() {
         let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples");
         for e in std::fs::read_dir(dir).unwrap() {
             let path = e.unwrap().path();
-            if path.extension().is_some_and(|x| x == "yaml") {
+            if path.extension().is_some_and(|x| x == "yaml")
+                && !path.ends_with("osc_io.yaml")
+                && !path.ends_with("wavetable.yaml")
+            {
                 let s = Score::from_yaml(&std::fs::read_to_string(&path).unwrap()).unwrap();
                 let d = Draft::lift(&s).unwrap_or_else(|e| panic!("{path:?}: {e}"));
                 assert_eq!(d.lower().unwrap(), s, "{path:?}");

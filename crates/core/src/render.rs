@@ -1591,6 +1591,7 @@ mod tests {
 
     /// 登録簿のノード (見本の WASM の `example/basic/split`): 番号のある出力 (`copy[1]`) をつなげ、番号の外はエラー
     #[test]
+    #[cfg_attr(feature = "static-builtin", ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い")]
     fn plugin_node_outputs_by_index() {
         use crate::score::{Node, NodeKind, PluginNode, PortRef};
         let wasm = include_bytes!("../../../examples/plugins/example/basic/gain.wasm");
@@ -2420,6 +2421,7 @@ nodes:
     /// bundle: 差し込み口が空ならまとめたノード 1 つ、必ず展開させても 1 ビット同じ (パラメータとオートメーションを中のノードへ配る)。
     /// 展開した形はチャンクの長さ・スレッド数でも変わらない。譜面に中のノードを手で並べたものとも同じ
     #[test]
+    #[cfg_attr(feature = "static-builtin", ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い")]
     fn bundle_fast_and_expanded_match() {
         let p = "- {id: p, group: a, type: example/basic/amps, gain: 0.7, in: {audio: a/inst}, auto: {gain: \"a:lv\"}}
 - {id: out, group: a, type: renderer, in: {audio: p}}";
@@ -2452,6 +2454,7 @@ nodes:
     /// 差し込み口に指したノードが中のノードの代わりに入る。遅れのあるノード (oversample の drive) を差しても、
     /// 外の素通りの音との揃えは手で並べた配線と 1 ビット同じ。差し込むと必ず展開する
     #[test]
+    #[cfg_attr(feature = "static-builtin", ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い")]
     fn bundle_insert_replaces_inner_node() {
         let p = "- {id: d, group: a, type: drive, oversample: true, amount: 0.8}
 - {id: p, group: a, type: example/basic/amps, gain: 0.7, in: {audio: a/inst, mid: d}}
@@ -2564,6 +2567,7 @@ nodes:
     /// 差し込み口 (osc・osc2・sub) に見本のサインのオシレータを指すと鳴る (声・ユニゾンの数は bundle がつなぐ相手から決める)。
     /// 形の合わないノードはエラー
     #[test]
+    #[cfg_attr(feature = "static-builtin", ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い")]
     fn synth_bundle_insert() {
         let syn = "type: synth, voices: 3, unison: 3, osc2_level: 0.5, sub: 0.5, osc2: noise, sub_wave: lfsr";
         let (base, _, _) = synth_pcm(syn, "", SEG, 1, false).unwrap();
@@ -2742,6 +2746,7 @@ nodes:
     /// bundle のエラー: 差し込み口に形の合わないノード・in: を書いたノード、知らない差し込み口、2 つの差し込み口、
     /// 知らない出力・パラメータ、循環 (中の ID で道を示す)
     #[test]
+    #[cfg_attr(feature = "static-builtin", ignore = "静的な構成には見本のプラグイン (examples/plugins/ の .wasm) が無い")]
     fn bundle_errors() {
         let e = |nodes: &str| bundle_pcm(nodes, SEG, 1, false).unwrap_err();
         let out = "\n- {id: out, group: a, type: renderer, in: {audio: p}}";
