@@ -331,6 +331,11 @@ pub struct ThemeDef {
     pub flourish_oct: f64,
     /// 反復の形を保つ ([`keep_shape`]。docs/melody_issues_plan.md M1) 確率 (主題ごと。系列 `melody-shape`)。0 は掛けない
     pub keep_shape: f64,
+    /// 呼びかけと応えの呼吸 ([`breathe`]。docs/melody_issues_plan.md M3): 4 小節の句の 2 小節目の 4 拍目以降を空ける確率 (句ごと。
+    /// 系列 `melody-respond`)。0 は掛けない
+    pub respond: f64,
+    /// 呼吸のうち、休符でなく長い音で空ける割合
+    pub respond_long: f64,
 }
 
 impl ThemeDef {
@@ -348,6 +353,8 @@ impl ThemeDef {
         flourish: 0.0,
         flourish_oct: 0.65,
         keep_shape: 0.0,
+        respond: 0.0,
+        respond_long: 0.5,
     };
 }
 
@@ -2644,6 +2651,16 @@ pub fn theme(
             th.flourish_oct,
         );
     }
+    if th.respond > 0.0 {
+        breathe(
+            &mut Rng::new(rng.0, "melody-respond"),
+            h,
+            &mut line,
+            at,
+            th.respond,
+            th.respond_long,
+        );
+    }
     probe(3, (8 / form.len() as i32).max(1), &line);
     (shift(&line, -at, 0), base)
 }
@@ -2744,6 +2761,58 @@ fn flourish(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64, oct:
             line[l].len = len;
             line.splice(l + 1..l + 1, add);
         }
+    }
+}
+
+/// 呼吸 (docs/melody_issues_plan.md M3。呼びかけと応え): 主題 (`at` からの 16 小節。絶対位置) の 4 小節の句ごとに、確率 `p` で
+/// 2 小節目 (1 小節目の呼びかけへの応え) の 4 拍目から小節の終わりまでを空ける。型は 2 つで、長い音の割合 `long`:
+/// - 休符: 4 拍目以降の音を消し、4 拍目にかかる音を 4 拍目で切る
+/// - 長い音: 2 拍目の裏〜3 拍目の裏に鳴り始める最後の音 (コードトーン) を小節の終わりまで伸ばす (付点 4 分以上)。置けなければ休符
+///
+/// 主題の最高音 (頂点) は消さない。乱数は専用の系列で、句ごとに必ず 2 回引く
+fn breathe(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64, long: f64) {
+    let main = |n: &Note| n.role != Role::Pickup;
+    let top = line.iter().filter(|n| main(n)).map(|n| n.step).max();
+    for q in 0..4 {
+        let (go, lt) = (rng.chance(p), rng.chance(long));
+        let bar = at + (4 * q + 1) * BAR;
+        let (r, e) = (bar + 12 * S16, bar + BAR);
+        let hold = (0..line.len())
+            .filter(|&i| main(&line[i]) && (bar + 6 * S16..r).contains(&line[i].start))
+            .next_back()
+            .filter(|&i| {
+                let n = line[i];
+                lt && n.start <= bar + 10 * S16
+                    && (n.start..e)
+                        .step_by(S16 as usize)
+                        .all(|t| h.is_ct(t, n.step))
+            });
+        let from = hold.map_or(r, |i| line[i].start + 1);
+        let gone: Vec<usize> = (0..line.len())
+            .filter(|&i| (from..e).contains(&line[i].start) && main(&line[i]))
+            .collect();
+        if !go
+            || !gone.iter().any(|&i| line[i].start >= r)
+            || gone.iter().any(|&i| Some(line[i].step) == top)
+        {
+            continue;
+        }
+        match hold {
+            Some(i) => {
+                line[i].len = e - line[i].start;
+                line[i].role = Role::Chord;
+            }
+            None => {
+                for n in line.iter_mut().filter(|n| n.start < r && n.end() > r) {
+                    n.len = r - n.start;
+                }
+            }
+        }
+        let mut k = 0;
+        line.retain(|_| {
+            k += 1;
+            !gone.contains(&(k - 1))
+        });
     }
 }
 
