@@ -243,6 +243,11 @@ fn song(g: Genre, seed: u64, acc: &mut Acc) {
         })
         .count();
     acc.add("E 後半の小節が前半と同じ (8小節中)", (bar_same, 8));
+    // 主題 16 小節の最高音 (最初に現れた所) が後半 8 小節にある
+    if let Some(top) = th.iter().map(|n| n.step).max() {
+        let t = th.iter().find(|n| n.step == top).unwrap().start;
+        acc.add("E 主題の頂点が後半", ((t >= at + 8 * BAR) as usize, 1));
+    }
     // テンション: 強拍 (1・3 拍目) か 4 分以上の音
     let mut strong = 0;
     let mut cnt = [0usize; 6];
