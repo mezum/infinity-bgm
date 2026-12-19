@@ -239,7 +239,7 @@ pub(crate) fn lower(
     Ok((defs, warnings))
 }
 
-/// `in[k]` の入力の数 (書いた番号の最大 + 1。番号の長さの上限は D12)
+/// `in[k]` の入力の数 (書いた番号の最大 + 1。上限は桁違いの値を止めるだけ。D12)
 fn count_in(ins: &[(String, Ref)], at: &str, errs: &mut Vec<String>) -> usize {
     let n = ins
         .iter()
