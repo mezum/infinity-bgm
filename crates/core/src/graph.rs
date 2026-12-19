@@ -18,6 +18,7 @@ use crate::render::{CTRL, Ctx, Event, Events, FtzGuard, Lane, SEG, SUB, balance}
 use ibgm_sdk::{BlockEvent, Instrument as InstrumentRt, MAX_BLOCK};
 use std::collections::{HashMap, VecDeque};
 use std::panic::AssertUnwindSafe;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, RwLock};
 use std::thread::JoinHandle;
@@ -79,11 +80,11 @@ pub(crate) enum Buf {
 }
 
 impl Buf {
-    fn new(kind: Kind, chunk: usize) -> Buf {
+    /// 値の置き場はまだ持たない (描く前にプールから借りる。5.9)
+    fn new(kind: Kind) -> Buf {
         match kind {
-            Kind::Stereo => Buf::Value(vec![vec![0.0; chunk]; 2]),
-            Kind::Mono => Buf::Value(vec![vec![0.0; chunk]]),
             Kind::Events => Buf::Events(vec![]),
+            _ => Buf::Value(vec![]),
         }
     }
 
@@ -222,6 +223,55 @@ pub(crate) const BUDGET: usize = 128 << 20;
 #[cfg(target_arch = "wasm32")]
 pub(crate) const BUDGET: usize = 32 << 20;
 
+/// 同時に要る出力のチャンネルの見積もり (5.9): 1 スレッドで描く順 ([`Task::work`] と同じ、描き終えたノードの使い手を続けて描く)
+/// をなぞった最大に、ほかのスレッドが同時に描くノード (段の幅 − 1 個) の出力の最大を足す。全部の合計は超えない
+fn peak_chans(
+    kinds: &[Vec<Kind>],
+    users: &[Vec<usize>],
+    deps: &[usize],
+    sources: &[usize],
+    pinned: usize,
+    width: usize,
+) -> usize {
+    let ch = |i: usize| -> usize { kinds[i].iter().map(|k| k.chans().len()).sum() };
+    let total: usize = (0..kinds.len()).map(ch).sum();
+    let mut deps = deps.to_vec();
+    let mut left: Vec<usize> = users.iter().map(Vec::len).collect();
+    let mut ready: VecDeque<usize> = sources.iter().copied().collect();
+    let (mut live, mut peak, mut next) = (0, 0, None);
+    let mut srcs: Vec<Vec<usize>> = vec![vec![]; kinds.len()];
+    for (s, us) in users.iter().enumerate() {
+        for &u in us {
+            srcs[u].push(s);
+        }
+    }
+    while let Some(i) = next.take().or_else(|| ready.pop_front()) {
+        live += ch(i);
+        peak = peak.max(live);
+        for &s in &srcs[i] {
+            left[s] -= 1;
+            if left[s] == 0 && s != pinned {
+                live -= ch(s);
+            }
+        }
+        if users[i].is_empty() && i != pinned {
+            live -= ch(i);
+        }
+        for &u in &users[i] {
+            deps[u] -= 1;
+            if deps[u] == 0 {
+                if next.is_none() {
+                    next = Some(u);
+                } else {
+                    ready.push_back(u);
+                }
+            }
+        }
+    }
+    let most = (0..kinds.len()).map(ch).max().unwrap_or(0);
+    (peak + width.saturating_sub(1) * most).min(total)
+}
+
 /// 予算に入るチャンクの長さ (`MAX_BLOCK` の倍数で `max` 以下)。`MAX_BLOCK` でも入らなければ None
 fn fit_chunk(max: usize, chans: usize, budget: usize) -> Option<usize> {
     let n = (budget / (chans.max(1) * 4) / MAX_BLOCK * MAX_BLOCK).min(max);
@@ -279,8 +329,22 @@ pub(crate) struct Graph {
 /// 描画のワーカーと共有するもの
 struct Shared {
     slots: Vec<Slot>,
+    /// 値の置き場 (チャンネル 1 本 = チャンクの長さの f32) の使い回し (5.9)
+    spare: Mutex<Vec<Vec<f32>>>,
+    /// 作った置き場の数 (計測用)
+    made: AtomicUsize,
+    /// チャンクの長さ (置き場の長さ)
+    chunk: usize,
+    /// 置き場を返さないノード (renderer の入力・計測の口が読むもの)
+    pinned: Vec<AtomicBool>,
+    /// 借りた置き場を NaN で汚す (古い中身に頼っていないかの検査。テストか環境変数 IBGM_DIRTY=1)
+    dirty: bool,
     /// ノードごと・入力ポートごとの相手
     wires: Vec<Vec<Option<Wire>>>,
+    /// ノードごとの入力のノード (重複なし、昇順)
+    srcs: Vec<Vec<usize>>,
+    /// ノードごとの出力の型
+    kinds: Vec<Vec<Kind>>,
     /// ノードごとの、それを入力に持つノード (重複なし)
     users: Vec<Vec<usize>>,
     /// ノードごとの入力の遅れ (`CTRL` の倍数。Ctx を音楽の時刻に揃える量。Lag と renderer は 0)
@@ -649,7 +713,7 @@ impl Graph {
                 users[s].push(i);
             }
         }
-        let sources = (0..nodes.len()).filter(|&i| deps[i] == 0).collect();
+        let sources: Vec<usize> = (0..nodes.len()).filter(|&i| deps[i] == 0).collect();
         let width = {
             let mut level = vec![0usize; nodes.len()];
             for i in topo(&wires).expect("Lag を挟んでも循環しない") {
@@ -664,25 +728,39 @@ impl Graph {
             level.iter().for_each(|&l| count[l] += 1);
             count.into_iter().max().unwrap_or(0)
         };
-        // チャンクの長さ: 出力のバッファの合計が予算に入るように (チャンクの長さで音は変わらない。5.4)
-        let chans: usize = kinds.iter().flatten().map(|k| k.chans().len()).sum();
+        // チャンクの長さ: 同時に要る出力のバッファが予算に入るように (チャンクの長さで音は変わらない。5.4・5.9)
+        let chans = peak_chans(&kinds, &users, &deps, &sources, out.0, width);
         let chunk = fit_chunk(chunk, chans, budget).ok_or_else(|| {
             format!(
-                "配線の出力のチャンネルが合計 {chans} 本あり、いちばん短いチャンク ({MAX_BLOCK} サンプル) でも出力のバッファが予算 {:.1} MiB を超えます (番号の長さ・ノードの数を見直してください)",
+                "同時に要る出力のチャンネルが {chans} 本あり、いちばん短いチャンク ({MAX_BLOCK} サンプル) でも出力のバッファが予算 {:.1} MiB を超えます (番号の長さ・ノードの数を見直してください)",
                 budget as f64 / (1 << 20) as f64
             )
         })?;
+        let n = nodes.len();
+        let mut srcs = vec![vec![]; n];
+        for (s, us) in users.iter().enumerate() {
+            for &u in us {
+                srcs[u].push(s);
+            }
+        }
         let slots = nodes
             .into_iter()
-            .zip(kinds)
+            .zip(kinds.clone())
             .map(|(node, k)| Slot {
                 node: Mutex::new(node),
-                out: RwLock::new(k.into_iter().map(|k| Buf::new(k, chunk)).collect()),
+                out: RwLock::new(k.into_iter().map(Buf::new).collect()),
             })
             .collect();
         Ok(Graph {
             sh: Arc::new(Shared {
                 slots,
+                spare: Mutex::new(vec![]),
+                made: AtomicUsize::new(0),
+                chunk,
+                pinned: (0..n).map(|i| AtomicBool::new(i == out.0)).collect(),
+                dirty: cfg!(test) || std::env::var("IBGM_DIRTY").is_ok_and(|v| v == "1"),
+                srcs,
+                kinds,
                 wires,
                 users,
                 lin,
@@ -725,6 +803,31 @@ impl Graph {
     pub fn wires(&self, id: &str) -> Vec<Option<Wire>> {
         let i = self.ids.iter().position(|x| x == id).expect("ノードがある");
         self.sh.wires[i].clone()
+    }
+
+    /// 作った値の置き場 (チャンネル 1 本 = チャンクの長さ) の数
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn buffers(&self) -> usize {
+        self.sh.made.load(Ordering::Relaxed)
+    }
+
+    /// 全部の出力のチャンネルの合計 (使い回す前の置き場の数)
+    #[cfg(test)]
+    pub fn total_chans(&self) -> usize {
+        self.sh
+            .kinds
+            .iter()
+            .flatten()
+            .map(|k| k.chans().len())
+            .sum()
+    }
+
+    /// ノード `id` の入力の相手の出力を、チャンクの間ずっと持たせる (計測の口が描いた後で読むため)
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn pin_inputs(&self, id: &str) {
+        for w in self.wires(id).into_iter().flatten() {
+            self.sh.pinned[w.0].store(true, Ordering::Relaxed);
+        }
     }
 
     /// 起動したワーカーの数
@@ -796,6 +899,7 @@ impl Graph {
             q: Mutex::new(Queue {
                 ready: self.sources.iter().copied().collect(),
                 deps: self.deps.clone(),
+                uses: self.sh.users.iter().map(Vec::len).collect(),
                 left: self.deps.len(),
                 failed: false,
             }),
@@ -954,6 +1058,8 @@ struct Queue {
     ready: VecDeque<usize>,
     /// ノードごとの、まだ描き終わっていない入力のノードの数
     deps: Vec<usize>,
+    /// ノードごとの、まだ描き終わっていない使い手の数 (0 になったら出力の置き場を返す)
+    uses: Vec<usize>,
     /// まだ描き終わっていないノードの数
     left: usize,
     /// どれかのスレッドが panic した
@@ -974,13 +1080,23 @@ impl Task {
         }
         let _ftz = FtzGuard::new();
         let mut q = lock(&self.q);
+        // 描き終えたノードの使い手のうち 1 つは、同じスレッドで続けて描く (トラックの中の直列のつながりが 1 つのスレッドで回り、
+        // 出力の置き場がすぐ返る。5.9)。ほかは待ち行列へ (空いたスレッドが取る)
+        let mut next = None;
+        let mut free = vec![];
         loop {
             if q.failed || q.left == 0 {
                 return;
             }
-            let Some(i) = q.ready.pop_front() else {
-                q = self.cv.wait(q).unwrap_or_else(PoisonError::into_inner);
-                continue;
+            let i = match next.take() {
+                Some(i) => i,
+                None => match q.ready.pop_front() {
+                    Some(i) => i,
+                    None => {
+                        q = self.cv.wait(q).unwrap_or_else(PoisonError::into_inner);
+                        continue;
+                    }
+                },
             };
             drop(q);
             let fail = Fail(self);
@@ -988,22 +1104,59 @@ impl Task {
             std::mem::forget(fail);
             q = lock(&self.q);
             q.left -= 1;
+            for &s in &sh.srcs[i] {
+                q.uses[s] -= 1;
+                if q.uses[s] == 0 {
+                    free.push(s);
+                }
+            }
+            if sh.users[i].is_empty() {
+                free.push(i);
+            }
+            let mut woke = false;
             for &u in &sh.users[i] {
                 q.deps[u] -= 1;
                 if q.deps[u] == 0 {
-                    q.ready.push_back(u);
+                    if next.is_none() {
+                        next = Some(u);
+                    } else {
+                        q.ready.push_back(u);
+                        woke = true;
+                    }
                 }
             }
-            self.cv.notify_all();
+            if woke || q.left == 0 {
+                self.cv.notify_all();
+            }
+            if !free.is_empty() {
+                drop(q);
+                free.drain(..).for_each(|s| sh.release(s));
+                q = lock(&self.q);
+            }
         }
     }
 }
 
 impl Shared {
+    /// ノード `s` の出力の置き場を返す (使い手が全部描き終えた。計測の口などが読むものは返さない)
+    fn release(&self, s: usize) {
+        if self.pinned[s].load(Ordering::Relaxed) {
+            return;
+        }
+        let mut out = self.slots[s]
+            .out
+            .write()
+            .unwrap_or_else(PoisonError::into_inner);
+        let mut spare = lock(&self.spare);
+        for b in out.iter_mut() {
+            if let Buf::Value(v) = b {
+                spare.append(v);
+            }
+        }
+    }
+
     fn run_node(&self, i: usize, t: &Task) {
-        let mut srcs: Vec<usize> = self.wires[i].iter().flatten().map(|w| w.0).collect();
-        srcs.sort_unstable();
-        srcs.dedup();
+        let srcs = &self.srcs[i];
         let guards: Vec<_> = srcs
             .iter()
             .map(|&s| {
@@ -1026,6 +1179,20 @@ impl Shared {
         };
         let s = &self.slots[i];
         let mut out = s.out.write().unwrap_or_else(PoisonError::into_inner);
+        // 値の置き場を借りる (前に持っていたもの・使い回しのもの・新しいもの)。中身は決まっていないことにする: ノードは
+        // 0..n を全部書く約束なので 0 で埋めるのは保険 (第三者の書き漏らしでもスレッド数で音が変わらない)、検査では NaN で汚す
+        let fill = if self.dirty { f32::NAN } else { 0.0 };
+        for (b, k) in out.iter_mut().zip(&self.kinds[i]) {
+            let Buf::Value(v) = b else { continue };
+            while v.len() < k.chans().len() {
+                let x = lock(&self.spare).pop().unwrap_or_else(|| {
+                    self.made.fetch_add(1, Ordering::Relaxed);
+                    vec![0.0; self.chunk]
+                });
+                v.push(x);
+            }
+            v.iter_mut().for_each(|x| x[..t.n].fill(fill));
+        }
         lock(&s.node).run(&ch, &ins, &mut out);
     }
 }
@@ -1859,7 +2026,7 @@ mod tests {
             .unwrap();
         assert!(
             e.starts_with(
-                "配線の出力のチャンネルが合計 402 本あり、いちばん短いチャンク (256 サンプル) でも"
+                "同時に要る出力のチャンネルが 402 本あり、いちばん短いチャンク (256 サンプル) でも"
             ),
             "{e}"
         );
