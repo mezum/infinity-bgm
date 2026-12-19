@@ -36,7 +36,7 @@ pub use stats::{
 use crate::fx::{FilterFx, FxSpec};
 use crate::score::{
     Bus, Chord, ChordBars, ChordProg, Clip, Curve, Draft, Follow, Instrument, KeyChange, Master,
-    Meter, MeterChange, NoteSeq, Placement, Pos, Root, Scale, Score, Section, SectionKind,
+    Meter, MeterChange, NoteSeq, Osc, Placement, Pos, Root, Scale, Score, Section, SectionKind,
     TempoChange, Track,
 };
 use crate::synth::FilterMode;
@@ -163,6 +163,7 @@ impl Song for Score {
             clips: self.clips.clone(),
             tracks: vec![],
             buses: vec![],
+            oscs: vec![],
             master: Default::default(),
         }))
     }
@@ -5014,6 +5015,8 @@ pub struct Builder {
     master: Vec<Placement>,
     /// バス ([`Builder::bus`])
     pub buses: Vec<Bus>,
+    /// シンセの差し込み口に差すオシレータ ([`Builder::osc`])
+    pub oscs: Vec<Osc>,
 }
 
 impl Builder {
@@ -5026,7 +5029,27 @@ impl Builder {
             starts,
             master: vec![],
             buses: vec![],
+            oscs: vec![],
         }
+    }
+
+    /// トラック `track` のシンセの差し込み口 `slot` (`osc`・`osc2`・`sub`) にオシレータのノードを差す (既にあれば置き換える。
+    /// docs/osc_plugin.md 2.7)。ノードは [`sound::wavetable`] など。位置のオートメーションはトラックの clips に `param: osc.position`、
+    /// 変調はシンセの mods の行き先 `osc1` (wavetable の位置)
+    pub fn osc(&mut self, track: &str, slot: &str, node: crate::score::PluginNode) {
+        let i = match self.oscs.iter().position(|o| o.track == track) {
+            Some(i) => i,
+            None => {
+                self.oscs.push(Osc {
+                    track: track.into(),
+                    ..Osc::default()
+                });
+                self.oscs.len() - 1
+            }
+        };
+        *self.oscs[i]
+            .slot_mut(slot)
+            .unwrap_or_else(|| panic!("差し込み口 '{slot}' はありません (osc・osc2・sub)")) = Some(node);
     }
 
     pub fn has(&self, track: &str) -> bool {
@@ -5399,6 +5422,7 @@ impl Builder {
             clips: self.clips,
             tracks: self.tracks,
             buses: self.buses,
+            oscs: self.oscs,
             master: Master {
                 volume: p.genre.master_volume,
                 ceiling: -1.0,

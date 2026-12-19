@@ -300,6 +300,24 @@ macro_rules! fx {
 }
 pub use crate::fx;
 
+/// 組み込みのウェーブテーブルのオシレータ (表 `table` = basic・pwm・growl・vowel・sync・clip、位置 0〜1)。
+/// [`Builder::osc`] でシンセの差し込み口に差す (docs/osc_plugin.md 5 章)
+pub fn wavetable(table: &str, position: f32) -> crate::score::PluginNode {
+    use ibgm_sdk::{ParamMap, Value};
+    let kind = crate::fx::registry()
+        .node("wavetable")
+        .expect("組み込みのノード wavetable");
+    let mut params = ParamMap::defaults(kind.params());
+    for (k, v) in &mut params.0 {
+        match *k {
+            "table" => *v = Value::Text(table.into()),
+            "position" => *v = Value::Num(position),
+            _ => {}
+        }
+    }
+    crate::score::PluginNode { kind, params }
+}
+
 /// シェイカー (ハウスだけ) の音量
 const SHAKER_VOL: f32 = 0.16;
 

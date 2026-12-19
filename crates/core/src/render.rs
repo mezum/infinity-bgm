@@ -2666,6 +2666,34 @@ nodes:
         }
     }
 
+    /// 作曲のまとまりの `oscs` (docs/osc_plugin.md 7.1 の段 5): 下ろした譜面が鳴り、差さないとき・位置のオートメーションが無いときと違う音、
+    /// チャンクの長さ・スレッド数で変わらない (静的な構成でも流す = Web 版の組み込みで鳴る)
+    #[test]
+    fn draft_oscs_render() {
+        let d = |oscs: &str, lane: &str| {
+            draft(&format!(
+                "title: t\ngenre: pianohouse\nbars: 2\ntempo: [{{ at: 1, bpm: 120 }}]\nkey: [{{ at: 1, root: C, scale: major }}]\n\
+                 clips: {{ n: {{ notes: \"[1 3 5]:2 [2 4 6]:2\" }}, m: {{ env: 0=0 8=1 }} }}\n\
+                 tracks:\n- {{ name: a, inst: {{ type: synth, voices: 3, unison: 3, detune: 0.2 }}, clips: [{{ clip: n, at: 1, loop: 2 }}{lane}] }}\n{oscs}"
+            ))
+            .unwrap()
+            .lower()
+            .unwrap()
+            .to_yaml()
+            .unwrap()
+        };
+        let osc = "oscs: [{ track: a, osc: { type: wavetable, table: growl }, sub: { type: wavetable, table: vowel } }]\n";
+        let lane = ", { clip: m, at: 1, param: osc.position }";
+        let y = d(osc, lane);
+        let pcm = yaml_pcm(&y, SEG, 1).unwrap();
+        assert!(pcm.iter().all(|x| x.is_finite()) && rms_of(&pcm) > 0.01);
+        for (chunk, threads) in [(MAX_BLOCK, 1), (3 * MAX_BLOCK, 3)] {
+            assert!(yaml_pcm(&y, chunk, threads).unwrap() == pcm, "{chunk} {threads}");
+        }
+        assert!(yaml_pcm(&d("", ""), SEG, 1).unwrap() != pcm);
+        assert!(yaml_pcm(&d(osc, ""), SEG, 1).unwrap() != pcm);
+    }
+
     /// bundle の外のオシレータ: track → voices → osc-in → オシレータ → osc-out (docs/osc_plugin.md 2.6)。
     /// `[番号]` を書かない入力は番号ごとにつなぎ、声・ユニゾンの数はつなぐ相手から決まる
     const OSC_IO: &str = r#"title: t

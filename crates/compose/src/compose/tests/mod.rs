@@ -22,6 +22,7 @@ mod harmony;
 mod lead_layers;
 mod melody;
 mod mood;
+mod osc;
 mod registry;
 mod render;
 #[cfg(feature = "reports")]

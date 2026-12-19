@@ -1,6 +1,6 @@
 # オシレータのプラグインと、その上のウェーブテーブル (仕様、2026-12-19 第 4 版: 決めてほしい点を全部決めた)
 
-issue #26 の 1 番 (計画 docs/sound_issues_plan.md の P9) の前段。段 0〜4 (7.1 の表の 0〜5) を実装した (7.1 の「実装の記録」)。
+issue #26 の 1 番 (計画 docs/sound_issues_plan.md の P9) の前段。段 0〜5 (7.1 の表の 0〜6) を実装した (7.1 の「実装の記録」)。
 この文書には次を書く: 仕組み (bundle)、シンセの部品の分け方、チャンネルの上限の撤廃、最適化したノードへの切り替え、ウェーブテーブル、小さな試し、段取り。
 決めてほしい点 (第 3 版の 8 章の 13 点) は全部決まり、0 章の O9〜O21 に移した。
 [事実] はコードか試しで確かめたこと、[推測] は確かめていない見込み。
@@ -205,7 +205,8 @@ nodes:
 - 種: 中のノードは bundle のノードの種をそのまま使う。N3 の「音源のノードの並び」は bundle を 1 つと数える。
 - パラメータとオートメーション: bundle のパラメータは、同じ名前のパラメータを持つ中のノードへ配る。オシレータのパラメータは、オシレータのノードの `auto:` から。
 - ダイジェスト: 譜面の形 (group ごと) から取るので、展開の影響を受けない。
-- `lift` / 作曲のコード: `Draft` のトラックの音源に `osc: Option<OscSpec>` を足す。下ろしは `<トラック>/osc` のノードと `in.osc` を出し、`lift` はその慣習で戻す。
+- `lift` / 作曲のコード: `Draft` に `oscs` (トラックごとに差し込み口 `osc`・`osc2`・`sub` のノード) を足した。下ろしは `<トラック>/osc` などのノードと `in.osc` などを出し、
+  `lift` はその慣習で戻す (7.1 の段 5 の実装の記録。トラックの音源の欄ではなく `Draft` の欄にした理由もそこ)。
 - 変調の行き先 `osc1`〜`osc4` は、シンセの変調の行き先の末尾に足す (譜面の enum の位置は揃ったまま)。
 - bundle の中を譜面で配線し直す書き方 (中の部品を差し替える・つなぎ替える) は今回は作らず、差し込み口だけ (O10)。
   あとで足せるように、展開は「ひな形の配線に、差し込み口の置き換えを当てる」1 か所にまとめ、置き換えの表を譜面から足せる形にしておく。
@@ -510,6 +511,48 @@ pub fn osc_node(name: &'static str, tables: &'static [(&'static str, fn() -> Tab
 
 位置を速く動かしたとき (8 Hz のサインで 0〜1 を往復、C7・G7): 変調の側帯と分けるため、同じ表を同じ段の選び方で 16 倍のレートで読んだものとの差を測った。
 basic −107.4、pwm −102.6、growl −88.7、vowel −98.8、sync −85.9、clip −108.0 dB (どれも 5.2 の目安 −78 dB より下)。
+
+#### 実装の記録: 段 5 (Draft と lift、2026-12-19。7.1 の表の 6)
+
+- 書き方 (作曲のまとまり `Draft`。YAML の `tracks:` の形と、作曲のコード):
+
+  ```yaml
+  tracks:
+    - name: bass
+      inst: { type: synth, voices: 1, unison: 3, lfo1: {sync: 0.5}, mods: [{src: lfo1, dst: osc1, depth: 0.45}] }
+      clips:
+        - {clip: bass, at: 1, loop: 8, follow: chord}
+        - {clip: morph, at: 1, param: osc.position}     # 差したノードのパラメータは <差し込み口>.<名前>
+  oscs:
+    - {track: bass, osc: {type: wavetable, table: growl, position: 0.5}, sub: {type: wavetable, table: vowel}}
+  ```
+
+  ```rust
+  b.osc("bass", "osc", sound::wavetable("growl", 0.5)); // Builder::osc。同じトラック・差し込み口なら置き換える
+  ```
+
+  - 項目は `track` と差し込み口 `osc`・`osc2`・`sub` (どれも省略可) だけ。中身は登録簿のノードの定義 (`type:` と、そのノードのパラメータ)。
+    変調は今のシンセの `mods` の行き先 `osc1`〜`osc4` をそのまま書く (wavetable は `osc1` = 位置)。
+  - 置き場: 2.7 の案ではトラックの音源の欄 (`osc: Option<OscSpec>`) だったが、`Draft` の欄 `oscs` にした。トラック (`Track`) は
+    ジャンルのファイル (eurobeat) が構造体のリテラルで作っており、欄を足すとジャンルを触ることになるため。`Draft` のリテラルは本体と作曲の共通の 2 か所だけ。
+  - 誤り: 無いトラック、シンセでないトラック、同じトラックを 2 か所、登録簿にないノード (`'eq' は登録簿のノードではありません`)、知らないパラメータ、
+    数値でないか無いパラメータへのオートメーション (`wavetable に数値のパラメータ 'size' はありません`)。差したノードがオシレータの形かは今までどおり配線の確定で見る (2.8)。
+- 下ろし (`Draft::lower`): `<トラック>/inst` の後ろに `<トラック>/osc`・`/osc2`・`/sub` (差し込み口の順。`in:` は書かない) を置き、`<トラック>/inst` の `in:` に
+  `notes` に続けて `osc: <トラック>/osc` などを書く (examples/wavetable.yaml の形)。オートメーションの出力の名前は `in_<差し込み口>_<名前>`
+  (シンセのパラメータの出力名 `osc2_level` などと重ならないように)。ノードの ID の重なりの文言に `x/osc`・`x/osc2`・`x/sub` を足した。
+- 戻し (`Draft::lift`): `<トラック>/inst` の `in:` の差し込み口の名前のポートが `<トラック>/<差し込み口>` の登録簿のノードを指していれば `oscs` に戻す (違う形はエラー)。
+  オートメーションは、差したノードのポートから `osc.position` の形に戻す。`Draft::prune_buses` (検査でトラックを絞るとき) は残っていないトラックの `oscs` を外す。
+- 本体の型: `PluginNode` に `Deserialize` を足した (`{type: …}` を登録簿のノードとして読む)。`Draft::oscs` が空なら YAML に出ないので、作曲のまとまりの YAML
+  (ダイジェストの元) も下ろした譜面も今と同じ。
+- 見本: examples/wavetable.yaml を、この書き方を下ろした形に置き換えた (`master/gain` を足し、既定値の項目を省き、出力の名前を `in_osc_position` に)。
+  これで `lift_roundtrip` が wavetable.yaml も通る (手で配線した osc_io.yaml は下ろしの形でないので除いたまま)。描画は前の見本と 1 ビット同じ (baseline の compare)。
+- 検査:
+  - `draft::tests::oscs_lower_and_lift`: 下ろしたノードの並び・`in:`・オートメーションの行き先、戻して同じ (`Draft` も譜面も、YAML の読み直しも)、
+    差さない `Draft` は YAML に `oscs` が出ない、誤りの文言。
+  - `render::tests::draft_oscs_render`: `oscs` を書いた `Draft` を下ろして描くと鳴り、差さないとき・位置のオートメーションが無いときと違う音、
+    チャンクの長さ・スレッド数で 1 ビット同じ。feature `static-builtin` (Web 版の構成) でも流れる (wavetable は組み込み)。
+  - `draft::tests::lift_roundtrip` (examples/wavetable.yaml を含む)。
+- どのジャンルにもまだ使っていない (既存の曲の譜面・音は不変)。プリセットの提案は docs/sound_issues_plan.md の P14 (ウェーブテーブル)。
 
 ### 7.2 あとに回せるもの
 

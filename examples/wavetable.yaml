@@ -1,5 +1,7 @@
 # ウェーブテーブルの見本 (docs/osc_plugin.md 5 章、docs/score_format.md の「オシレータの差し込み」)。
 # シンセの差し込み口 (osc・osc2・sub) に組み込みのオシレータ `wavetable` を差す。差すとシンセの内側は 4 倍のレートになる。
+# 作曲のまとまり (Draft) では `oscs: [{track: bass, osc: {type: wavetable, table: growl, position: 0.5}}]` と書き、下ろすとこの形になる
+# (`<トラック>/osc`・`/osc2`・`/sub` のノードと、`<トラック>/inst` の `in:` の差し込み口。docs/score_format.md の「オシレータの差し込み」)。
 # bass: 表 growl の位置を lfo1 (osc1 の変調) で 1/8 ごとに動かすグロウル。
 # lead: 表 basic (sine → triangle → saw → square) の位置を env clip のオートメーションで 4 小節かけて動かすリード。サブに表 vowel を差す。
 title: Wavetable
@@ -33,14 +35,15 @@ nodes:
 - id: bass/inst
   group: bass
   type: synth
-  voices: 1
+  osc: saw
   unison: 3
   detune: 0.1
+  voices: 1
   attack: 0.003
   decay: 0.3
   sustain: 0.8
   release: 0.08
-  filter: {mode: lp, cutoff: 3000.0, reso: 0.2}
+  filter: {mode: lp, cutoff: 3000.0}
   lfo1: {sync: 0.5}
   mods: [{src: lfo1, dst: osc1, depth: 0.45}]
   in: {notes: bass, osc: bass/osc}
@@ -59,25 +62,25 @@ nodes:
   type: track
   clips:
   - {clip: lead, at: 1, loop: 8, follow: chord}
-  - {clip: morph, at: 1, out: pos}
-  - {clip: morph, at: 5, out: pos}
+  - {clip: morph, at: 1, out: in_osc_position}
+  - {clip: morph, at: 5, out: in_osc_position}
 - id: lead/inst
   group: lead
   type: synth
-  voices: 4
+  osc: saw
   unison: 5
   detune: 0.2
+  sub: 0.3
+  voices: 4
   attack: 0.01
   decay: 0.4
   sustain: 0.6
   release: 0.3
-  sub: 0.3
   in: {notes: lead, osc: lead/osc, sub: lead/sub}
 - id: lead/osc
   group: lead
   type: wavetable
-  table: basic
-  auto: {position: lead:pos}
+  auto: {position: lead:in_osc_position}
 - id: lead/sub
   group: lead
   type: wavetable
@@ -97,10 +100,15 @@ nodes:
   group: master
   type: mixer
   in: [bass/fader, lead/fader]
+- id: master/gain
+  group: master
+  type: gain
+  gain: 1.0
+  in: {audio: master}
 - id: master/band
   group: master
   type: bandlimit
-  in: {audio: master}
+  in: {audio: master/gain}
 - id: master/limit
   group: master
   type: limiter

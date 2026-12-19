@@ -840,6 +840,7 @@ let graph: Vec<Node> = b.lower();
 
 ```rust
 b.send("lead", "verb", 0.3);          // lead の fader の後から、共有のリバーブのストリップ 'verb' へ (無ければ作る)
+b.osc("bass", "osc", sound::wavetable("growl", 0.5)); // シンセの差し込み口にオシレータ (Draft の oscs。docs/osc_plugin.md 7.1 の段 5)
 b.bus("verb", vec![reverb], 1.0);     // 入力が mixer のストリップ (音源の代わり)
 b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の形)
 ```

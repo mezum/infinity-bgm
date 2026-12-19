@@ -252,7 +252,7 @@ pub(crate) fn is_default<T: Default + PartialEq>(v: &T) -> bool {
     *v == T::default()
 }
 
-pub use crate::draft::{Bus, Draft, Master, Send, Track};
+pub use crate::draft::{Bus, Draft, Master, Osc, Send, Track};
 
 pub(crate) fn one() -> f32 {
     1.0
@@ -651,6 +651,21 @@ impl std::fmt::Debug for PluginNode {
 impl Serialize for PluginNode {
     fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
         crate::fx::write_params(s, self.kind.name(), self.kind.params(), &self.params)
+    }
+}
+
+/// `{type: <登録簿のノード>, ...}` を読む (作曲のまとまりの `oscs`。配線の譜面のノードは [`Node`] の読み方で読む)
+impl<'de> Deserialize<'de> for PluginNode {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<PluginNode, D::Error> {
+        let mut m = BTreeMap::<String, crate::fx::Raw>::deserialize(d)?;
+        let Some(crate::fx::Raw::Str(ty)) = m.remove("type") else {
+            return Err(de::Error::missing_field("type"));
+        };
+        let kind = crate::fx::registry()
+            .node(&ty)
+            .ok_or_else(|| de::Error::custom(format!("'{ty}' は登録簿のノードではありません")))?;
+        let params = crate::fx::read_params(kind.params(), m.into_iter().collect())?;
+        Ok(PluginNode { kind, params })
     }
 }
 
