@@ -2,15 +2,112 @@
 //! - 音量を変えるだけのエフェクト (`type: example/basic/gain`)。`fail` は本体の失敗の扱いを確かめるためのもの
 //!   (panic = トラップ、hang = 時間切れ)
 //! - 複数の出力を持つノード (`type: example/basic/split`): 入力の中央 (`mid`) と、音量を番号ごとに変えた写し (`copy[0]`〜)
+//! - bundle (`type: example/basic/amps`): 音量のノード `example/basic/amp` を 3 段 (a → mid → b)。真ん中は差し込み口 `mid`。
+//!   まとめたノードは 3 段を 1 つにした `example/basic/amp3` (同じ順番で掛けるので 1 ビット同じ)
 
 use ibgm_sdk::{
-    BlockEvent, Channels, Count, Ctx, Effect, EffectKind, Node, NodeIo, NodeKind, Param, ParamDesc,
-    ParamMap, PortDesc, PortType, Registry,
+    BlockEvent, BundleDesc, Channels, Count, Ctx, Effect, EffectKind, Node, NodeIo, NodeKind,
+    Param, ParamDesc, ParamMap, PortDesc, PortType, Registry, Slot,
 };
 
 pub fn register(r: &mut Registry) -> Result<(), String> {
     r.add_effect(&Gain)?;
-    r.add_node(&Split)
+    r.add_node(&Split)?;
+    r.add_node(&Amp("example/basic/amp", 1))?;
+    r.add_node(&Amp("example/basic/amp3", 3))?;
+    r.add_bundle(&AMPS)
+}
+
+const AUDIO: &[PortDesc] = &[PortDesc::stereo("audio")];
+const GAIN: &[ParamDesc] = &[ParamDesc {
+    name: "gain",
+    default: Param::Num(1.0),
+}];
+
+/// 音量を 3 段。真ん中 (`mid`) は差し込み口
+static AMPS: BundleDesc = BundleDesc {
+    name: "example/basic/amps",
+    params: GAIN,
+    inputs: AUDIO,
+    outputs: AUDIO,
+    nodes: &[
+        ("a", "example/basic/amp"),
+        ("mid", "example/basic/amp"),
+        ("b", "example/basic/amp"),
+    ],
+    wires: &[
+        ("a:audio", "in:audio"),
+        ("mid:audio", "a:audio"),
+        ("b:audio", "mid:audio"),
+        ("out:audio", "b:audio"),
+    ],
+    slots: &[Slot {
+        port: "mid",
+        node: "mid",
+    }],
+    fast: Some("example/basic/amp3"),
+};
+
+/// 音量を `.1` 回掛けるノード (オートメーションは次の制御ブロックから)
+struct Amp(&'static str, usize);
+
+impl NodeKind for Amp {
+    fn name(&self) -> &str {
+        self.0
+    }
+    fn params(&self) -> &[ParamDesc] {
+        GAIN
+    }
+    fn inputs(&self) -> &[PortDesc] {
+        AUDIO
+    }
+    fn outputs(&self) -> &[PortDesc] {
+        AUDIO
+    }
+    fn create(&self, p: &ParamMap, _: f32, _: u32) -> Result<Box<dyn Node>, String> {
+        Ok(Box::new(AmpRt {
+            times: self.1,
+            gain: p.num("gain")?,
+            next: p.num("gain")?,
+        }))
+    }
+}
+
+struct AmpRt {
+    times: usize,
+    gain: f32,
+    next: f32,
+}
+
+impl Node for AmpRt {
+    fn set(&mut self, _: usize, v: f32) {
+        self.next = v;
+    }
+    fn control(&mut self, _: &Ctx) {
+        self.gain = self.next;
+    }
+    fn run(&mut self, io: &mut NodeIo, ev: &[(u32, BlockEvent)]) {
+        let mut k = 0;
+        for i in 0..io.n {
+            while let Some(&(at, e)) = ev.get(k)
+                && at as usize <= i
+            {
+                match e {
+                    BlockEvent::Set(j, v) => self.set(j as usize, v),
+                    BlockEvent::Control(c) => self.control(&c),
+                    _ => {}
+                }
+                k += 1;
+            }
+            for c in 0..2 {
+                let mut x = io.ins[c][i];
+                for _ in 0..self.times {
+                    x *= self.gain;
+                }
+                io.outs[c][i] = x;
+            }
+        }
+    }
 }
 
 ibgm_sdk::export_plugin!(register);

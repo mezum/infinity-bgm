@@ -830,6 +830,12 @@ impl Graph {
         }
     }
 
+    /// ノードの ID (確定した並び。揃えの Lag なども含む)
+    #[cfg(test)]
+    pub fn ids(&self) -> &[String] {
+        &self.ids
+    }
+
     /// 起動したワーカーの数
     #[cfg(test)]
     pub fn workers(&self) -> usize {

@@ -873,6 +873,13 @@ mod tests {
     /// builtin/ のフォルダは組み込み (名前は接頭辞なし)
     #[test]
     fn plugin_wasm_load_rules() {
+        const EXAMPLE: &[&str] = &[
+            "example/basic/gain",
+            "example/basic/split",
+            "example/basic/amp",
+            "example/basic/amp3",
+            "example/basic/amps",
+        ];
         let gain = include_bytes!("../../../examples/plugins/example/basic/gain.wasm");
         let dir = tmp("wasm");
         std::fs::create_dir_all(dir.join("example/basic")).unwrap();
@@ -880,7 +887,7 @@ mod tests {
         std::fs::write(dir.join("example/basic/gain.wasm"), gain).unwrap();
         let st = read_dirs(std::slice::from_ref(&dir), false);
         let names: Vec<_> = st.wasm.iter().map(|k| k.name()).collect();
-        assert_eq!(names, ["example/basic/gain", "example/basic/split"]);
+        assert_eq!(names, EXAMPLE);
         assert!(st.errors.is_empty(), "{:?}", st.errors);
         // 2 つ目の探索先: 同じファイル (読まない)・無い探索先 (飛ばす)・組み込み
         let dir2 = tmp("wasm2");
@@ -896,10 +903,7 @@ mod tests {
         std::fs::remove_dir_all(&dir2).unwrap();
         assert!(st.errors.is_empty(), "{:?}", st.errors);
         let names: Vec<_> = st.wasm.iter().map(|k| k.name()).collect();
-        assert_eq!(
-            names,
-            ["eq", "synth", "example/basic/gain", "example/basic/split"]
-        );
+        assert_eq!(names, [&["eq", "synth"][..], EXAMPLE].concat());
         // 同じ名前が 2 ファイル
         std::fs::write(dir.join("example/basic/gain2.wasm"), gain).unwrap();
         // フォルダと違う名前・大きすぎ
@@ -909,9 +913,9 @@ mod tests {
         let st = read_dirs(std::slice::from_ref(&dir), false);
         std::fs::remove_dir_all(&dir).unwrap();
         let names: Vec<_> = st.wasm.iter().map(|k| k.name()).collect();
-        assert_eq!(names, ["example/basic/gain", "example/basic/split"]);
-        // gain2.wasm の 2 つの種類・フォルダと違う名前・大きすぎ
-        assert_eq!(st.errors.len(), 4, "{:?}", st.errors);
+        assert_eq!(names, EXAMPLE);
+        // gain2.wasm の 5 つの種類・フォルダと違う名前・大きすぎ
+        assert_eq!(st.errors.len(), 7, "{:?}", st.errors);
         assert!(
             st.errors
                 .iter()

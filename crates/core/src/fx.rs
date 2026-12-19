@@ -101,6 +101,7 @@ pub fn registry() -> &'static Registry {
             Kind::Fx(f) => r.add_effect(f),
             Kind::Inst(i) => r.add_instrument(i),
             Kind::Node(n) => r.add_node(n),
+            Kind::Bundle(b) => r.add_bundle(b),
         };
         let mut r = Registry::new();
         for w in crate::plugins::wasm_kinds()

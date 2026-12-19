@@ -593,6 +593,36 @@ pub enum NodeKind {
     LoopbackReceive { from: String, delay: u32 },
     /// 登録簿のノード (SDK の `NodeKind`。複数の入出力ポートを持つ)
     Plugin(PluginNode),
+    /// 登録簿の bundle (SDK の `BundleDesc`。配線の確定の前に中のノードへ展開する。docs/node_graph.md 4.14)
+    Bundle(BundleNode),
+}
+
+/// bundle の定義 (ひな形と、外から見えるパラメータの値。並びは `desc.params` と同じ)
+#[derive(Clone)]
+pub struct BundleNode {
+    pub desc: &'static ibgm_sdk::BundleDesc,
+    pub params: ibgm_sdk::ParamMap,
+}
+
+impl PartialEq for BundleNode {
+    fn eq(&self, o: &BundleNode) -> bool {
+        self.desc.name == o.desc.name && self.params == o.params
+    }
+}
+
+impl std::fmt::Debug for BundleNode {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.debug_struct("BundleNode")
+            .field("desc", &self.desc.name)
+            .field("params", &self.params)
+            .finish()
+    }
+}
+
+impl Serialize for BundleNode {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        crate::fx::write_params(s, self.desc.name, self.desc.params, &self.params)
+    }
 }
 
 /// 登録簿のノードの定義 (種類と、全パラメータの値。並びは `kind.params()` と同じ)
@@ -646,6 +676,7 @@ impl NodeKind {
             NodeKind::LoopbackSend => "loopback-send",
             NodeKind::LoopbackReceive { .. } => "loopback-receive",
             NodeKind::Plugin(p) => p.kind.name(),
+            NodeKind::Bundle(b) => b.desc.name,
         }
     }
 }
@@ -858,6 +889,7 @@ enum KindRef<'a> {
     Inst(&'a Instrument),
     Fx(&'a FxSpec),
     Node(&'a PluginNode),
+    Bundle(&'a BundleNode),
     Own(Own),
 }
 
@@ -905,6 +937,7 @@ impl Serialize for Node {
             NodeKind::Inst(i) => KindRef::Inst(i),
             NodeKind::Fx(f) => KindRef::Fx(f),
             NodeKind::Plugin(p) => KindRef::Node(p),
+            NodeKind::Bundle(b) => KindRef::Bundle(b),
             NodeKind::Track { clips } => KindRef::Own(Own::Track {
                 clips: clips.iter().map(TrackClip::from).collect(),
             }),
@@ -1224,6 +1257,14 @@ fn node_of(entries: Vec<(Tree, Tree)>) -> Result<Node, String> {
                 let params = crate::fx::read_params::<serde::de::value::Error>(kind.params(), raw)
                     .map_err(|e| at(e.to_string()))?;
                 NodeKind::Plugin(PluginNode { kind, params })
+            } else if let Some(desc) = reg.bundle(&ty) {
+                let mut raw = vec![];
+                for (k, v) in m.into_iter().skip(1) {
+                    raw.push((tree_str(k, "項目の名前")?, from_tree(&v).map_err(at)?));
+                }
+                let params = crate::fx::read_params::<serde::de::value::Error>(desc.params, raw)
+                    .map_err(|e| at(e.to_string()))?;
+                NodeKind::Bundle(BundleNode { desc, params })
             } else {
                 let mut names = vec![
                     "track",
@@ -1245,6 +1286,7 @@ fn node_of(entries: Vec<(Tree, Tree)>) -> Result<Node, String> {
                 names.extend(reg.instruments().map(|k| k.name()));
                 names.extend(reg.effects().map(|k| k.name()));
                 names.extend(reg.nodes().map(|k| k.name()));
+                names.extend(reg.bundles().map(|b| b.name));
                 return Err(at(format!(
                     "unknown variant `{ty}`, expected {}",
                     crate::fx::one_of(&names)

@@ -2,7 +2,7 @@
 //! 組み込みのプラグインの crate を本体に直接つなぎ、`register` を呼んで種類を作る (wasmtime を使わない)。
 //! 第三者の `.wasm` は読めない (読み込みのエラーにする)。`Kind`・`HIDDEN`・`synth`・`drum` は wasm.rs と同じ形
 
-use ibgm_sdk::{EffectKind, InstrumentKind, NodeKind, Registry};
+use ibgm_sdk::{BundleDesc, EffectKind, InstrumentKind, NodeKind, Registry};
 
 /// プラグインの crate の `register`
 type Register = fn(&mut Registry) -> Result<(), String>;
@@ -43,6 +43,7 @@ pub(crate) enum Kind {
     Fx(&'static dyn EffectKind),
     Inst(&'static dyn InstrumentKind),
     Node(&'static dyn NodeKind),
+    Bundle(&'static BundleDesc),
 }
 
 impl Kind {
@@ -51,6 +52,7 @@ impl Kind {
             Kind::Fx(k) => k.name(),
             Kind::Inst(k) => k.name(),
             Kind::Node(k) => k.name(),
+            Kind::Bundle(b) => b.name,
         }
     }
 }
@@ -66,7 +68,11 @@ pub(crate) fn builtin() -> Vec<Kind> {
     }
     let fx = r.effects().map(Kind::Fx);
     let inst = r.instruments().map(Kind::Inst);
-    fx.chain(inst).chain(r.nodes().map(Kind::Node)).collect()
+    let nodes = r.nodes().map(Kind::Node);
+    fx.chain(inst)
+        .chain(nodes)
+        .chain(r.bundles().map(Kind::Bundle))
+        .collect()
 }
 
 /// `.wasm` は読まない: 組み込み (`builtin/` の下) は直接つないだものがあるので何も足さず、第三者のものはエラー
