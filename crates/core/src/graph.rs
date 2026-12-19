@@ -812,7 +812,7 @@ impl Graph {
     }
 
     /// 作った値の置き場 (チャンネル 1 本 = チャンクの長さ) の数
-    #[cfg(any(test, feature = "test-util"))]
+    #[cfg(test)]
     pub fn buffers(&self) -> usize {
         self.sh.made.load(Ordering::Relaxed)
     }

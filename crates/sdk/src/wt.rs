@@ -58,7 +58,7 @@ impl Table {
             h.fill((0.0, 0.0));
             f(fr, &mut h);
             let mut scale = 1.0;
-            for j in 0..LEVELS {
+            for (j, level) in t.levels.iter_mut().enumerate() {
                 let len = level_len(j);
                 let (re, im) = (&mut re[..len], &mut im[..len]);
                 re.fill(0.0);
@@ -76,7 +76,7 @@ impl Table {
                         scale = 1.0 / peak;
                     }
                 }
-                let d = &mut t.levels[j].1[fr * (len + 3)..(fr + 1) * (len + 3)];
+                let d = &mut level.1[fr * (len + 3)..(fr + 1) * (len + 3)];
                 for (n, y) in d.iter_mut().enumerate() {
                     *y = (im[(n + len - 1) % len] * scale) as f32;
                 }
