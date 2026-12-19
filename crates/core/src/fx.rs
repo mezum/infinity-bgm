@@ -523,7 +523,17 @@ fx_params!(
         damp: f32 = 0.3,
         lowcut: f32 = 0.0,
         /// 元の音の量 (1 で従来どおり、0 でエコーだけ。共有のバスに置くとき)
-        dry: f32 = 1.0
+        dry: f32 = 1.0,
+        /// テープの遅い揺れ (ms、0.5 Hz)。読み出し位置を 0〜2 倍の幅で揺らす。0 で掛けない
+        wow: f32 = 0.0,
+        /// テープの速い揺れ (ms、8.7 Hz と 13.1 Hz の混ぜ)。0 で掛けない
+        flutter: f32 = 0.0,
+        /// 書き込み (録音ヘッド) の tanh の強さ (4 倍のレート)。作った時に 0 より大きいときだけ効く
+        drive: f32 = 0.0,
+        /// 入力が鳴っている間エコーを下げる量 (0〜1。reverb の duck と同じ包絡)。0 で掛けない
+        duck: f32 = 0.0,
+        /// 右の読み出しだけ遅らせる (拍。負で早める)
+        offset: f32 = 0.0
     }
 );
 fx_params!(
@@ -746,7 +756,12 @@ params!(Delay {
     mix,
     damp,
     lowcut,
-    dry
+    dry,
+    wow,
+    flutter,
+    drive,
+    duck,
+    offset
 });
 params!(Reverb {
     size,
@@ -1614,6 +1629,10 @@ mod tests {
             ),
             ("{type: maximizer, ceiling: -0.5, gain: 4}", false),
             ("{type: transient, attack: 6, sustain: -3}", false),
+            (
+                "{type: delay, wow: 1.5, flutter: 0.2, drive: 2, duck: 0.5, offset: 0.25}",
+                false,
+            ),
             (
                 "{type: eq, hp: 150, hp_slope: 48, notch: 700, channel: side, dyn_range: -4, dyn_threshold: -30}",
                 false,
