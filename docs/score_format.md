@@ -298,6 +298,19 @@ nodes:
 | `loopback-send` | `audio` | なし | なし。receive に渡す |
 | `loopback-receive` | なし | `audio` | `from` (send のノード ID)、`delay` (サンプル数、256 以上)。曲頭から `delay` の間は無音 |
 
+**bundle** (プラグインが登録したノードの集まり。docs/node_graph.md 4.14): `type:` に bundle の名前を書き、1 つのノードとして置く。
+パラメータ・`in:` (外向きの入力)・`auto:` は bundle が宣言したもの。`in:` に**差し込み口**の名前でノードを指すと、そのノードが bundle の中の既定の部品の代わりに入る
+(差し込むノードには `in:` を書かない。bundle がつなぐ)。他のノードは bundle の ID と出力の名前で参照する。
+
+```yaml
+- {id: d, group: a, type: drive, oversample: true}            # 差し込むノード (in: は書かない)
+- {id: p, group: a, type: example/basic/amps, gain: 0.7, in: {audio: a/inst, mid: d}, auto: {gain: "a:lv"}}
+- {id: out, group: a, type: renderer, in: {audio: p}}
+```
+
+差し込み口が全部空なら、本体はまとめた速いノード 1 つで描く (展開した形と同じ音)。環境変数 `IBGM_EXPAND=1` で必ず展開する。
+展開した中のノードはエラーや配線の表示で `p#a` のように `<bundle の ID>#<中の ID>` で出る。
+
 声の割り当ては、閉じてからいちばん経った声 → 全部鳴っていればいちばん前に発音した声を奪う (前のノートの NoteOff を直前に出す)、レガートのノートは開いている声に続ける。
 帰還のループは loopback-send / loopback-receive を通す (それ以外の循環はエラー)。ループの中のノードの遅れ (oversample など) は揃えないので、帰還の音がそのぶん遅れる。
 loopback のある曲は、描画を 256 サンプルずつ区切って回す。

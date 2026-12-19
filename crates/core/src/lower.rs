@@ -1,6 +1,7 @@
 //! 配線の譜面 (`nodes`) → エンジンのノード (docs/node_graph.md 4 章)。
 //!
 //! 譜面のノード 1 つがエンジンのノード 1 つ (並びも同じなので、配線のエラーの `nodes[番号]` は譜面の番号)。
+//! bundle は先に中のノードへ展開する (`bundle.rs`。bundle の位置に中のノードの 1 つ目、ほかは末尾)。
 //! エフェクトの `sidechain`・`triggers` は種類が宣言した入力ポート (SDK の `EffectKind::inputs`)。
 //! 音源の乱数の種は「音源の中で何番目か」から今と同じ式で作る (N3)。遅れ (クラップの前打ち・oversample) は音源・エフェクトが返す (D7)。
 
@@ -59,10 +60,11 @@ pub(crate) fn lower(
         .into_iter()
         .map(|(k, d)| (k.to_string(), loop_ring(d)))
         .collect();
+    let ex = crate::bundle::expand(&score.nodes, crate::bundle::always_expand())?;
     let mut defs = vec![];
     let mut errs = vec![];
     let mut insts = 0u32;
-    for (i, n) in score.nodes.iter().enumerate() {
+    for (n, &i) in ex.nodes.iter().zip(&ex.origin) {
         let at = format!("nodes[{i}] ({})", n.id);
         let mut ins: Vec<(String, Ref)> =
             n.ins.iter().map(|(p, r)| (p.clone(), r.into())).collect();
@@ -76,6 +78,7 @@ pub(crate) fn lower(
             )
         });
         let node: Box<dyn crate::graph::Node> = match &n.kind {
+            NodeKind::Bundle(_) => unreachable!("展開してある"),
             NodeKind::Track { clips } => Box::new(Track {
                 events: events[i].clone(),
                 ei: 0,
@@ -110,7 +113,7 @@ pub(crate) fn lower(
                 })
             }
             NodeKind::Plugin(p) => {
-                // ponytail: 種は譜面の中の位置から (並べ替えると変わる。音源の N3 と同じ考え)
+                // ponytail: 種は譜面の中の位置から (並べ替えると変わる。音源の N3 と同じ考え。bundle の中のノードは bundle の位置)
                 let seed = (score.seed as u32)
                     ^ (score.seed >> 32) as u32
                     ^ (i as u32 + 1).wrapping_mul(0x85EB_CA6B);
@@ -218,6 +221,48 @@ pub(crate) fn lower(
             node,
             ins,
         });
+    }
+    // 差し込み口に指したノードの形: bundle がつなぐ入力と読む出力を持つこと
+    for x in &ex.inserts {
+        let d = &defs[x.node];
+        let ins: Vec<String> = d.node.inputs().into_iter().map(|p| p.name).collect();
+        let outs: Vec<String> = d.node.outputs().into_iter().map(|o| o.0).collect();
+        let has_in = |p: &String| {
+            ins.contains(p)
+                || p.rsplit_once('.')
+                    .is_some_and(|(a, _)| ins.iter().any(|x| x == a))
+        };
+        let has_out = |(o, k): &(String, u32)| {
+            outs.contains(&format!("{o}[{k}]")) || (*k == 0 && outs.contains(o))
+        };
+        if !x.ins.iter().all(has_in) || !x.outs.iter().all(has_out) {
+            let b = &score.nodes[x.bundle];
+            let list = |v: Vec<String>| {
+                if v.is_empty() {
+                    "無し".into()
+                } else {
+                    v.join("・")
+                }
+            };
+            let outs = x.outs.iter().map(|(o, k)| {
+                if *k == 0 {
+                    o.clone()
+                } else {
+                    format!("{o}[{k}]")
+                }
+            });
+            errs.push(format!(
+                "nodes[{}] ({}).in.{}: '{}' ({}) は差し込み口 {} の形ではありません (入力 {}、出力 {} が要ります)",
+                x.bundle,
+                b.id,
+                x.slot,
+                d.id,
+                ex.nodes[x.node].kind.type_name(),
+                x.slot,
+                list(x.ins.clone()),
+                list(outs.collect())
+            ));
+        }
     }
     if !errs.is_empty() {
         return Err(errs.join("\n"));

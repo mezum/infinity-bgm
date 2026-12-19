@@ -1,6 +1,6 @@
 [package]
 name = "ibgm-sdk"
-version = "0.3.0"
+version = "0.4.0"
 edition = "2024"
 # 第三者のプラグインが依存するのはこのクレートだけ (docs/plugins.md 2.1)。依存は持たない
 

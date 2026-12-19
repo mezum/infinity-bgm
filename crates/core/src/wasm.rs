@@ -11,9 +11,9 @@
 
 use ibgm_sdk::guest::{CREATED, MAX_EVENTS, decode_event, encode_event, encode_params, is_note};
 use ibgm_sdk::{
-    BlockEvent, CTRL, Channels, Count, Ctx, Effect, EffectKind, Instrument, InstrumentKind,
-    MAX_BLOCK, Node, NodeIo, NodeKind, Param, ParamDesc, ParamMap, PortDesc, PortType, SDK_VERSION,
-    port_sizes,
+    BlockEvent, BundleDesc, CTRL, Channels, Count, Ctx, Effect, EffectKind, Instrument,
+    InstrumentKind, MAX_BLOCK, Node, NodeIo, NodeKind, Param, ParamDesc, ParamMap, PortDesc,
+    PortType, SDK_VERSION, Slot, port_sizes,
 };
 use std::sync::{Arc, LazyLock};
 use wasmtime::{
@@ -62,6 +62,7 @@ pub(crate) enum Kind {
     Fx(&'static dyn EffectKind),
     Inst(&'static dyn InstrumentKind),
     Node(&'static dyn NodeKind),
+    Bundle(&'static BundleDesc),
 }
 
 impl Kind {
@@ -70,6 +71,7 @@ impl Kind {
             Kind::Fx(k) => k.name(),
             Kind::Inst(k) => k.name(),
             Kind::Node(k) => k.name(),
+            Kind::Bundle(b) => b.name,
         }
     }
 }
@@ -80,6 +82,36 @@ enum Form {
     Fx,
     Inst,
     Node,
+    Bundle,
+}
+
+/// マニフェストの種類 1 つ (bundle の行は bundle のときだけ)
+struct Entry {
+    form: Form,
+    name: String,
+    params: Vec<ParamDesc>,
+    inputs: Vec<PortDesc>,
+    outputs: Vec<PortDesc>,
+    nodes: Vec<(&'static str, &'static str)>,
+    wires: Vec<(&'static str, &'static str)>,
+    slots: Vec<Slot>,
+    fast: Option<&'static str>,
+}
+
+impl Entry {
+    fn new(form: Form, name: &str) -> Entry {
+        Entry {
+            form,
+            name: name.into(),
+            params: vec![],
+            inputs: vec![],
+            outputs: vec![],
+            nodes: vec![],
+            wires: vec![],
+            slots: vec![],
+            fast: None,
+        }
+    }
 }
 
 /// 組み込みの音源で、登録簿には入れないもの (譜面の `type: synth` は本体が譜面の型から作る。docs/plugins.md 4.1.30)
@@ -163,17 +195,29 @@ pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, Stri
     }
     // 関数がそろっているか
     Rt::new(&plugin, "(読み込み)")?;
-    // (形, 名前, パラメータ, 入力ポート, 出力)
-    type Entry = (Form, String, Vec<ParamDesc>, Vec<PortDesc>, Vec<PortDesc>);
     let mut kinds: Vec<Entry> = vec![];
     for l in lines {
         let leak = |s: &str| -> &'static str { Box::leak(s.into()) };
-        match l.as_slice() {
-            ["effect", name] => kinds.push((Form::Fx, name.to_string(), vec![], vec![], vec![])),
-            ["instrument", name] => {
-                kinds.push((Form::Inst, name.to_string(), vec![], vec![], vec![]))
+        fn bundle<'a>(kinds: &'a mut [Entry], what: &str) -> Result<&'a mut Entry, String> {
+            match kinds.last_mut() {
+                Some(k) if k.form == Form::Bundle => Ok(k),
+                _ => Err(format!("bundle の前に {what} があります")),
             }
-            ["node", name] => kinds.push((Form::Node, name.to_string(), vec![], vec![], vec![])),
+        }
+        match l.as_slice() {
+            ["effect", name] => kinds.push(Entry::new(Form::Fx, name)),
+            ["instrument", name] => kinds.push(Entry::new(Form::Inst, name)),
+            ["node", name] => kinds.push(Entry::new(Form::Node, name)),
+            ["bundle", name] => kinds.push(Entry::new(Form::Bundle, name)),
+            ["bnode", id, k] => bundle(&mut kinds, "bnode")?.nodes.push((leak(id), leak(k))),
+            ["bwire", to, from] => bundle(&mut kinds, "bwire")?
+                .wires
+                .push((leak(to), leak(from))),
+            ["bslot", port, node] => bundle(&mut kinds, "bslot")?.slots.push(Slot {
+                port: leak(port),
+                node: leak(node),
+            }),
+            ["bfast", k] => bundle(&mut kinds, "bfast")?.fast = Some(leak(k)),
             [io @ ("in" | "out"), name, rest @ ..] => {
                 let port = PortDesc {
                     name: leak(name),
@@ -190,14 +234,14 @@ pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, Stri
                     } | PortType::Events
                 ) && port.count == Count::Fixed(1)
                     && !port.required;
-                match (k.0, *io) {
-                    (Form::Node, "in") => k.3.push(port),
-                    (Form::Node, _) => k.4.push(port),
-                    (Form::Fx, "in") if k.3.is_empty() && simple => k.3.push(port),
+                match (k.form, *io) {
+                    (Form::Node | Form::Bundle, "in") => k.inputs.push(port),
+                    (Form::Node | Form::Bundle, _) => k.outputs.push(port),
+                    (Form::Fx, "in") if k.inputs.is_empty() && simple => k.inputs.push(port),
                     _ => {
                         return Err(format!(
                             "'{}' の {io} '{name}' は単純な形の種類では使えません (エフェクトの入力のステレオの値 1 本かイベント 1 本を 1 つまで)",
-                            k.1
+                            k.name
                         ));
                     }
                 }
@@ -222,7 +266,7 @@ pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, Stri
                 let Some(k) = kinds.last_mut() else {
                     return Err("種類の前に param があります".into());
                 };
-                k.2.push(ParamDesc {
+                k.params.push(ParamDesc {
                     name: leak(name),
                     default,
                 });
@@ -231,7 +275,32 @@ pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, Stri
         }
     }
     let mut out = vec![];
-    for (index, (form, name, params, inputs, outputs)) in kinds.into_iter().enumerate() {
+    // bundle は後で (中のノードの種類がこのファイルのものか、ノードを全部作ってから確かめる)
+    let mut bundles = vec![];
+    for (index, e) in kinds.into_iter().enumerate() {
+        if let Some(p) = prefix
+            && !e
+                .name
+                .strip_prefix(p)
+                .is_some_and(crate::plugins::valid_part)
+        {
+            return Err(format!(
+                "'{}' は名前が `{p}名前` (名前は英小文字・数字・_・-) ではありません",
+                e.name
+            ));
+        }
+        if e.form == Form::Bundle {
+            bundles.push(e);
+            continue;
+        }
+        let Entry {
+            form,
+            name,
+            params,
+            inputs,
+            outputs,
+            ..
+        } = e;
         // ノードの出来事の欄 (MAX_EVENTS) に 1 ブロックの set・control が入る数のパラメータまで
         let nums = params
             .iter()
@@ -241,13 +310,6 @@ pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, Stri
             return Err(format!(
                 "'{name}' の数値のパラメータは {} 個までにしてください",
                 MAX_EVENTS / (MAX_BLOCK / CTRL) - 1
-            ));
-        }
-        if let Some(p) = prefix
-            && !name.strip_prefix(p).is_some_and(crate::plugins::valid_part)
-        {
-            return Err(format!(
-                "'{name}' は名前が `{p}名前` (名前は英小文字・数字・_・-) ではありません"
             ));
         }
         let k = WasmKind {
@@ -262,8 +324,30 @@ pub(crate) fn load(bytes: &[u8], prefix: Option<&str>) -> Result<Vec<Kind>, Stri
         out.push(match form {
             Form::Fx => Kind::Fx(k),
             Form::Inst => Kind::Inst(k),
-            Form::Node => Kind::Node(k),
+            _ => Kind::Node(k),
         });
+    }
+    // bundle の中のノード・まとめたノードは、このファイルのノードの種類だけ
+    let nodes: Vec<&dyn NodeKind> = out
+        .iter()
+        .filter_map(|k| match k {
+            Kind::Node(n) => Some(*n),
+            _ => None,
+        })
+        .collect();
+    for e in bundles {
+        let b = BundleDesc {
+            name: Box::leak(e.name.into()),
+            params: Box::leak(e.params.into_boxed_slice()),
+            inputs: Box::leak(e.inputs.into_boxed_slice()),
+            outputs: Box::leak(e.outputs.into_boxed_slice()),
+            nodes: Box::leak(e.nodes.into_boxed_slice()),
+            wires: Box::leak(e.wires.into_boxed_slice()),
+            slots: Box::leak(e.slots.into_boxed_slice()),
+            fast: e.fast,
+        };
+        b.check(&nodes)?;
+        out.push(Kind::Bundle(Box::leak(Box::new(b))));
     }
     Ok(out)
 }

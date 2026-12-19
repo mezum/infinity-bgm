@@ -490,12 +490,119 @@ pub fn port_sizes(p: &ParamMap, ports: &[PortDesc]) -> Result<(usize, usize), St
     Ok((ch, ev))
 }
 
+/// bundle の差し込み口 (docs/node_graph.md 4.14): 譜面が bundle の `in:` の `port` にノードを指すと、中のノード `node` の代わりにそのノードを置く
+/// (中の配線のうち `node` につながるものは、指したノードにつながる)
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Slot {
+    pub port: &'static str,
+    pub node: &'static str,
+}
+
+/// bundle のひな形 (docs/node_graph.md 4.14)。譜面では 1 つのノード (`type: name`) として置き、本体が配線の確定の前に中のノードへ展開する。
+/// 中のノードはふつうのノードとして描く (本体は bundle を特別に扱わない)
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BundleDesc {
+    /// 譜面の `type:` に書く名前。第三者は `作者/名前`
+    pub name: &'static str,
+    /// 外から見えるパラメータ。値とオートメーションは、同じ名前・同じ型のパラメータを持つ中のノード (と `fast`) へ配る
+    pub params: &'static [ParamDesc],
+    /// 外向きの入力・出力 (番号の長さは `Count::Fixed`)
+    pub inputs: &'static [PortDesc],
+    pub outputs: &'static [PortDesc],
+    /// 中のノード (中の ID, 種類の名前)。種類は同じプラグインが [`Registry::add_node`] で登録したもの。中の ID に `in`・`out` は使えない
+    pub nodes: &'static [(&'static str, &'static str)],
+    /// 中の配線 (つなぐ先, 相手)。つなぐ先は `中のID:入力ポート` か `out:外向きの出力`、相手は `中のID:出力` (`[番号]` 可) か `in:外向きの入力`
+    pub wires: &'static [(&'static str, &'static str)],
+    pub slots: &'static [Slot],
+    /// まとめたノードの種類 (展開した形と 1 ビット同じ音を出すもの。入力・出力の宣言は bundle と同じ)。
+    /// 差し込み口が全部空なら、本体は展開せずにこれ 1 つを置く
+    pub fast: Option<&'static str>,
+}
+
+impl BundleDesc {
+    /// ひな形の検査 (`kinds` は同じプラグインが登録したノードの種類)
+    pub fn check(&self, kinds: &[&dyn NodeKind]) -> Result<(), String> {
+        let name = self.name;
+        let kind = |k: &str| {
+            kinds.iter().find(|x| x.name() == k).ok_or_else(|| {
+                format!(
+                    "bundle '{name}': 種類 '{k}' は同じプラグインのノードとして登録されていません"
+                )
+            })
+        };
+        let ids: Vec<&str> = self.nodes.iter().map(|n| n.0).collect();
+        for (i, (id, k)) in self.nodes.iter().enumerate() {
+            kind(k)?;
+            if matches!(*id, "in" | "out") || ids[..i].contains(id) || id.is_empty() {
+                return Err(format!(
+                    "bundle '{name}': 中の ID '{id}' は使えません (空・in・out・重複)"
+                ));
+            }
+        }
+        let ins = |p: &str| self.inputs.iter().any(|d| d.name == p);
+        let outs = |p: &str| self.outputs.iter().any(|d| d.name == p);
+        for (to, from) in self.wires {
+            let bad = || format!("bundle '{name}': 配線 ({to}, {from}) が読めません");
+            let (tn, tp) = to.split_once(':').ok_or_else(bad)?;
+            let (fnode, fp) = from.split_once(':').ok_or_else(bad)?;
+            let fp = fp.split('[').next().unwrap_or("");
+            let to_ok = if tn == "out" {
+                outs(tp)
+            } else {
+                ids.contains(&tn)
+            };
+            let from_ok = if fnode == "in" {
+                ins(fp)
+            } else {
+                ids.contains(&fnode)
+            };
+            if !to_ok || !from_ok || tp.is_empty() || fp.is_empty() {
+                return Err(bad());
+            }
+        }
+        for s in self.slots {
+            if !ids.contains(&s.node)
+                || ins(s.port)
+                || self.slots.iter().filter(|x| x.port == s.port).count() > 1
+            {
+                return Err(format!(
+                    "bundle '{name}': 差し込み口 '{}' (中のノード '{}') が読めません",
+                    s.port, s.node
+                ));
+            }
+        }
+        if self.nodes.len() <= self.slots.len() {
+            return Err(format!(
+                "bundle '{name}': 差し込み口でない中のノードが要ります"
+            ));
+        }
+        for p in self.inputs.iter().chain(self.outputs) {
+            if !matches!(p.count, Count::Fixed(1)) {
+                return Err(format!(
+                    "bundle '{name}': 外向きのポート '{}' の番号の長さは 1 にしてください",
+                    p.name
+                ));
+            }
+        }
+        if let Some(f) = self.fast {
+            let k = kind(f)?;
+            if k.inputs() != self.inputs || k.outputs() != self.outputs {
+                return Err(format!(
+                    "bundle '{name}': まとめたノード '{f}' の入力・出力の宣言が bundle と違います"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// 名前で引く登録簿。プラグインのクレートは `pub fn register(r: &mut Registry) -> Result<(), String>` を公開する
 #[derive(Default)]
 pub struct Registry {
     effects: Vec<&'static dyn EffectKind>,
     instruments: Vec<&'static dyn InstrumentKind>,
     nodes: Vec<&'static dyn NodeKind>,
+    bundles: Vec<&'static BundleDesc>,
     transitions: Vec<&'static dyn dj::TransitionKind>,
 }
 
@@ -556,6 +663,26 @@ impl Registry {
     /// 登録順
     pub fn nodes(&self) -> impl Iterator<Item = &'static dyn NodeKind> + '_ {
         self.nodes.iter().copied()
+    }
+
+    /// bundle のひな形 (中のノード・まとめたノードの種類は先に [`Registry::add_node`] で登録しておく)。
+    /// 同じ名前の二重登録 (ノードの名前とも) はエラー
+    pub fn add_bundle(&mut self, b: &'static BundleDesc) -> Result<(), String> {
+        if self.bundle(b.name).is_some() || self.node(b.name).is_some() {
+            return Err(format!("bundle '{}' は登録済みです", b.name));
+        }
+        b.check(&self.nodes)?;
+        self.bundles.push(b);
+        Ok(())
+    }
+
+    pub fn bundle(&self, name: &str) -> Option<&'static BundleDesc> {
+        self.bundles.iter().copied().find(|k| k.name == name)
+    }
+
+    /// 登録順
+    pub fn bundles(&self) -> impl Iterator<Item = &'static BundleDesc> + '_ {
+        self.bundles.iter().copied()
     }
 
     /// 同じ名前の二重登録はエラー (後勝ちにしない)
@@ -625,6 +752,36 @@ mod tests {
                 "set 2 1",
                 "process 296 10"
             ]
+        );
+    }
+
+    /// bundle の登録: 中のノードの種類は同じ登録簿 (= 同じプラグイン) に先に登録したものだけ。配線の書式も確かめる
+    #[test]
+    fn bundle_needs_own_kinds() {
+        static B: BundleDesc = BundleDesc {
+            name: "me/pk/b",
+            params: &[],
+            inputs: &[],
+            outputs: &[],
+            nodes: &[("a", "other/pk/n")],
+            wires: &[],
+            slots: &[],
+            fast: None,
+        };
+        let e = Registry::new().add_bundle(&B).unwrap_err();
+        assert_eq!(
+            e,
+            "bundle 'me/pk/b': 種類 'other/pk/n' は同じプラグインのノードとして登録されていません"
+        );
+        static W: BundleDesc = BundleDesc {
+            nodes: &[],
+            wires: &[("x:audio", "in:audio")],
+            ..B
+        };
+        assert!(
+            W.check(&[])
+                .unwrap_err()
+                .contains("配線 (x:audio, in:audio) が読めません")
         );
     }
 }

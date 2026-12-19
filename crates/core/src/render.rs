@@ -2384,4 +2384,139 @@ nodes:
             eprintln!("{threads} スレッド: 置き場 {m}");
         }
     }
+
+    /// bundle の譜面 (`{IN}` を入れ替えて使う)。見本のプラグインの `example/basic/amps` (音量 3 段、真ん中が差し込み口 `mid`)
+    const BUNDLE: &str = r#"title: t
+genre: pianohouse
+bars: 2
+tempo: [{at: 1, bpm: 120.0}]
+key: [{at: 1, root: C, scale: major}]
+clips: {"n": {notes: "1 3 5"}, e: {env: 0=0.5 8=1.5}}
+nodes:
+- {id: a, group: a, type: track, clips: [{clip: "n", at: 1}, {clip: e, at: 1, out: lv}]}
+- {id: a/inst, group: a, type: synth, in: {notes: a}}
+{IN}
+"#;
+
+    /// bundle の譜面を描く: (PCM, 確定した配線のノードの ID)。`expand` なら必ず展開する (`IBGM_EXPAND=1` と同じ)
+    fn bundle_pcm(
+        nodes: &str,
+        chunk: usize,
+        threads: usize,
+        expand: bool,
+    ) -> Result<(Vec<f32>, Vec<String>), String> {
+        let s = Score::from_yaml(&BUNDLE.replace("{IN}", nodes))?;
+        crate::bundle::FORCE.with(|f| f.set(expand));
+        let r = Renderer::with_chunk(&s, chunk);
+        crate::bundle::FORCE.with(|f| f.set(false));
+        let mut r = r?;
+        r.set_threads(threads, || {});
+        let mut pcm = vec![0.0; r.total_frames() as usize * 2];
+        r.render_block(&mut pcm);
+        Ok((pcm, r.graph.ids().to_vec()))
+    }
+
+    /// bundle: 差し込み口が空ならまとめたノード 1 つ、必ず展開させても 1 ビット同じ (パラメータとオートメーションを中のノードへ配る)。
+    /// 展開した形はチャンクの長さ・スレッド数でも変わらない。譜面に中のノードを手で並べたものとも同じ
+    #[test]
+    fn bundle_fast_and_expanded_match() {
+        let p = "- {id: p, group: a, type: example/basic/amps, gain: 0.7, in: {audio: a/inst}, auto: {gain: \"a:lv\"}}
+- {id: out, group: a, type: renderer, in: {audio: p}}";
+        let (fast, ids) = bundle_pcm(p, SEG, 1, false).unwrap();
+        assert!(ids.iter().any(|x| x == "p") && !ids.iter().any(|x| x.starts_with("p#")));
+        assert!(fast.iter().any(|x| *x != 0.0));
+        let (full, ids) = bundle_pcm(p, SEG, 1, true).unwrap();
+        assert!(
+            ["p#a", "p#mid", "p#b"]
+                .iter()
+                .all(|x| ids.iter().any(|y| y == x))
+        );
+        assert!(full == fast, "展開した形とまとめた形が違う");
+        for (chunk, threads) in [(MAX_BLOCK, 1), (3 * MAX_BLOCK, 3)] {
+            assert!(
+                bundle_pcm(p, chunk, threads, true).unwrap().0 == fast,
+                "{chunk} {threads}"
+            );
+        }
+        let hand = "- {id: h1, group: a, type: example/basic/amp, gain: 0.7, in: {audio: a/inst}, auto: {gain: \"a:lv\"}}
+- {id: h2, group: a, type: example/basic/amp, gain: 0.7, in: {audio: h1}, auto: {gain: \"a:lv\"}}
+- {id: h3, group: a, type: example/basic/amp, gain: 0.7, in: {audio: h2}, auto: {gain: \"a:lv\"}}
+- {id: out, group: a, type: renderer, in: {audio: h3}}";
+        assert!(bundle_pcm(hand, SEG, 1, false).unwrap().0 == fast);
+        // 書き出しと読み直しで同じ譜面
+        let s = Score::from_yaml(&BUNDLE.replace("{IN}", p)).unwrap();
+        assert_eq!(Score::from_yaml(&s.to_yaml().unwrap()).unwrap(), s);
+    }
+
+    /// 差し込み口に指したノードが中のノードの代わりに入る。遅れのあるノード (oversample の drive) を差しても、
+    /// 外の素通りの音との揃えは手で並べた配線と 1 ビット同じ。差し込むと必ず展開する
+    #[test]
+    fn bundle_insert_replaces_inner_node() {
+        let p = "- {id: d, group: a, type: drive, oversample: true, amount: 0.8}
+- {id: p, group: a, type: example/basic/amps, gain: 0.7, in: {audio: a/inst, mid: d}}
+- {id: m, group: a, type: mixer, in: [p, a/inst]}
+- {id: out, group: a, type: renderer, in: {audio: m}}";
+        let (got, ids) = bundle_pcm(p, SEG, 1, false).unwrap();
+        assert!(ids.iter().any(|x| x == "p#a") && !ids.iter().any(|x| x == "p#mid"));
+        let hand = "- {id: h1, group: a, type: example/basic/amp, gain: 0.7, in: {audio: a/inst}}
+- {id: d, group: a, type: drive, oversample: true, amount: 0.8, in: {audio: h1}}
+- {id: h3, group: a, type: example/basic/amp, gain: 0.7, in: {audio: d}}
+- {id: m, group: a, type: mixer, in: [h3, a/inst]}
+- {id: out, group: a, type: renderer, in: {audio: m}}";
+        let want = bundle_pcm(hand, SEG, 1, false).unwrap().0;
+        assert!(got.iter().any(|x| *x != 0.0) && got == want);
+        assert!(bundle_pcm(p, MAX_BLOCK, 3, true).unwrap().0 == want);
+    }
+
+    /// bundle のエラー: 差し込み口に形の合わないノード・in: を書いたノード、知らない差し込み口、2 つの差し込み口、
+    /// 知らない出力・パラメータ、循環 (中の ID で道を示す)
+    #[test]
+    fn bundle_errors() {
+        let e = |nodes: &str| bundle_pcm(nodes, SEG, 1, false).unwrap_err();
+        let out = "\n- {id: out, group: a, type: renderer, in: {audio: p}}";
+        let cases = [
+            (
+                "- {id: v, group: a, type: voices, voices: 2}
+- {id: p, group: a, type: example/basic/amps, in: {audio: a/inst, mid: v}}",
+                "nodes[3] (p).in.mid: 'v' (voices) は差し込み口 mid の形ではありません (入力 audio、出力 audio が要ります)",
+            ),
+            (
+                "- {id: d, group: a, type: drive, in: {audio: a/inst}}
+- {id: p, group: a, type: example/basic/amps, in: {audio: a/inst, mid: d}}",
+                "nodes[2] (d).in.audio: 差し込まれたノードの入力は p がつなぎます。in: を消してください",
+            ),
+            (
+                "- {id: d, group: a, type: drive}
+- {id: p, group: a, type: example/basic/amps, in: {audio: a/inst, osc: d}}",
+                "nodes[3] (p).in: ポート 'osc' はありません (入力: audio、差し込み口: mid)",
+            ),
+            (
+                "- {id: d, group: a, type: drive}
+- {id: q, group: a, type: example/basic/amps, in: {audio: a/inst, mid: d}}
+- {id: p, group: a, type: example/basic/amps, in: {audio: q, mid: d}}",
+                "'d' は q と p の両方に差し込まれています (1 つにしてください)",
+            ),
+            (
+                "- {id: p, group: a, type: example/basic/amps, in: {audio: a/inst}, auto: {drive: \"a:lv\"}}",
+                "nodes[2] (p).auto.drive: example/basic/amps に数値のパラメータ 'drive' はありません",
+            ),
+            (
+                "- {id: d, group: a, type: drive}
+- {id: p, group: a, type: example/basic/amps, in: {audio: d, mid: d}}",
+                "配線が循環しています: d → p#a → d",
+            ),
+        ];
+        for (nodes, want) in cases {
+            let got = e(&format!("{nodes}{out}"));
+            assert!(got.contains(want), "{got}\n期待: {want}");
+        }
+        let got = e(
+            "- {id: p, group: a, type: example/basic/amps, in: {audio: a/inst, mid: a/inst}}
+- {id: out, group: a, type: renderer, in: {audio: \"p:wet\"}}",
+        );
+        assert!(
+            got.contains("nodes[3] (out).in.audio: 'p' に出力 'wet' はありません (出力: audio)"),
+            "{got}"
+        );
+    }
 }

@@ -70,6 +70,7 @@ macro_rules! serialize_non_default {
 }
 
 /// 作曲のまとまり (配線にする前の譜面。docs/node_graph.md 8.1)
+mod bundle;
 pub mod draft;
 pub mod fx;
 /// 配線のエンジンとノード (docs/node_graph.md)

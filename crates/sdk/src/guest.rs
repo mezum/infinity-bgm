@@ -29,7 +29,9 @@
 //! マニフェスト (UTF-8、1 行 1 項目、タブ区切り):
 //! `sdk <版>` / `effect <名前>` / `instrument <名前>` / `node <名前>` /
 //! `param <名前> <num|int|bool|text|choice> <既定値> [<選択肢>…]` / `in <名前> <value2|value1|events> <番号の長さ|param:名前> [required]`
-//! / `out <名前> …` (param・in・out は直前の種類のもの。effect の in は `audio`・数値のパラメータのほかの入力ポート。out は node だけ)
+//! / `out <名前> …` (param・in・out は直前の種類のもの。effect の in は `audio`・数値のパラメータのほかの入力ポート。out は node・bundle だけ)
+//! / `bundle <名前>` (種類の番号を取らない。`param`・`in`・`out` と、`bnode <中のID> <種類>`・`bwire <つなぐ先> <相手>`・
+//! `bslot <ポート> <中のID>`・`bfast <種類>` が続く。[`crate::BundleDesc`])
 
 use crate::{
     BlockEvent, Channels, Count, Ctx, Effect, Instrument, MAX_BLOCK, Node, NodeIo, Param,
@@ -193,6 +195,25 @@ pub fn init(register: fn(&mut Registry) -> Result<(), String>) -> u64 {
         m.push_str(&port_lines("in", k.inputs()));
         m.push_str(&port_lines("out", k.outputs()));
         kinds += 1;
+    }
+    // bundle は作るものではない (本体が中のノードへ展開する) ので、種類の番号を取らない
+    for b in reg.bundles() {
+        m.push_str(&format!("bundle\t{}\n", b.name));
+        param_lines(&mut m, b.params);
+        m.push_str(&port_lines("in", b.inputs));
+        m.push_str(&port_lines("out", b.outputs));
+        for (id, k) in b.nodes {
+            m.push_str(&format!("bnode\t{id}\t{k}\n"));
+        }
+        for (to, from) in b.wires {
+            m.push_str(&format!("bwire\t{to}\t{from}\n"));
+        }
+        for s in b.slots {
+            m.push_str(&format!("bslot\t{}\t{}\n", s.port, s.node));
+        }
+        if let Some(f) = b.fast {
+            m.push_str(&format!("bfast\t{f}\n"));
+        }
     }
     let ctx = Ctx {
         sr: 48_000.0,
