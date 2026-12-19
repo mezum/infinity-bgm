@@ -216,6 +216,11 @@ pub(crate) fn valid_part(s: &str) -> bool {
             .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'_' || c == b'-')
 }
 
+/// 第三者の種類の名前 (`作者名/プラグイン名/名前`)。組み込みは接頭辞なしか、組み込みのプラグインの中の名前 (`synth/ctl` など。`/` は 1 つ)
+pub(crate) fn third_party(name: &str) -> bool {
+    name.matches('/').count() >= 2
+}
+
 /// `dir` の中の項目 (シンボリックリンクは辿らずエラーに。種類は symlink_metadata で見る。Windows のジャンクションも
 /// is_symlink になる)
 fn entries(
@@ -878,6 +883,7 @@ mod tests {
             "example/basic/split",
             "example/basic/amp",
             "example/basic/amp3",
+            "example/basic/sine",
             "example/basic/amps",
         ];
         let gain = include_bytes!("../../../examples/plugins/example/basic/gain.wasm");
@@ -903,7 +909,17 @@ mod tests {
         std::fs::remove_dir_all(&dir2).unwrap();
         assert!(st.errors.is_empty(), "{:?}", st.errors);
         let names: Vec<_> = st.wasm.iter().map(|k| k.name()).collect();
-        assert_eq!(names, [&["eq", "synth"][..], EXAMPLE].concat());
+        // シンセの分けた形のノードと bundle (docs/osc_plugin.md 7.1 の段 3) は、組み込みの音源 synth の後ろ
+        let split = [
+            "synth/whole",
+            "synth/ctl",
+            "synth/osc",
+            "synth/osc2",
+            "synth/sub",
+            "synth/out",
+            "synth/bundle",
+        ];
+        assert_eq!(names, [&["eq", "synth"][..], EXAMPLE, &split].concat());
         // 同じ名前が 2 ファイル
         std::fs::write(dir.join("example/basic/gain2.wasm"), gain).unwrap();
         // フォルダと違う名前・大きすぎ
@@ -914,8 +930,8 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
         let names: Vec<_> = st.wasm.iter().map(|k| k.name()).collect();
         assert_eq!(names, EXAMPLE);
-        // gain2.wasm の 5 つの種類・フォルダと違う名前・大きすぎ
-        assert_eq!(st.errors.len(), 7, "{:?}", st.errors);
+        // gain2.wasm の種類 (見本の全部)・フォルダと違う名前・大きすぎ
+        assert_eq!(st.errors.len(), EXAMPLE.len() + 2, "{:?}", st.errors);
         assert!(
             st.errors
                 .iter()

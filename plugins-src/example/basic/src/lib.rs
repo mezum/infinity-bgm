@@ -4,6 +4,8 @@
 //! - 複数の出力を持つノード (`type: example/basic/split`): 入力の中央 (`mid`) と、音量を番号ごとに変えた写し (`copy[0]`〜)
 //! - bundle (`type: example/basic/amps`): 音量のノード `example/basic/amp` を 3 段 (a → mid → b)。真ん中は差し込み口 `mid`。
 //!   まとめたノードは 3 段を 1 つにした `example/basic/amp3` (同じ順番で掛けるので 1 ビット同じ)
+//! - シンセの差し込み口 (`osc`・`osc2`・`sub`) に指すオシレータ (`type: example/basic/sine`): 声ごと・ユニゾンごとのサイン波。
+//!   口の形は docs/osc_plugin.md 2.3 (入力は位相の増分、出力は声 × 4 本の内側のサンプル)
 
 use ibgm_sdk::{
     BlockEvent, BundleDesc, Channels, Count, Ctx, Effect, EffectKind, Node, NodeIo, NodeKind,
@@ -15,6 +17,7 @@ pub fn register(r: &mut Registry) -> Result<(), String> {
     r.add_node(&Split)?;
     r.add_node(&Amp("example/basic/amp", 1))?;
     r.add_node(&Amp("example/basic/amp3", 3))?;
+    r.add_node(&Sine)?;
     r.add_bundle(&AMPS)
 }
 
@@ -46,6 +49,7 @@ static AMPS: BundleDesc = BundleDesc {
         node: "mid",
     }],
     fast: Some("example/basic/amp3"),
+    inst_seed: false,
 };
 
 /// 音量を `.1` 回掛けるノード (オートメーションは次の制御ブロックから)
@@ -105,6 +109,106 @@ impl Node for AmpRt {
                     x *= self.gain;
                 }
                 io.outs[c][i] = x;
+            }
+        }
+    }
+}
+
+/// サインのオシレータ。`voices`・`lanes` (= 声 × ユニゾン) は bundle がつなぐ相手から決める
+struct Sine;
+
+const fn port(name: &'static str, channels: Channels, count: &'static str) -> PortDesc {
+    PortDesc {
+        name,
+        ty: PortType::Value { channels },
+        count: Count::Param(count),
+        required: false,
+    }
+}
+
+const SINE_IN: &[PortDesc] = &[
+    PortDesc {
+        name: "notes",
+        ty: PortType::Events,
+        count: Count::Param("voices"),
+        required: false,
+    },
+    port("on", Channels::Mono, "voices"),
+    port("inc", Channels::Mono, "lanes"),
+    port("gain", Channels::Stereo, "lanes"),
+];
+const SINE_OUT: &[PortDesc] = &[port("audio", Channels::Stereo, "voices*4")];
+const SINE_PARAMS: &[ParamDesc] = &[
+    ParamDesc {
+        name: "voices",
+        default: Param::Int(1),
+    },
+    ParamDesc {
+        name: "lanes",
+        default: Param::Int(1),
+    },
+];
+
+impl NodeKind for Sine {
+    fn name(&self) -> &str {
+        "example/basic/sine"
+    }
+    fn params(&self) -> &[ParamDesc] {
+        SINE_PARAMS
+    }
+    fn inputs(&self) -> &[PortDesc] {
+        SINE_IN
+    }
+    fn outputs(&self) -> &[PortDesc] {
+        SINE_OUT
+    }
+    fn create(&self, p: &ParamMap, _: f32, _: u32) -> Result<Box<dyn Node>, String> {
+        let (v, l) = (p.int("voices")? as usize, p.int("lanes")? as usize);
+        Ok(Box::new(SineRt {
+            voices: v,
+            phase: vec![0.0; l],
+        }))
+    }
+}
+
+struct SineRt {
+    voices: usize,
+    /// ユニゾンごとの位相 (周期)
+    phase: Vec<f32>,
+}
+
+impl Node for SineRt {
+    fn set(&mut self, _: usize, _: f32) {}
+    /// 内側のサンプル 4 つを出力の 1 サンプルに並べる (声の始まり (`NoteOn` の `legato: false`) で位相を 0 に)
+    fn run(&mut self, io: &mut NodeIo, _: &[(u32, BlockEvent)]) {
+        let (v, l) = (self.voices, self.phase.len());
+        let u = l / v;
+        let (on, inc, gain) = (0, v, v + l);
+        let mut j = vec![0; v];
+        for s in 0..io.n {
+            for vi in 0..v {
+                while let Some(&(at, e)) = io.ev_in[vi].get(j[vi])
+                    && at as usize <= s
+                {
+                    if let BlockEvent::NoteOn { legato: false, .. } = e {
+                        self.phase[vi * u..(vi + 1) * u].fill(0.0);
+                    }
+                    j[vi] += 1;
+                }
+                let sounding = io.ins[on + vi][s] != 0.0;
+                for p in 0..4 {
+                    let (mut x, mut y) = (0.0, 0.0);
+                    for k in vi * u..(vi + 1) * u {
+                        if sounding {
+                            let a = (self.phase[k] * std::f32::consts::TAU).sin();
+                            x += a * io.ins[gain + 2 * k][s];
+                            y += a * io.ins[gain + 2 * k + 1][s];
+                            self.phase[k] = (self.phase[k] + io.ins[inc + k][s]).fract();
+                        }
+                    }
+                    io.outs[(vi * 4 + p) * 2][s] = x;
+                    io.outs[(vi * 4 + p) * 2 + 1][s] = y;
+                }
             }
         }
     }

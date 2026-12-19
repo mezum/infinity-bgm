@@ -63,7 +63,22 @@ pub(crate) fn lower(
     let ex = crate::bundle::expand(&score.nodes, crate::bundle::always_expand())?;
     let mut defs = vec![];
     let mut errs = vec![];
-    let mut insts = 0u32;
+    // 音源の種 (譜面の音源の中で何番目か。音源として数える bundle (`inst_seed`) も数え、その中のノードはみなこの種。N3)
+    let inst_seed: Vec<Option<u32>> = score
+        .nodes
+        .iter()
+        .scan(0u32, |k, n| {
+            let inst = match &n.kind {
+                NodeKind::Inst(_) => true,
+                NodeKind::Bundle(b) => b.desc.inst_seed,
+                _ => false,
+            };
+            *k += inst as u32;
+            Some(inst.then(|| {
+                (score.seed as u32) ^ (score.seed >> 32) as u32 ^ k.wrapping_mul(0x9E37_79B9)
+            }))
+        })
+        .collect();
     for (n, &i) in ex.nodes.iter().zip(&ex.origin) {
         let at = format!("nodes[{i}] ({})", n.id);
         let mut ins: Vec<(String, Ref)> =
@@ -85,10 +100,7 @@ pub(crate) fn lower(
                 lanes: res.lanes(clips, &at)?,
             }),
             NodeKind::Inst(inst) => {
-                insts += 1;
-                let seed = (score.seed as u32)
-                    ^ (score.seed >> 32) as u32
-                    ^ insts.wrapping_mul(0x9E37_79B9);
+                let seed = inst_seed[i].expect("音源");
                 let rt = new_instrument(inst, seed, sr).map_err(|e| format!("{at}: {e}"))?;
                 let params = params(n, &at, |p| param_index(inst, p), &mut errs);
                 Box::new(Inst {
@@ -113,10 +125,16 @@ pub(crate) fn lower(
                 })
             }
             NodeKind::Plugin(p) => {
-                // ponytail: 種は譜面の中の位置から (並べ替えると変わる。音源の N3 と同じ考え。bundle の中のノードは bundle の位置)
-                let seed = (score.seed as u32)
-                    ^ (score.seed >> 32) as u32
-                    ^ (i as u32 + 1).wrapping_mul(0x85EB_CA6B);
+                // ponytail: 種は譜面の中の位置から (並べ替えると変わる。音源の N3 と同じ考え。bundle の中のノードは bundle の位置)。
+                // 音源として数える bundle の中のノードは音源の種 (音源と同じく下位 1 ビットを立てる。差し込んだノードは譜面の位置が別)
+                let seed = match inst_seed[i] {
+                    Some(s) => s | 1,
+                    None => {
+                        (score.seed as u32)
+                            ^ (score.seed >> 32) as u32
+                            ^ (i as u32 + 1).wrapping_mul(0x85EB_CA6B)
+                    }
+                };
                 let k = p.kind;
                 let expand = |ports: &[ibgm_sdk::PortDesc]| -> Result<Vec<(String, Kind)>, String> {
                     let mut v = vec![];
@@ -150,7 +168,7 @@ pub(crate) fn lower(
                     ins: ins_,
                     outs,
                     params,
-                    guard: k.name().contains('/'),
+                    guard: crate::plugins::third_party(k.name()),
                     warned: false,
                     ev: vec![],
                 })
@@ -218,6 +236,7 @@ pub(crate) fn lower(
         ins.extend(autos);
         defs.push(NodeDef {
             id: n.id.clone(),
+            at: i,
             node,
             ins,
         });
@@ -237,11 +256,19 @@ pub(crate) fn lower(
         };
         if !x.ins.iter().all(has_in) || !x.outs.iter().all(has_out) {
             let b = &score.nodes[x.bundle];
+            // 番号ごとのポート (`inc[0]`・`inc[1]`…) は名前 1 つにまとめる
             let list = |v: Vec<String>| {
-                if v.is_empty() {
+                let mut b: Vec<String> = vec![];
+                for x in v {
+                    let x = x.split('[').next().unwrap_or("").to_string();
+                    if !b.contains(&x) {
+                        b.push(x);
+                    }
+                }
+                if b.is_empty() {
                     "無し".into()
                 } else {
-                    v.join("・")
+                    b.join("・")
                 }
             };
             let outs = x.outs.iter().map(|(o, k)| {

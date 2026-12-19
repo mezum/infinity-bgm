@@ -1590,7 +1590,7 @@ dependencies = [
 
 [[package]]
 name = "ibgm-sdk"
-version = "0.4.0"
+version = "0.5.0"
 
 [[package]]
 name = "ibgm-transitions"

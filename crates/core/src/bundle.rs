@@ -6,9 +6,14 @@
 //! - 並び: bundle の位置に最初の中のノード、ほかは末尾 (bundle でないノードの番号は譜面のまま)。グループ・種 (位置) は bundle のもの。
 //! - パラメータとオートメーションは、同じ名前・同じ型のパラメータを持つ中のノード (とまとめたノード) へ配る。
 //! - 外から bundle の出力を指す参照は、中の配線の相手に付け替える。
+//! - 中の配線の相手が番号の長さ 1 でないポートで `[番号]` を書いていなければ、番号ごとにつなぐ (`p[j] ← 相手[j]`)。
+//!   つなぐ先のポートの長さが整数のパラメータ 1 つ (`voices` など) なら、そのパラメータを相手の長さにする
+//!   (差し込んだオシレータが声の数・ユニゾンの数を知るため)。差し込んだ登録簿のノードが宣言していない入力はつながない。
+//! - 音源のシンセ (`type: synth`) は、差し込み口 (`osc`・`osc2`・`sub`) に指したとき (と `IBGM_EXPAND=1`) だけ bundle
+//!   `synth/bundle` に置き換える (差し込むと内側は 4 倍のレート。docs/osc_plugin.md O14)。それ以外は今の音源のまま。
 
-use crate::score::{Node, NodeKind, PluginNode, PortRef};
-use ibgm_sdk::{Param, ParamDesc, ParamMap};
+use crate::score::{BundleNode, Instrument, Node, NodeKind, PluginNode, PortRef};
+use ibgm_sdk::{Count, Param, ParamDesc, ParamMap, Value};
 use std::collections::HashMap;
 
 /// 展開した譜面のノード
@@ -60,10 +65,48 @@ fn share(desc: &[ParamDesc], from: &ParamMap) -> ParamMap {
     p
 }
 
+/// シンセを分けた bundle の名前
+pub(crate) const SYNTH_BUNDLE: &str = "synth/bundle";
+
+/// 音源のシンセを bundle `synth/bundle` に置き換える (差し込み口に指したときか force。差し込んだら 4 倍のレート)
+fn synth_bundle(n: &Node, force: bool) -> Result<Option<Node>, String> {
+    let NodeKind::Inst(Instrument::Synth(p)) = &n.kind else {
+        return Ok(None);
+    };
+    let Some(desc) = crate::fx::registry().bundle(SYNTH_BUNDLE) else {
+        return Ok(None);
+    };
+    let filled = n
+        .ins
+        .iter()
+        .any(|(k, _)| desc.slots.iter().any(|s| s.port == k));
+    if !filled && !force {
+        return Ok(None);
+    }
+    let mut params = crate::synth::synth_map(p)?;
+    if filled && let Some(x) = params.0.iter_mut().find(|x| x.0 == "oversample") {
+        x.1 = Value::Bool(true);
+    }
+    Ok(Some(Node {
+        kind: NodeKind::Bundle(BundleNode { desc, params }),
+        ..n.clone()
+    }))
+}
+
 /// 譜面のノードの bundle を展開する (`force` ならまとめたノードを使わない)
 pub(crate) fn expand(src: &[Node], force: bool) -> Result<Expanded, String> {
     let reg = crate::fx::registry();
     let mut errs = vec![];
+    let conv: Vec<Node> = src
+        .iter()
+        .enumerate()
+        .map(|(i, n)| {
+            synth_bundle(n, force)
+                .map(|x| x.unwrap_or_else(|| n.clone()))
+                .map_err(|e| format!("nodes[{i}] ({}): {e}", n.id))
+        })
+        .collect::<Result<_, _>>()?;
+    let src = &conv[..];
     let mut nodes: Vec<Node> = src.to_vec();
     let mut origin: Vec<usize> = (0..src.len()).collect();
     let mut inserts: Vec<Insert> = vec![];
@@ -193,6 +236,8 @@ pub(crate) fn expand(src: &[Node], force: bool) -> Result<Expanded, String> {
         let mut out_map: HashMap<&str, PortRef> = HashMap::new();
         for &(to, from) in d.wires {
             let (fnode, fport) = from.split_once(':').unwrap_or_default();
+            // 番号ごとにつなぐときの長さ (相手が番号の長さ 1 でないポートで、`[番号]` を書いていない)
+            let mut many = None;
             // 相手の並び (ポートの後ろ, 相手)。外向きの入力はチャンネルごとに書いたものがあれば全部
             let srcs: Vec<(&str, PortRef)> = if fnode == "in" {
                 ext.iter()
@@ -202,9 +247,22 @@ pub(crate) fn expand(src: &[Node], force: bool) -> Result<Expanded, String> {
             } else {
                 let mut r = PortRef::parse(from).map_err(|e| format!("{at}: {e}"))?;
                 r.node = id_of(fnode);
+                let s = match filled.get(fnode) {
+                    Some(&j) => &nodes[j],
+                    None => &made[pos[fnode]],
+                };
+                if !fport.contains('[')
+                    && let NodeKind::Plugin(p) = &s.kind
+                    && let Some(o) = p.kind.outputs().iter().find(|o| Some(o.name) == r.out.as_deref())
+                    && o.count != Count::Fixed(1)
+                {
+                    many = Some(ibgm_sdk::count(&p.params, o).map_err(|e| format!("{at}: {} {e}", s.id))?);
+                }
                 if let Some(&j) = filled.get(fnode) {
                     let x = inserts.iter_mut().rfind(|x| x.node == j).unwrap();
-                    x.outs.push((r.out.clone().unwrap_or_default(), r.index));
+                    for k in 0..many.unwrap_or(1) {
+                        x.outs.push((r.out.clone().unwrap_or_default(), r.index + k));
+                    }
                 }
                 vec![("", r)]
             };
@@ -223,21 +281,67 @@ pub(crate) fn expand(src: &[Node], force: bool) -> Result<Expanded, String> {
             }
             let dst = match filled.get(tnode) {
                 Some(&j) => {
-                    let own = |p: &String| *p == tport || p.starts_with(&format!("{tport}."));
+                    let own = |p: &String| {
+                        *p == tport
+                            || p.starts_with(&format!("{tport}."))
+                            || p.starts_with(&format!("{tport}["))
+                    };
                     if src[j].ins.iter().any(|(p, _)| own(p)) {
                         errs.push(format!(
                             "nodes[{j}] ({}).in.{tport}: 差し込まれたノードの入力は {} がつなぎます。in: を消してください",
                             src[j].id, n.id
                         ));
                     }
-                    let x = inserts.iter_mut().rfind(|x| x.node == j).unwrap();
-                    x.ins.push(tport.to_string());
                     &mut nodes[j]
                 }
                 None => &mut made[pos[tnode]],
             };
+            // 差し込んだノード (登録簿のノード) が宣言していない入力はつながない (オシレータは使わない入力を宣言しなくてよい)
+            if filled.contains_key(tnode)
+                && let NodeKind::Plugin(p) = &dst.kind
+                && !p.kind.inputs().iter().any(|d| d.name == tport)
+                && crate::fx::num_index(p.kind.params(), tport).is_none()
+            {
+                continue;
+            }
+            let names: Vec<String> = match many {
+                None => vec![tport.to_string()],
+                Some(k) => {
+                    // つなぐ先のポートの宣言 (長さが整数のパラメータ 1 つなら、相手の長さに合わせる)
+                    let fixed = match &mut dst.kind {
+                        NodeKind::Plugin(p) => {
+                            let d = p.kind.inputs().iter().find(|d| d.name == tport);
+                            if let Some(&Count::Param(c)) = d.map(|d| &d.count)
+                                && !c.contains('*')
+                                && let Some(x) = p.params.0.iter_mut().find(|x| x.0 == c)
+                                && let Value::Int(v) = &mut x.1
+                            {
+                                *v = k as i64;
+                            }
+                            d.is_some_and(|d| d.count == Count::Fixed(1))
+                        }
+                        _ => false,
+                    };
+                    (0..k)
+                        .map(|j| match fixed {
+                            true => tport.to_string(),
+                            false => format!("{tport}[{j}]"),
+                        })
+                        .collect()
+                }
+            };
+            if let Some(&j) = filled.get(tnode) {
+                let x = inserts.iter_mut().rfind(|x| x.node == j).unwrap();
+                x.ins.extend(names.iter().cloned());
+            }
             for (sfx, r) in srcs {
-                dst.ins.push((format!("{tport}{sfx}"), r));
+                for (k, name) in names.iter().enumerate() {
+                    let r = PortRef {
+                        index: r.index + k as u32,
+                        ..r.clone()
+                    };
+                    dst.ins.push((format!("{name}{sfx}"), r));
+                }
             }
         }
         let mut made = made.into_iter();

@@ -1223,6 +1223,7 @@ mod tests {
             }
             defs.push(NodeDef {
                 id: "bass/late".into(),
+                at: defs.len(),
                 node: Box::new(Late(vec![[0.0; 2]; 2000], 0)),
                 ins: vec![("audio".into(), Ref::to("bass/inst"))],
             });
@@ -2466,6 +2467,148 @@ nodes:
         let want = bundle_pcm(hand, SEG, 1, false).unwrap().0;
         assert!(got.iter().any(|x| *x != 0.0) && got == want);
         assert!(bundle_pcm(p, MAX_BLOCK, 3, true).unwrap().0 == want);
+    }
+
+    /// シンセを分けた bundle (`synth/bundle`) の譜面。`{SYNTH}` はシンセ、`{IN}` はその後ろのノード
+    const SYNTH_BUNDLE: &str = r#"title: t
+genre: pianohouse
+bars: 2
+tempo: [{at: 1, bpm: 120.0}]
+key: [{at: 1, root: C, scale: major}]
+clips: {"n": {notes: "[1 3 5 7]:4 [2 4 6]:8 [1 5]:8 3:16 5:16 .:8 [1 3 5 7 9 11 13]:2 8:4"}, e: {env: 0=0.5 8=1.5}}
+nodes:
+- {id: a, group: a, type: track, clips: [{clip: "n", at: 1}, {clip: e, at: 1, out: lv}]}
+- {id: a/inst, group: a, in: {notes: a}, {SYNTH}}
+{IN}
+- {id: out, group: a, type: renderer, in: {audio: a/inst}}
+"#;
+
+    /// シンセの譜面を描く: (PCM, 確定した配線のノードの ID, (置き場の数, 出力のチャンネルの合計, チャンクの長さ))
+    #[allow(clippy::type_complexity)]
+    fn synth_pcm(
+        synth: &str,
+        nodes: &str,
+        chunk: usize,
+        threads: usize,
+        expand: bool,
+    ) -> Result<(Vec<f32>, Vec<String>, (usize, usize, usize)), String> {
+        let y = SYNTH_BUNDLE.replace("{SYNTH}", synth).replace("{IN}", nodes);
+        let s = Score::from_yaml(&y)?;
+        crate::bundle::FORCE.with(|f| f.set(expand));
+        let r = Renderer::with_chunk(&s, chunk);
+        crate::bundle::FORCE.with(|f| f.set(false));
+        let mut r = r?;
+        r.set_threads(threads, || {});
+        let mut pcm = vec![0.0; r.total_frames() as usize * 2];
+        r.render_block(&mut pcm);
+        let g = &r.graph;
+        Ok((pcm, g.ids().to_vec(), (g.buffers(), g.total_chans(), g.chunk())))
+    }
+
+    /// シンセの機能を一通り使った音色 (ユニゾン・osc2・サブ・FM・ノイズ・フィルタの全部の型・歪みの 4 倍・グライド・
+    /// 声の奪い合い・LFO・ステップ・量子化・変調)
+    const SYNTHS: &[&str] = &[
+        "type: synth, voices: 3, unison: 7, detune: 0.3, uni_taper: 0.5, osc2_level: 0.4, osc2: square, osc2_pitch: 7, osc2_pan: 0.3, osc2_decay: 0.2, sub: 0.5, sub_wave: square, sub_decay: 0.3, noise: 0.08, noise_decay: 0.1, noise_floor: 0.2, filter: {mode: lp, cutoff: 1500, reso: 0.5, env: 2, lfo_depth: 0.5, drive: 1.2}, lfo1: {rate: 3, delay: 0.05}, lfo2: {rate: 7, wave: random}, env2: {attack: 0.01, decay: 0.2}, step: {values: [0.5, -0.5, 1, 0]}, mods: [{src: lfo1, dst: pitch, depth: 0.2}, {src: lfo2, dst: pan, depth: 0.5}, {src: env2, dst: pw, depth: 0.3}, {src: step, dst: reso, depth: 0.5}, {src: velocity, dst: amp, depth: -0.3}, {src: random, dst: decay, depth: 0.5}, {src: env2, dst: detune, depth: 0.8}]",
+        "type: synth, osc: fm, fm_ratio: 2, fm_index: 3, voices: 2, filter: {mode: comb, cutoff: 400, reso: 0.7}, oversample: true, mods: [{src: env2, dst: fm, depth: 2}], auto: {fm_ratio: \"a:lv\"}",
+        "type: synth, osc: pulse, pw_steps: 8, voices: 1, glide: 0.08, unison: 3, filter: {mode: formant, vowel: 1.5}, osc_bits: 6, env_bits: 4, mods: [{src: step, dst: vowel, depth: 1}], step: {values: [0, 1, 2]}",
+        "type: synth, osc: ks, voices: 2, filter: {mode: hp, cutoff: 300}, mods: [{src: keytrack, dst: cutoff, depth: 1}], auto: {filter.cutoff: \"a:lv\"}",
+        "type: synth, osc: triangle, unison: 2, osc2_level: 0.5, osc2: noise, sub: 0.4, sub_wave: lfsr, filter: {mode: bp, cutoff: 900}",
+        "type: synth, osc: saw, noise: 0.2, filter: {mode: notch, cutoff: 1200}, arp: [0, 4, 7], arp_rate: 12",
+        "type: synth, osc: square, voices: 4, sub: 0.6, filter: {mode: lp24, cutoff: 2000, drive: 0.5}, lfo1: {wave: square, sync: 0.5}, mods: [{src: lfo1, dst: amp, depth: 0.5}]",
+    ];
+
+    /// 音源のシンセを必ず展開させた形 (前半・オシレータ 3 つ・後半の 5 ノード) が、今の音源と 1 ビット同じ。
+    /// チャンクの長さ・スレッド数でも変わらない。`synth/bundle` を直に置いた形 (まとめたノード `synth/whole`) も同じ
+    #[test]
+    fn synth_bundle_matches_instrument() {
+        for (k, syn) in SYNTHS.iter().enumerate() {
+            let (base, ids, _) = synth_pcm(syn, "", SEG, 1, false).unwrap();
+            assert!(base.iter().any(|x| *x != 0.0), "{k}: 無音");
+            assert!(!ids.iter().any(|x| x.contains('#')), "{k}");
+            let (full, ids, _) = synth_pcm(syn, "", SEG, 1, true).unwrap();
+            for x in ["a/inst#ctl", "a/inst#osc", "a/inst#osc2", "a/inst#sub", "a/inst#post"] {
+                assert!(ids.iter().any(|y| y == x), "{k}: {x}");
+            }
+            let at = base.iter().zip(&full).position(|(a, b)| a.to_bits() != b.to_bits());
+            assert_eq!(at, None, "{k}: 展開した形が音源と違う");
+            if k < 2 {
+                for (chunk, threads) in [(MAX_BLOCK, 1), (3 * MAX_BLOCK, 3)] {
+                    let x = synth_pcm(syn, "", chunk, threads, true).unwrap().0;
+                    assert!(x == base, "{k}: {chunk} {threads}");
+                }
+            }
+        }
+        // bundle を直に置く (差し込み口が空なのでまとめたノード。種は音源と同じ)
+        let syn = "type: synth/bundle, voices: 3, unison: 5, osc2_level: 0.3, filter.mode: lp, filter.cutoff: 1500, filter.env: 2";
+        let want = "type: synth, voices: 3, unison: 5, osc2_level: 0.3, filter: {mode: lp, cutoff: 1500, env: 2}";
+        let (got, ids, _) = synth_pcm(syn, "", SEG, 1, false).unwrap();
+        assert!(!ids.iter().any(|x| x.contains('#')));
+        assert!(got == synth_pcm(want, "", SEG, 1, false).unwrap().0);
+        assert!(got == synth_pcm(syn, "", SEG, 1, true).unwrap().0);
+    }
+
+    /// 8 声 × ユニゾン 7 を展開した形も、チャンクの自動の短縮と置き場の使い回しの上で描ける (置き場の数を出す。前半の出力は
+    /// 後半が読むまで、オシレータの出力も後半が読むまで生きているので、使い回せるものはほとんど無い)
+    #[test]
+    fn synth_bundle_large() {
+        let syn = "type: synth, voices: 8, unison: 7, osc2_level: 0.3, sub: 0.3, filter: {mode: lp, cutoff: 3000}";
+        let (base, _, made) = synth_pcm(syn, "", SEG, 1, false).unwrap();
+        let (full, ids, made2) = synth_pcm(syn, "", SEG, 2, true).unwrap();
+        eprintln!(
+            "8 声 × 7: (置き場, 出力のチャンネル, チャンク) まとめた形 {made:?} / 展開した形 {made2:?} (ノード {})",
+            ids.len()
+        );
+        assert!(full == base);
+    }
+
+    /// 差し込み口 (osc・osc2・sub) に見本のサインのオシレータを指すと鳴る (声・ユニゾンの数は bundle がつなぐ相手から決める)。
+    /// 形の合わないノードはエラー
+    #[test]
+    fn synth_bundle_insert() {
+        let syn = "type: synth, voices: 3, unison: 3, osc2_level: 0.5, sub: 0.5, osc2: noise, sub_wave: lfsr";
+        let (base, _, _) = synth_pcm(syn, "", SEG, 1, false).unwrap();
+        for slot in ["osc", "osc2", "sub"] {
+            let s = syn.replace("type: synth,", &format!("type: synth, in: {{notes: a, {slot}: sin}},"));
+            let s = s.replace("in: {notes: a}, ", "");
+            let y = SYNTH_BUNDLE.replace("- {id: a/inst, group: a, in: {notes: a}, {SYNTH}}", &format!("- {{id: a/inst, group: a, {s}}}"));
+            let y = y.replace("{IN}", "- {id: sin, group: a, type: example/basic/sine}");
+            let sc = Score::from_yaml(&y).unwrap();
+            let mut r = Renderer::with_chunk(&sc, SEG).unwrap();
+            assert!(r.graph.ids().iter().any(|x| x == "sin"), "{slot}");
+            assert!(!r.graph.ids().iter().any(|x| *x == format!("a/inst#{slot}")), "{slot}");
+            let mut pcm = vec![0.0; r.total_frames() as usize * 2];
+            r.render_block(&mut pcm);
+            assert!(pcm.iter().all(|x| x.is_finite()) && pcm != base, "{slot}: 変わらない");
+            if slot != "osc" {
+                // osc2・サブは無音の波形 (noise・lfsr) なので、差し込んだサインの分だけ鳴る
+                let e: f32 = pcm.iter().zip(&base).map(|(a, b)| (a - b).abs()).sum();
+                assert!(e > 1.0, "{slot}: {e}");
+            }
+        }
+        // 組み込みのオシレータのノードを明示して差しても、同じ音 (4 倍のレートの音色どうしで比べる)
+        let syn = "type: synth, voices: 3, unison: 3, osc: pulse, pw_steps: 4, osc2_level: 0.5, osc2: square, osc2_pitch: 5, sub: 0.5, oversample: true";
+        let (base, _, _) = synth_pcm(syn, "", SEG, 1, false).unwrap();
+        let ins = "in: {notes: a, osc: o1, osc2: o2, sub: o3}";
+        let y = SYNTH_BUNDLE
+            .replace("in: {notes: a}, {SYNTH}", &format!("{ins}, {syn}"))
+            .replace(
+                "{IN}",
+                "- {id: o1, group: a, type: synth/osc, osc: pulse, pw_steps: 4}
+- {id: o2, group: a, type: synth/osc2, osc2: square}
+- {id: o3, group: a, type: synth/sub}",
+            );
+        let mut r = Renderer::with_chunk(&Score::from_yaml(&y).unwrap(), SEG).unwrap();
+        let mut pcm = vec![0.0; r.total_frames() as usize * 2];
+        r.render_block(&mut pcm);
+        assert!(pcm == base, "組み込みのオシレータを明示して差すと音が変わる");
+        let y = SYNTH_BUNDLE
+            .replace("in: {notes: a}, {SYNTH}", "in: {notes: a, osc: d}, type: synth")
+            .replace("{IN}", "- {id: d, group: a, type: drive}");
+        let e = Score::from_yaml(&y).and_then(|s| Renderer::with_chunk(&s, SEG).map(|_| ())).unwrap_err();
+        assert!(
+            e.contains("nodes[1] (a/inst).in.osc: 'd' (drive) は差し込み口 osc の形ではありません"),
+            "{e}"
+        );
     }
 
     /// bundle のエラー: 差し込み口に形の合わないノード・in: を書いたノード、知らない差し込み口、2 つの差し込み口、
