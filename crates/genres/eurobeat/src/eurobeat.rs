@@ -254,6 +254,8 @@ pub const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)
+        share: Some(&crate::compose::sound::space::ShareDef::STD),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -1401,6 +1403,7 @@ fn orch_layers(s: &mut Draft) {
         fx: bus_fx,
         from: layers.clone(),
         sends: vec![],
+        clips: vec![],
     });
     // 残響: 短めのプレート風 (送りだけを鳴らす)。低い所は濁るので 300 Hz より下は入れず、低域の層も送らない。
     // 打の ORCH_GATE 拍後に duck で落とす (ゲートの代わり。戻りは残響が消えてから)
@@ -1427,6 +1430,7 @@ fn orch_layers(s: &mut Draft) {
                 amount,
             })
             .collect(),
+        clips: vec![],
     });
 }
 

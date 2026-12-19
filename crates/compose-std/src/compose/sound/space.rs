@@ -1,0 +1,413 @@
+//! 残響の共有 (docs/node_graph.md 9 章の段 7)。トラックごとに挿していたリバーブ・ディレイを外し、3 系統の共有のバス
+//! (短い部屋 [`ROOM`]・長いホール [`HALL`]・テンポ同期のディレイ [`ECHO`]) への送り (fader の後) に替える。
+//!
+//! - 送りの量は、今のトラックのリバーブ・ディレイの `mix` × ジャンルの倍率 ([`ShareDef::scale`])。新しいリバーブは
+//!   同じ mix で Freeverb と同じくらいの大きさに合わせてある (plugins-src/builtin/reverb の `level_matches_freeverb`)
+//! - 行き先: リバーブの size が [`ShareDef::split`] 未満なら部屋、以上ならホール。ディレイはディレイのバスへ
+//! - オートメーション: `mix` は送る量 (`send.<バス>`) に。`size`・`feedback` (ギャップの尾を切る) はバスのエフェクトへ
+//!   移す。feedback は値の比で、size は RT60 の比が同じになるように写す。ディレイの `time` は、バスの時間の元にした
+//!   トラックのものだけを移す
+//! - 替えないもの: バスへ全部送っているトラック (オケヒの層)、変わり目の FX のトラック (ライザー・チャイム・インパクト
+//!   など。1 拍のエコーやチャイムの 1 小節の残響は音作りの一部)、元の音を減らすリバーブ (dry < 1)、同じ種類を 2 つ以上
+//!   挿したトラック、バスに挿したエフェクト
+//! - ジャンルの `SoundDef::share` が None なら何もしない (出力不変)
+
+use crate::compose::Plan;
+use crate::fx::{FxSpec, ReverbAlgo};
+use crate::score::{Clip, Draft, Placement};
+
+/// 短い部屋 (Dattorro のプレート) のバス
+pub const ROOM: &str = "verb_room";
+/// 長いホール (FDN) のバス
+pub const HALL: &str = "verb_hall";
+/// テンポ同期のディレイのバス
+pub const ECHO: &str = "echo";
+
+/// ジャンルごとの共有の空間 ([`super::SoundDef::share`])
+#[derive(Debug, Clone, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ShareDef {
+    /// 部屋 (plate) の size (RT60 は 0.1 + 2.8·size^1.2 秒)
+    pub room: f32,
+    /// ホール (hall) の size (RT60 は 0.1 + 5.6·size^1.2 秒)
+    pub hall: f32,
+    /// トラックのリバーブの size がこれ未満なら部屋へ、以上ならホールへ
+    pub split: f32,
+    /// 返りの音量 (部屋, ホール)。トラックのリバーブ (Freeverb、lowcut 350・highcut 7000 Hz が多い) と同じ mix で
+    /// 残響の大きさが揃うように
+    pub ret: (f32, f32),
+    /// 送りの量の倍率 (トラック名, リバーブ, ディレイ)。無いトラックは 1 倍
+    #[serde(default, deserialize_with = "crate::compose::leak::de")]
+    pub scale: &'static [(&'static str, f32, f32)],
+}
+
+impl ShareDef {
+    /// 標準: 部屋 0.9 秒・ホール 3.1 秒。返りは部屋 −1 dB・ホール −3 dB (rawstyle seed 1 の snare・pad・vox・keys を、
+    /// 前のトラックのリバーブと残響だけで比べて、部屋は +1.2 dB、ホールは +3.8〜4.0 dB 大きかった。ホールは入力の Side を狭めた分 1 dB 戻す)。送る量はトラックの mix のまま
+    pub const STD: ShareDef = ShareDef {
+        room: 0.35,
+        hall: 0.6,
+        split: 0.6,
+        ret: (0.89, 0.7),
+        scale: &[],
+    };
+}
+
+/// 共有のリバーブへの入力の Side の倍率。送りは fader の後 (トラックの width の後) なので、width で広げたパッド・vox の
+/// Side が大きいまま響き、真ん中の残響が前のトラックのリバーブ (Freeverb は入力をモノにまとめ、width はその後) より
+/// 大きくなって主役を覆った (rawstyle seed 1 のビルドで pad の Mid が +9 dB)。0.3 なら左だけの音は残響も左に寄る (5 dB ほど)
+const SPREAD: f32 = 0.3;
+/// 共有のリバーブの返りの広がり (Side の倍率)。入力を狭めた分、返りの Side を広げて曲全体の広がりを前と同じくらいに
+/// (前はトラックの width がリバーブの後にあり、残響の Side も広げていた)
+const WIDTH: f32 = 1.6;
+
+/// 共有のバスのエフェクト (`echo_from` はディレイの時間・帰還の元)
+fn bus_fx(bus: &str, d: &ShareDef, echo_from: &crate::fx::Delay) -> FxSpec {
+    match bus {
+        ROOM => FxSpec::Reverb(crate::fx::Reverb {
+            algo: ReverbAlgo::Plate,
+            size: d.room,
+            damp: 0.5,
+            mix: 1.0,
+            dry: 0.0,
+            predelay: 15.0,
+            lowcut: 300.0,
+            highcut: 8000.0,
+            modulation: 0.5,
+            early: 0.6,
+            spread: SPREAD,
+            width: WIDTH,
+            ..Default::default()
+        }),
+        HALL => FxSpec::Reverb(crate::fx::Reverb {
+            algo: ReverbAlgo::Hall,
+            size: d.hall,
+            damp: 0.45,
+            mix: 1.0,
+            dry: 0.0,
+            predelay: 30.0,
+            lowcut: 250.0,
+            highcut: 6500.0,
+            modulation: 0.5,
+            early: 0.4,
+            spread: SPREAD,
+            width: WIDTH,
+            ..Default::default()
+        }),
+        // 帰還路を少し暗く・細く (ローパス・400 Hz のローカット)
+        _ => FxSpec::Delay(crate::fx::Delay {
+            mix: 1.0,
+            dry: 0.0,
+            damp: 0.4,
+            lowcut: 400.0,
+            ..echo_from.clone()
+        }),
+    }
+}
+
+/// `param` が `fx.<種類|番号>.<名前>` で、チェーンの `i` 番を指すなら名前
+fn fx_param<'a>(param: &'a str, fx: &[FxSpec], i: usize) -> Option<&'a str> {
+    let (sel, name) = param.strip_prefix("fx.")?.split_once('.')?;
+    let at = match sel.parse::<usize>() {
+        Ok(k) => k,
+        Err(_) => fx.iter().position(|f| f.name() == sel)?,
+    };
+    (at == i).then_some(name)
+}
+
+/// 値を `f` で写した env clip (名前 `<元>~<tag>`) を足して、その名前を返す
+fn mapped(
+    clips: &mut std::collections::BTreeMap<String, Clip>,
+    name: &str,
+    tag: &str,
+    f: impl Fn(f32) -> f32,
+) -> String {
+    let out = format!("{name}~{tag}");
+    if !clips.contains_key(&out) {
+        let mut c = clips[name].clone();
+        if let Some(e) = &mut c.env {
+            for p in &mut e.0 {
+                p.1 = (f(p.1) * 1e4).round() / 1e4;
+            }
+        }
+        clips.insert(out.clone(), c);
+    }
+    out
+}
+
+/// 値を `k` 倍した env clip (名前 `<元>~<k>`)。1 倍なら元のまま
+fn scaled(clips: &mut std::collections::BTreeMap<String, Clip>, name: &str, k: f32) -> String {
+    if k == 1.0 {
+        return name.into();
+    }
+    mapped(clips, name, &format!("{}", (k * 1e4).round() / 1e4), |x| {
+        x * k
+    })
+}
+
+/// Freeverb の size → RT60 (秒。コムの平均の長さ 30.7 ms と帰還 0.7 + 0.28·size から。damp は除く)
+fn freeverb_rt(size: f32) -> f32 {
+    -3.0 * 0.0307 / (0.7 + 0.28 * size.clamp(0.0, 1.0)).log10()
+}
+
+/// バスのリバーブの size ↔ RT60 (plugins-src/builtin/reverb の `Space::rt` と同じ式)
+fn bus_k(bus: &str) -> f32 {
+    if bus == HALL { 5.6 } else { 2.8 }
+}
+
+/// トラックの Freeverb の size のオートメーション (静的な値 `from`) を、バス (静的な値 `to`) の size に写す。
+/// RT60 の比が同じになるように (ギャップで size を 0 へ下げると、Freeverb は RT60 が早く縮むのでそれに合わせる)
+fn size_map(bus: &str, from: f32, to: f32) -> impl Fn(f32) -> f32 {
+    let k = bus_k(bus);
+    let rt_to = 0.1 + k * to.clamp(0.0, 1.0).powf(1.2);
+    let rt_from = freeverb_rt(from);
+    move |x| {
+        let rt = rt_to * freeverb_rt(x) / rt_from;
+        ((rt - 0.1).max(0.0) / k).powf(1.0 / 1.2).min(1.0)
+    }
+}
+
+/// 作曲の最後 (`transition::throws` の後) に呼ぶ
+pub fn apply(s: &mut Draft, p: &Plan) {
+    if let Some(d) = p.genre.sound.share {
+        share(s, d);
+    }
+}
+
+fn share(s: &mut Draft, d: &ShareDef) {
+    // バスへ全部送っているトラックと変わり目の FX は替えない
+    let skip: Vec<String> = s
+        .buses
+        .iter()
+        .flat_map(|b| b.from.clone())
+        .chain(
+            s.tracks
+                .iter()
+                .filter(|t| super::super::transition::is_fx_track(&t.name))
+                .map(|t| t.name.clone()),
+        )
+        .collect();
+    let one =
+        |t: &crate::score::Track, name: &str| t.fx.iter().filter(|f| f.name() == name).count() == 1;
+    let echo_ok = |t: &crate::score::Track| !skip.contains(&t.name) && one(t, "delay");
+    // ディレイのバスの時間・帰還の元: 主旋律、無ければ最初にディレイのあるトラック
+    let src = s
+        .tracks
+        .iter()
+        .filter(|t| echo_ok(t))
+        .min_by_key(|t| t.name != "lead")
+        .and_then(|t| {
+            t.fx.iter().find_map(|f| match f {
+                FxSpec::Delay(x) => Some((t.name.clone(), x.clone())),
+                _ => None,
+            })
+        });
+    // (バス, トラック, 量)・(バス, 配置)
+    let mut sends: Vec<(&str, String, f32)> = vec![];
+    let mut lanes: Vec<(&str, Placement)> = vec![];
+    for ti in 0..s.tracks.len() {
+        let t = &s.tracks[ti];
+        if skip.contains(&t.name) {
+            continue;
+        }
+        let k = d.scale.iter().find(|x| x.0 == t.name);
+        // (チェーンの番号, バス, 量の倍率, トラックの値, バスの値 (size か feedback))
+        let mut moves: Vec<(usize, &str, f32, f32, f32)> = vec![];
+        for (i, f) in t.fx.iter().enumerate() {
+            match f {
+                FxSpec::Reverb(x) if x.dry == 1.0 && one(t, "reverb") => {
+                    let (bus, v) = if x.size < d.split {
+                        (ROOM, d.room)
+                    } else {
+                        (HALL, d.hall)
+                    };
+                    moves.push((i, bus, k.map_or(1.0, |x| x.1), x.size, v));
+                }
+                FxSpec::Delay(x) if echo_ok(t) => {
+                    let fb = src.as_ref().map_or(x.feedback, |s| s.1.feedback);
+                    moves.push((i, ECHO, k.map_or(1.0, |x| x.2), x.feedback, fb));
+                }
+                _ => {}
+            }
+        }
+        if moves.is_empty() {
+            continue;
+        }
+        let name = t.name.clone();
+        let fx = t.fx.clone();
+        let is_src = src.as_ref().is_some_and(|x| x.0 == name);
+        let mut keep = vec![];
+        for mut pl in std::mem::take(&mut s.tracks[ti].clips) {
+            let hit = pl.param.as_deref().and_then(|q| {
+                moves
+                    .iter()
+                    .find_map(|m| fx_param(q, &fx, m.0).map(|n| (*m, n.to_string())))
+            });
+            let Some(((i, bus, amt, from, to), n)) = hit else {
+                keep.push(pl);
+                continue;
+            };
+            match n.as_str() {
+                // ギャップの間に返りを半分にする (form.rs の `gap_wet_*`) は、鳴っている残響ごと下げたいので、
+                // バスのリバーブの mix (1) へも、トラックの値との比で写す (同じ形はどのトラックも同じ)。
+                // ponytail: clip の名前で見分ける。ほかにも返りを下げる型が増えたら印を Placement に持たせる
+                "mix" if pl.clip.starts_with("gap_wet_") => {
+                    let m = match &fx[i] {
+                        FxSpec::Reverb(x) => x.mix,
+                        _ => continue,
+                    };
+                    // 送る量にも同じ形を残す (ギャップの間は入力を閉じているので、効くのは返りの方)
+                    let mut send = pl.clone();
+                    send.clip = scaled(&mut s.clips, &pl.clip, amt);
+                    send.param = Some(format!("send.{bus}"));
+                    keep.push(send);
+                    pl.clip = scaled(&mut s.clips, &pl.clip, 1.0 / m.max(1e-3));
+                    pl.param = Some(format!("fx.{}.mix", fx[i].name()));
+                    lanes.push((bus, pl));
+                }
+                "mix" => {
+                    pl.clip = scaled(&mut s.clips, &pl.clip, amt);
+                    pl.param = Some(format!("send.{bus}"));
+                    keep.push(pl);
+                }
+                "size" | "feedback" | "time" => {
+                    if n == "time" && !is_src {
+                        continue;
+                    }
+                    pl.clip = match n.as_str() {
+                        "size" => mapped(&mut s.clips, &pl.clip, bus, size_map(bus, from, to)),
+                        "feedback" => scaled(&mut s.clips, &pl.clip, to / from.max(1e-3)),
+                        _ => pl.clip,
+                    };
+                    pl.param = Some(format!("fx.{}.{n}", fx[i].name()));
+                    lanes.push((bus, pl));
+                }
+                // ほかのパラメータ (predelay など) はバスで共有するので外す
+                _ => {}
+            }
+        }
+        // 外した段より後ろの番号の書き方 (`fx.<番号>.…`) を詰める
+        let gone: Vec<usize> = moves.iter().map(|m| m.0).collect();
+        for pl in &mut keep {
+            if let Some(q) = &pl.param
+                && let Some((sel, rest)) = q.strip_prefix("fx.").and_then(|x| x.split_once('.'))
+                && let Ok(i) = sel.parse::<usize>()
+            {
+                let j = i - gone.iter().filter(|&&g| g < i).count();
+                pl.param = Some(format!("fx.{j}.{rest}"));
+            }
+        }
+        let t = &mut s.tracks[ti];
+        t.clips = keep;
+        for (i, bus, amt, ..) in &moves {
+            let mix = match &fx[*i] {
+                FxSpec::Reverb(x) => x.mix,
+                FxSpec::Delay(x) => x.mix,
+                _ => unreachable!(),
+            };
+            sends.push((
+                bus,
+                name.clone(),
+                ((mix * amt) as f64 * 1e4).round() as f32 / 1e4,
+            ));
+        }
+        let mut i = 0;
+        t.fx.retain(|_| {
+            i += 1;
+            !gone.contains(&(i - 1))
+        });
+    }
+    let echo_from = src.map_or_else(Default::default, |x| x.1);
+    for bus in [ROOM, HALL, ECHO] {
+        let mine: Vec<_> = sends.iter().filter(|x| x.0 == bus).collect();
+        if mine.is_empty() {
+            continue;
+        }
+        let mut clips: Vec<Placement> = vec![];
+        for (_, pl) in lanes.iter().filter(|x| x.0 == bus) {
+            // 同じパラメータ・同じ位置の配置は最初の 1 つ (ギャップの尾はどのトラックも同じ形)
+            if !clips.iter().any(|c| c.param == pl.param && c.at == pl.at) {
+                clips.push(pl.clone());
+            }
+        }
+        s.buses.push(crate::score::Bus {
+            name: bus.into(),
+            volume: match bus {
+                ROOM => d.ret.0,
+                HALL => d.ret.1,
+                _ => 1.0,
+            },
+            pan: 0.0,
+            fx: vec![bus_fx(bus, d, &echo_from)],
+            from: vec![],
+            sends: mine
+                .iter()
+                .map(|x| crate::score::Send {
+                    track: x.1.clone(),
+                    amount: x.2,
+                })
+                .collect(),
+            clips,
+        });
+    }
+    // 使わなくなった clip (トラックから外したオートメーション) を除く
+    let used: std::collections::BTreeSet<String> = s
+        .tracks
+        .iter()
+        .flat_map(|t| &t.clips)
+        .chain(&s.master.clips)
+        .chain(s.buses.iter().flat_map(|b| &b.clips))
+        .map(|c| c.clip.clone())
+        .collect();
+    s.clips.retain(|k, _| used.contains(k));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 主旋律のリバーブ (大きい) とディレイ、スネアのリバーブ (小さい)、FX のディレイ: 前の 2 つはバスへの送りに、
+    /// FX のディレイは残る。mix のオートメーションは送る量へ、size はバスへ RT60 の比で写る
+    #[test]
+    fn moves_to_buses() {
+        let mut s = Draft::from_yaml(
+            "title: t\ngenre: pianohouse\nbars: 8\ntempo: [{ at: 1, bpm: 120 }]\nkey: [{ at: 1, root: C, scale: major }]\n\
+             clips: { n: { notes: \"1\" }, m: { env: 0=0.2 4=0.4 }, g: { env: 0=0.8 4=0 } }\ntracks:\n\
+             - { name: lead, inst: { type: synth }, fx: [{ type: delay, time: 0.75, feedback: 0.3, mix: 0.1 }, { type: eq }, { type: reverb, size: 0.8, mix: 0.2 }], clips: [{ clip: n, at: 1 }, { clip: m, at: 2, param: fx.reverb.mix }, { clip: g, at: 3, param: fx.reverb.size }, { clip: m, at: 4, param: fx.eq.low }] }\n\
+             - { name: snare, inst: { type: drum, kind: snare }, fx: [{ type: reverb, size: 0.42, mix: 0.14 }], clips: [{ clip: n, at: 1 }, { clip: g, at: 3, param: fx.0.size }] }\n\
+             - { name: riser, inst: { type: synth }, fx: [{ type: delay, time: 1, mix: 0.2 }], clips: [{ clip: n, at: 1 }] }\n",
+        )
+        .unwrap();
+        share(&mut s, &ShareDef::STD);
+        let names = |t: usize| -> Vec<&str> { s.tracks[t].fx.iter().map(|f| f.name()).collect() };
+        assert_eq!(
+            (names(0), names(1), names(2)),
+            (vec!["eq"], vec![], vec!["delay"])
+        );
+        let bus = |n: &str| s.buses.iter().find(|b| b.name == n).unwrap();
+        assert_eq!(bus(ROOM).sends[0].track, "snare");
+        assert_eq!(bus(ROOM).sends[0].amount, 0.14);
+        assert_eq!(bus(HALL).sends[0].amount, 0.2);
+        assert_eq!((bus(ROOM).volume, bus(HALL).volume), ShareDef::STD.ret);
+        assert_eq!(bus(ECHO).sends.len(), 1);
+        let FxSpec::Delay(e) = &bus(ECHO).fx[0] else {
+            panic!()
+        };
+        assert_eq!((e.time, e.feedback, e.dry), (0.75, 0.3, 0.0));
+        // mix → send、size はバスへ (RT60 の比で。0.8 → ホールの 0.6)、eq は名前のまま残る
+        let params: Vec<_> = s.tracks[0]
+            .clips
+            .iter()
+            .filter_map(|c| c.param.as_deref())
+            .collect();
+        assert_eq!(params, ["send.verb_hall", "fx.eq.low"]);
+        let lane = &bus(HALL).clips[0];
+        assert_eq!(lane.param.as_deref(), Some("fx.reverb.size"));
+        assert_eq!(s.clips[&lane.clip].env.as_ref().unwrap().0[0].1, 0.6);
+        let lane = &bus(ROOM).clips[0];
+        // 部屋: 0.42 (Freeverb の RT60 1.05 秒) が部屋の 0.35 (0.89 秒) に当たり、0 (0.59 秒) は RT60 0.5 秒の 0.2 前後
+        let e = &s.clips[&lane.clip].env.as_ref().unwrap().0;
+        assert!((0.15..0.25).contains(&e[1].1), "{e:?}");
+        s.validate().unwrap();
+    }
+}

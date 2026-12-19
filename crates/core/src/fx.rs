@@ -485,7 +485,9 @@ fx_params!(
         mix: f32 = 0.3,
         pingpong: bool = true,
         damp: f32 = 0.3,
-        lowcut: f32 = 0.0
+        lowcut: f32 = 0.0,
+        /// 元の音の量 (1 で従来どおり、0 でエコーだけ。共有のバスに置くとき)
+        dry: f32 = 1.0
     }
 );
 fx_params!(
@@ -507,9 +509,31 @@ fx_params!(
         /// 入力が鳴っている間 wet を下げる量 (0〜1。アタック 1 ms・リリース 50 ms の包絡)。0 で掛けない
         duck: f32 = 0.0,
         /// 0.5 以上で入力を止め、帰還を 1 にして尾を保つ (オートメーションで途中から掛ける)。0 で掛けない
-        freeze: f32 = 0.0
+        freeze: f32 = 0.0,
+        /// 残響の作り: freeverb (従来、入力をモノにまとめる)・plate (Dattorro)・hall (8 本の FDN)。plate・hall は定位を保つ
+        algo: ReverbAlgo = ReverbAlgo::Freeverb,
+        /// 初期反射の量 (0〜1。plate・hall だけ)
+        early: f32 = 0.0,
+        /// 入力の Side の倍率 (plate・hall だけ。1 で入力の定位のまま、0 でモノにまとめる)
+        spread: f32 = 1.0
     }
 );
+
+/// リバーブの残響の作り ([`Reverb::algo`])
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ReverbAlgo {
+    #[default]
+    Freeverb,
+    Plate,
+    Hall,
+}
+
+impl ToValue for ReverbAlgo {
+    fn to_value(&self) -> Value {
+        Value::Text(format!("{self:?}").to_lowercase())
+    }
+}
 fx_params!(
     /// オートパン。period は周期 (拍)
     Autopan {
@@ -685,7 +709,8 @@ params!(Delay {
     feedback,
     mix,
     damp,
-    lowcut
+    lowcut,
+    dry
 });
 params!(Reverb {
     size,
@@ -698,7 +723,9 @@ params!(Reverb {
     dry,
     modulation,
     duck,
-    freeze
+    freeze,
+    early,
+    spread
 });
 params!(Autopan { period, depth });
 params!(Width { amount, mono_freq });

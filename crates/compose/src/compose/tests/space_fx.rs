@@ -83,7 +83,11 @@ fn summary(
             .iter()
             .flat_map(|t| &t.clips)
             .filter(|pl| {
-                pl.param.as_deref() == Some("fx.reverb.mix") && pl.clip.starts_with("throw_")
+                // 共有の空間のジャンルはホール・部屋への送る量 (段 7)
+                matches!(
+                    pl.param.as_deref(),
+                    Some("fx.reverb.mix" | "send.verb_hall" | "send.verb_room")
+                ) && pl.clip.starts_with("throw_")
             })
             .count();
         n += b.len();

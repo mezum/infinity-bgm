@@ -79,6 +79,9 @@ pub struct SoundDef {
     /// ステップ型 LFO の使い方 (sound/step.rs。データのジャンルは使わない)
     #[serde(skip)]
     pub step: step::StepDef,
+    /// 残響の共有 (sound/space.rs)。None はトラックごとのリバーブ・ディレイのまま
+    #[serde(default, deserialize_with = "crate::compose::leak::de")]
+    pub share: Option<&'static space::ShareDef>,
 }
 
 impl SoundDef {
@@ -104,6 +107,7 @@ impl SoundDef {
         lead_alt: &[],
         classic: None,
         step: step::StepDef::NONE,
+        share: None,
     };
 }
 
@@ -307,6 +311,7 @@ pub mod chains;
 pub mod expression;
 pub mod filter_loop;
 pub mod lead_layers;
+pub mod space;
 pub mod step;
 pub mod uppers;
 pub mod vary;

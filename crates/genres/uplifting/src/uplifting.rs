@@ -270,6 +270,8 @@ pub const DEF: GenreDef = GenreDef {
         // 低い音まで鳴るスーパーソーの和音とパッドは、デチューンが大きい曲でうなりが耳障りになる
         detune_cap: &[("chords", 0.2), ("pad", 0.14)],
         step: STEP,
+        // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)
+        share: Some(&crate::compose::sound::space::ShareDef::STD),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {

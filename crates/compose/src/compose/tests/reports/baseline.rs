@@ -264,6 +264,9 @@ impl Ana {
 
 /// 曲を最後まで描画し、マスターの出力と `STEMS` のまとまりの寄与 (volume / pan 後・マスター前) を解析する
 fn analyze(s: &Score, stems: bool) -> (Sum, Vec<Option<Sum>>) {
+    // 寄与を測るときは、共有の空間 (段 7) をトラックのインサートに戻す (残響をそれぞれのまとまりに数える。
+    // ギャップの尾のバスのオートメーションは外れるので、マスターの値もこの譜面で測る)
+    let s = &if stems { inline_space(s) } else { s.clone() };
     let mut r = crate::render::Renderer::new(s).unwrap();
     let total = r.meta().total_frames as usize;
     let k = if stems { STEMS.len() } else { 0 };
@@ -298,13 +301,15 @@ fn analyze(s: &Score, stems: bool) -> (Sum, Vec<Option<Sum>>) {
 }
 
 /// 曲のトラック `name` (音源とチェーン。サイドチェインと、`keep` が偽のエフェクトは外す) だけで `notes` を鳴らす。
-/// 度数 1 は A3 (220 Hz)、`octave` はそこからのオクターブ
+/// 度数 1 は A3 (220 Hz)、`octave` はそこからのオクターブ。`buses` なら、そのトラックが送るバス (共有の残響) も鳴らす
+/// (チェーンに `keep` が偽のエフェクトのあるバスは外す。バスのオートメーションは外す)
 fn solo(
     s: &Score,
     name: &str,
     notes: &str,
     bars: u32,
     octave: i32,
+    buses: bool,
     keep: impl Fn(&FxSpec) -> bool,
 ) -> Option<Vec<f32>> {
     let mut x = one_score("{type: synth}", notes, bars);
@@ -325,6 +330,13 @@ fn solo(
         ahead: 0.0,
     }];
     x.tracks = vec![t];
+    if buses {
+        x.buses = s.buses.clone();
+        x.buses.retain(|b| b.fx.iter().all(&keep));
+        for b in &mut x.buses {
+            b.clips.clear();
+        }
+    }
     x.prune_buses();
     Some(crate::render(&x).unwrap().pcm)
 }
@@ -415,16 +427,17 @@ fn alias_with(s: &Score, name: &str, octave: i32, edit: impl Fn(&mut Track)) -> 
         }
         _ => (0.0, false),
     };
-    let pcm = solo(&x, name, "1:1 | .:1", 2, octave, |_| true)?;
+    let pcm = solo(&x, name, "1:1 | .:1", 2, octave, false, |_| true)?;
     // ponytail: 格子は f0 か f0/2 だけ。arp・非整数比の FM・ノイズは外れた成分に数える
     let f0 = 220.0 * 2f64.powi(octave);
     Some(inharmonic(&pcm, if half { f0 / 2.0 } else { f0 }, cents))
 }
 
-/// リードの残響の比: `LEAD_PHRASE` をリバーブ・ディレイ込みと抜きで描画した差のエネルギーの、抜きに対する比 (dB)
+/// リードの残響の比: `LEAD_PHRASE` をリバーブ・ディレイ込みと抜きで描画した差のエネルギーの、抜きに対する比 (dB)。
+/// 込みは共有のバスへの送りも含む
 fn wet_of(s: &Score) -> Option<f64> {
-    let a = solo(s, "lead", LEAD_PHRASE, 3, 1, |_| true)?;
-    let b = solo(s, "lead", LEAD_PHRASE, 3, 1, |f| {
+    let a = solo(s, "lead", LEAD_PHRASE, 3, 1, true, |_| true)?;
+    let b = solo(s, "lead", LEAD_PHRASE, 3, 1, true, |f| {
         !matches!(f.name(), "reverb" | "delay")
     })?;
     let e = |v: &mut dyn Iterator<Item = f64>| v.map(|x| x * x).sum::<f64>();
@@ -590,11 +603,11 @@ fn sound_baseline() {
             .iter()
             .filter(|t| stem_of(&t.name) == Some(0))
             .count();
+        // トラックとバス (共有の残響) の数
         let count = |n: &str| {
-            s.tracks
-                .iter()
-                .filter(|t| t.fx.iter().any(|f| f.name() == n))
-                .count()
+            let has = |fx: &[FxSpec]| fx.iter().any(|f| f.name() == n);
+            s.tracks.iter().filter(|t| has(&t.fx)).count()
+                + s.buses.iter().filter(|b| has(&b.fx)).count()
         };
         let a = |x: Option<(f64, f64)>| x.map_or("-".into(), |(r, m)| format!("{r:.1} / {m:.1}"));
         println!(

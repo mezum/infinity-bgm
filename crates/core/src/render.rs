@@ -2293,6 +2293,7 @@ nodes:
             fx: vec![],
             from: d.tracks.iter().map(|t| t.name.clone()).collect(),
             sends: vec![],
+            clips: vec![],
         });
         assert!(render(&all).unwrap().pcm == base);
         let mut x = d.clone();
@@ -2306,6 +2307,7 @@ nodes:
                 track: d.tracks[0].name.clone(),
                 amount: 0.5,
             }],
+            clips: vec![],
         });
         let pcm = render(&x).unwrap().pcm;
         assert!(pcm != base && pcm.iter().all(|v| v.is_finite()));

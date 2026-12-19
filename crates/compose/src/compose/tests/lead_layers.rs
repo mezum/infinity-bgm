@@ -55,9 +55,10 @@ fn cores(g: Genre) -> Vec<(String, Track)> {
     let mut m: BTreeMap<String, Track> = BTreeMap::new();
     for seed in 1..=40 {
         let s: Score = generate(g, seed, &Options::default());
-        let lead = s.tracks.iter().find(|t| t.name == "lead").unwrap();
+        // 共有の空間への送りはインサートに戻して測る (層は芯のチェーンのディレイを写す)
+        let lead = with_space(&s, "lead").unwrap();
         let key = sig(&lead.inst);
-        m.entry(key).or_insert_with(|| lead.clone());
+        m.entry(key).or_insert(lead);
     }
     m.into_iter().collect()
 }

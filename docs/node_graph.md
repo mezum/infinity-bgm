@@ -982,6 +982,63 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
 - 合格の条件: 意図した変化なので PCM・ダイジェストは変わる。既存の大きさ・帯域・ステレオの検査 (`tests/` の `stereo`・`sound` など) が通る。リバーブの数が減ったことをダイジェストと譜面で確かめる。ユーザーが聴く。
 - 流すテスト: 変えたジャンルの `IBGM_GENRES=… tests::render`、`-p ibgm-compose` の作曲のテスト、`bench` の前後。
 - ぶつかる所: そのジャンルを触る作業。
+- 実装の記録 (2026-12-19。ユーザーの決定: 3 系統の共有・リバーブも作り直す (プレート + FDN、初期反射つき、定位を保つ)):
+  - **リバーブ** (`plugins-src/builtin/reverb/src/tank.rs`): `reverb` に `algo` (`freeverb` 既定・`plate`・`hall`) と `early` (初期反射の量) を足した。
+    既定は今の Freeverb のままで、既存の譜面・examples の音は変わらない (別の種類にせず項目を足したのは、オートメーション・`chains.rs` の型・
+    `space_fx` の duck・freeze など reverb を前提にした所をそのまま使えるため)。
+    - plate = Dattorro のプレート (入力の拡散 4 段 + 2 つの半分の 8 の字の帰還、揺れるオールパス)、hall = 8 本の FDN (アダマール、線ごとの減衰を
+      RT60 から、帰還路に 1 次のローパス (高い所ほど早く減る)、線の長さの揺れ、入力の拡散 4 段)。
+    - 定位: 左右の入力を、長さを 3 % ずらした 2 つの残響に別々に通し、反対側へ 0.3 倍だけ混ぜる。初期反射は左右で別の 8 タップ (2〜50 ms、
+      一部は反対側から)。左だけの音の残響は左に 6〜8 dB 寄り、真ん中の音の尾は左右の相関がほぼ 0 (広がる)。Freeverb は入力をモノにまとめる。
+    - `size` → RT60: plate 0.1 + 2.8·size^1.2 秒、hall 0.1 + 5.6·size^1.2 秒 (size 0 で尾がすぐ消える。ギャップで size を 0 へ下げる既存の
+      オートメーションをバスで使うため)。部屋の大きさ (線の長さ) は作った時の size で決まる。
+    - 大きさ: 同じ mix で Freeverb と同じくらいの残響の大きさ (続くノイズで、plate 0.35 ↔ Freeverb 0.5、hall 0.6 ↔ Freeverb 0.8 が ±0.2 dB)。
+      これで今のトラックの `mix` をそのまま送る量にできる。
+    - 検査: `level_matches_freeverb`・`keeps_stereo_image`・`decay_follows_size` (RT60 ±35 %)・`freeze_holds_tail_space`。
+  - **delay** に `dry` (元の音の量、既定 1) を足した (バスではエコーだけを返す)。
+  - **譜面 (作曲のまとまり)**: バスに `clips` (バスのエフェクトの数値のオートメーション。`<バス>/clips` の track に下ろす) を足し、トラックの
+    clips に `param: send.<バス>` (送る量のオートメーション。送りの gain の `gain` へ) を書けるようにした。`lift` で戻せる。`prune_buses` は、
+    無い clip を指すバスのオートメーションと、無くなったバスへの送る量のオートメーションも外す。
+  - **共有の空間** (`crates/compose-std/src/compose/sound/space.rs`、作曲の最後 = `transition::throws` の後): ジャンルの `SoundDef::share`
+    (`ShareDef`。None なら何もしない) があれば、トラックのリバーブ・ディレイを外して 3 つのバスへの送り (fader の後) に替える。
+    - バス: `verb_room` (plate、size 0.35 = RT60 0.9 秒、predelay 15 ms、lowcut 300・highcut 8000 Hz、damp 0.5、揺れ 0.5、初期反射 0.6)、
+      `verb_hall` (hall、size 0.6 = 3.1 秒、30 ms、250・6500 Hz、damp 0.45、揺れ 0.5、初期反射 0.4)、`echo` (ディレイ。時間・帰還は主旋律
+      (無ければ最初にディレイのあるトラック) のもの、ピンポン、帰還路に damp 0.4・lowcut 400 Hz)。どれも wet だけ。
+      返りの音量は部屋 0.89 (−1 dB)・ホール 0.7 (−3 dB)・ディレイ 1 (`ShareDef::ret`。rawstyle seed 1 の snare・pad・vox・keys で、前のトラックの
+      リバーブと残響だけを比べ、同じ mix で部屋が +1.2 dB、ホールが +3.8〜4.0 dB 大きかった分。ホールは入力を狭めた (下) 分 1 dB 戻した。
+      0.63 では euphoric seed 2 の peak がリミッタに届かず (-1.35 dBFS) `euphoric_loudness` が落ちた)。
+      2 つのリバーブは入力の Side を 0.3 倍 (`spread`) にし、返りの Side を 1.6 倍 (`width`) にする。送りは fader の後 = トラックの width の後
+      なので、width で広げたパッド・vox の Side が大きいまま響き、真ん中の残響が前 (Freeverb は入力をモノにまとめ、width はその後) より
+      大きくなって主役を覆った (rawstyle seed 1 のビルドで pad の Mid が +9 dB。`lead_stands_out` が落ちた)。入力を狭めた分、返りを広げて
+      曲全体の広がりを前と同じくらいに (`stereo_width_and_mono` の S/M)。spread 0.3 でも左だけの音の残響は左に寄る (5 dB ほど)。回答の目安
+      (部屋 0.4〜1.0 秒・10〜20 ms・250〜400 / 6〜10 kHz、ホール 2.0〜4.5 秒・25〜50 ms・200〜350 / 5〜8 kHz、ディレイの帰還 20〜45 %・LP・HP) の中。
+    - 行き先: リバーブの size が 0.6 未満なら部屋、以上ならホール (今の `chains.rs` の型 (プレート風は 0.75 倍) と sound_design.md の
+      使い分け (ルーム 0.3〜0.5、ホール 0.8〜0.95) の境)。ディレイは `echo`。
+    - 送る量: 今のトラックの `mix` × ジャンルの倍率 (`ShareDef::scale`。標準は全部 1 倍)。
+    - オートメーション: `mix` (ブレイクで深く・スローなど) は送る量へ。ただしギャップの間に返りを半分にする型 (`gap_wet_*`、ロールの
+      鍵盤) は、鳴っている残響ごと下げたいので、バスのリバーブの `mix` へも写す (送る量を下げても、もう鳴っている尾は残り「間」が埋まった。
+      uplifting seed 2)。`size` (ギャップの尾を切る) はバスへ RT60 の比が同じになるように (Freeverb の size → RT60 から)、`feedback` は値の比で
+      写す (同じ位置は最初の 1 つ。どのトラックも同じ形)。ディレイの `time` (3 連の区間) は時間の元にしたトラックのものだけ移す。
+      ほかの項目のオートメーションは外す。
+    - 替えないもの: バスへ全部送っているトラック (オケヒの層)、変わり目の FX のトラック (ライザー・チャイム・インパクト・ダウンリフトなど
+      `transition::is_fx_track`。1 拍のエコーやチャイムの 1 小節の残響はユーザーの感想で決めた音作りの一部)、元の音を減らすリバーブ (dry < 1)、
+      同じ種類を 2 つ以上挿したトラック、バスに挿したエフェクト (eurobeat のオケヒの残響 `orch_verb`・ディレイ)。
+  - **適用したジャンル**: eurobeat・uplifting・euphoric・rawstyle (`share: Some(&ShareDef::STD)`)。残り 26 ジャンルはまだ (次の作業で系統ごとに)。
+  - 送りの表 (4 ジャンル × seed 1・2・3・42・20261210 の譜面から。量は曲による幅):
+
+    | ジャンル | 部屋 (`verb_room`) | ホール (`verb_hall`) | ディレイ (`echo`) |
+    |---|---|---|---|
+    | eurobeat | snare 0.13〜0.17、vox 0.12 (4 曲) | pad 0.22〜0.32、lead 0.10〜0.12、riff 0.07〜0.08、vox 0.13 (1 曲) | lead・riff・lead2・主旋律の層 (lead_wide・lead_air・lead_sub ほか)・vox・vox_dbl・arp 0.16〜0.24、perc 0.12〜0.16 |
+    | uplifting | snare 0.13〜0.17、clap 0.18〜0.21、vox 0.12〜0.14 (3 曲) | pad 0.22〜0.29、keys 0.21〜0.33、lead 0.11〜0.14、vox 0.13〜0.14 (2 曲) | lead・lead2・主旋律の層・keys・arp・pizz・vox 0.17〜0.25、perc 0.12〜0.16 |
+    | euphoric | snare 0.13〜0.17、clap 0.18〜0.21 | pad 0.22〜0.34、keys 0.28〜0.40、vox 0.22〜0.29、lead 0.16〜0.20 | lead・主旋律の層・keys・arp 0.14〜0.24、screech 0.28〜0.50、perc 0.12〜0.16 |
+    | rawstyle | snare 0.13〜0.17、clap 0.18〜0.21、keys 0.45 (1 曲) | pad 0.26〜0.39、keys 0.32〜0.46、vox 0.26〜0.34、lead 0.29〜0.33 | lead・keys・arp・chords 0.12〜0.28、screech 0.28〜0.50、perc 0.12〜0.16 |
+
+  - 前後の計測: docs/sound_baseline.md 11 章。
+  - 送りの表の量は送りの gain (返りの音量を掛ける前)。
+  - 計測・検査の側: トラックごとの寄与を測る検査 (`tests::sound::stems`)・単体で鳴らす検査 (主旋律の層・uplifting の音) は、
+    `inline_space` / `with_space` で共有のバスを送っていたトラックのインサート (mix = 送る量 × 返りの音量、元の音は残す) に戻して測る
+    (リバーブ・ディレイは入力に対して線形なので、足すとバスの出力と同じ。ギャップの尾のバスのオートメーションは外れる)。
+    `sound_baseline` の残響の比は送り先のバスも鳴らし、リバーブ・ディレイの本数はバスも数える。
 
 ### 9.3 ダイジェストの扱い
 

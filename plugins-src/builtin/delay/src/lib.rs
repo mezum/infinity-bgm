@@ -6,7 +6,8 @@ use ibgm_dsp::params::num;
 use ibgm_sdk::{Ctx, Effect, EffectKind, Param, ParamDesc, ParamMap, Registry};
 use std::f32::consts::TAU;
 
-/// テンポ同期ディレイ。time は拍 (0.75 = 付点 8 分)。帰還路に damp (ローパス) と lowcut (Hz、0 で無効)
+/// テンポ同期ディレイ。time は拍 (0.75 = 付点 8 分)。帰還路に damp (ローパス) と lowcut (Hz、0 で無効)。
+/// dry は元の音の量 (1 で従来どおり、0 でエコーだけ。共有のバスに置くとき)
 pub struct Delay;
 
 struct DelayFx {
@@ -16,6 +17,7 @@ struct DelayFx {
     pingpong: bool,
     damp: f32,
     lowcut: f32,
+    dry: f32,
     buf: [Vec<f32>; 2],
     w: usize,
     lp: [f32; 2],
@@ -38,6 +40,7 @@ impl EffectKind for Delay {
             },
             num("damp", 0.3),
             num("lowcut", 0.0),
+            num("dry", 1.0),
         ];
         P
     }
@@ -49,6 +52,7 @@ impl EffectKind for Delay {
             pingpong: p.flag("pingpong")?,
             damp: p.num("damp")?,
             lowcut: p.num("lowcut")?,
+            dry: p.num("dry")?,
             // 最大 4 秒
             buf: [
                 vec![0.0; (sr * 4.0) as usize],
@@ -68,7 +72,8 @@ impl Effect for DelayFx {
             1 => &mut self.feedback,
             2 => &mut self.mix,
             4 => &mut self.damp,
-            _ => &mut self.lowcut,
+            5 => &mut self.lowcut,
+            _ => &mut self.dry,
         } = v;
     }
     fn process(&mut self, l: &mut [f32], r: &mut [f32], _: Option<[&[f32]; 2]>, ctx: &Ctx) {
@@ -100,6 +105,10 @@ impl Effect for DelayFx {
             } else {
                 buf[0][*w] = l[i] + f[0] * fb;
                 buf[1][*w] = r[i] + f[1] * fb;
+            }
+            if self.dry != 1.0 {
+                l[i] *= self.dry;
+                r[i] *= self.dry;
             }
             l[i] += yl * self.mix;
             r[i] += yr * self.mix;
