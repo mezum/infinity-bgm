@@ -1971,7 +1971,7 @@ mod tests {
         let st = loop {
             let st = e.status();
             let names = [title(&st.current), title(&st.next)];
-            assert!(!names.contains(&"S2".to_string()), "{st:?}");
+            assert!(!names.iter().any(|n| n == "S2"), "{st:?}");
             assert!(st.rendering.as_ref().is_none_or(|r| r.0 != "S2"), "{st:?}");
             if names[1] == "S3" || names[0] == "S3" {
                 break st;

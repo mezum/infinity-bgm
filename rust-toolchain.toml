@@ -1,4 +1,6 @@
 [toolchain]
-channel = "stable"
+# 日付で固定した nightly (Web 版の build-std と -Cpanic=immediate-abort に要る。docs/development.md「ツールチェーン」)。
+# 上げるときは scripts/baseline.sh compare で音が変わらないことを確かめる
+channel = "nightly-2026-11-26"
 components = ["rustfmt", "clippy", "rust-src", "rust-analyzer"]
 targets = ["wasm32-unknown-unknown"]

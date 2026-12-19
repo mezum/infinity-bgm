@@ -56,7 +56,6 @@ struct App {
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
-    static PANIC: RefCell<String> = const { RefCell::new(String::new()) };
 }
 
 fn with<R>(f: impl FnOnce(&mut App) -> R) -> R {
@@ -82,8 +81,6 @@ fn js(out: &mut String, s: &str) {
 /// 初期化。`seed` は作曲と繋ぎの選び方の乱数の種 (JS が `crypto.getRandomValues` で決める)
 #[unsafe(no_mangle)]
 pub extern "C" fn init(seed_hi: u32, seed_lo: u32) {
-    // パニックしたら (wasm は unreachable で止まる) 理由を JS が `panic_msg` で読めるように残す
-    std::panic::set_hook(Box::new(|p| PANIC.with_borrow_mut(|s| *s = p.to_string())));
     let seed = (seed_hi as u64) << 32 | seed_lo as u64;
     APP.with_borrow_mut(|a| {
         *a = Some(App {
@@ -117,17 +114,6 @@ pub extern "C" fn inbuf(len: usize) -> *mut u8 {
 #[unsafe(no_mangle)]
 pub extern "C" fn out_len() -> usize {
     with(|a| a.out.len())
-}
-
-/// パニックの理由 (UTF-8 の位置。長さは `panic_len`)
-#[unsafe(no_mangle)]
-pub extern "C" fn panic_msg() -> *const u8 {
-    PANIC.with_borrow(|s| s.as_ptr())
-}
-
-#[unsafe(no_mangle)]
-pub extern "C" fn panic_len() -> usize {
-    PANIC.with_borrow(|s| s.len())
 }
 
 /// ジャンルの一覧 (JSON: `[{"group": 系統の表示名, "genres": [{"id", "label", "blurb"}]}]`。系統の順。

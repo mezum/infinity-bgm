@@ -95,7 +95,7 @@ fn follow_rates(t: &Theme) -> [Option<f64>; 6] {
         par += (mm == rm) as usize;
         sgn += ((b - a).signum() == rm.signum()) as usize;
     }
-    let f = |a: usize, b: usize| (b > 0).then(|| a as f64 / b as f64);
+    let f = |a: usize, b: usize| (b > 0).then_some(a as f64 / b as f64);
     let rep = (hd.len() == 8).then(|| (hd[..4] == hd[4..]) as u8 as f64);
     // k 小節前と同じ段の割合 (反復の周期)
     let per = |k: usize| {

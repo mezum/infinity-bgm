@@ -34,8 +34,10 @@ const text = (p, n) => new TextDecoder().decode(new Uint8Array(w.memory.buffer, 
 const json = (p) => JSON.parse(text(p, w.out_len()));
 
 function fail(e) {
-  let msg = String(e && e.message || e);
-  try { if (w && w.panic_len()) msg = text(w.panic_msg(), w.panic_len()); } catch {}
+  // wasm のパニックは理由を残さず止まる (immediate-abort。docs/web_player.md 19 章)
+  const msg = e instanceof WebAssembly.RuntimeError
+    ? "予期しないエラーで止まりました。ページを再読み込みしてください"
+    : String(e && e.message || e);
   postMessage({ type: "error", msg });
 }
 

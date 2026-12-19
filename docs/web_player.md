@@ -423,7 +423,7 @@ Worker で (外せる形)、保存は音量とジャンルの選択だけ。画�
 | ファイル (apps/web-player/) | 中身 |
 |---|---|
 | `Cargo.toml` | crate `infinity-bgm-web` (cdylib)。依存は `[target.'cfg(target_arch = "wasm32")'.dependencies]` だけ (`ibgm-core` の `static-builtin`、`ibgm-player` は既定の feature なし)。ネイティブでは空の crate になり、ルートの `cargo build`・`cargo test` に影響しない |
-| `src/lib.rs` | 素の `extern "C"` の export: `init`・`inbuf`・`out_len`・`genres`・`set_options`・`restore`・`work`・`progress`・`need_in`・`mix`・`skip`・`seek`・`status`・`wave`・`wave_len`・`wave_marks`・`panic_msg`・`panic_len`・`sample_rate`。import は 0 個 |
+| `src/lib.rs` | 素の `extern "C"` の export: `init`・`inbuf`・`out_len`・`genres`・`set_options`・`restore`・`work`・`progress`・`need_in`・`mix`・`skip`・`seek`・`status`・`wave`・`wave_len`・`wave_marks`・`sample_rate`。import は 0 個 |
 | `web/index.html`・`style.css`・`player.js` | 画面 (16.4) |
 | `web/worker.js` | wasm を読み、描画とミキサーの番を回す (16.2) |
 | `web/worklet.js` | AudioWorkletProcessor |
@@ -451,7 +451,7 @@ Worker で (外せる形)、保存は音量とジャンルの選択だけ。画�
   AudioWorklet より先 (ブラウザ・OS・機器) の遅延は差し引いていない。
 - タブが裏に回ったとき: AudioWorklet は回り続け、ミキサーは AudioWorklet の知らせで回るので音は続く。描画の休み (`setTimeout`) は Worker なので、
   ページのタイマーほど遅らされない見込み (遅れても余裕 15 秒の中で全速に切り替わる)。波形の Worker は `requestAnimationFrame` が止まるので描かない。
-- パニック: wasm は止まる (unreachable)。理由はパニックの hook が残し、Worker が `panic_msg` で読んで下端の赤い行に出す。止まった後は鳴らない (ページの再読み込みで戻る)。
+- パニック: wasm は止まる (unreachable)。理由は残らない (`-Cpanic=immediate-abort`。19 章)。Worker は `WebAssembly.RuntimeError` を受けたら、下端の赤い行に「予期しないエラーで止まりました。ページを再読み込みしてください」と出す。止まった後は鳴らない (ページの再読み込みで戻る)。理由を見たいときは、ネイティブで同じジャンル・シードを作曲・描画する。
 
 ### 16.3 ビルドとコピー
 
