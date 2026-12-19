@@ -70,6 +70,12 @@ pub const DEF: GenreDef = GenreDef {
             (crate::compose::melody::Second::Answer, 0.25),
             (crate::compose::melody::Second::Both, 0.45),
         ],
+        // 2 回目以降のドロップの後半 4 小節を、食いか応答で変える (docs/melody_issues_plan.md M5)
+        drop_vary: &[
+            (crate::compose::melody::DropVary::Keep, 0.2),
+            (crate::compose::melody::DropVary::Push, 0.5),
+            (crate::compose::melody::DropVary::Answer, 0.3),
+        ],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

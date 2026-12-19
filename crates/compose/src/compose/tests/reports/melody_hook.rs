@@ -300,7 +300,26 @@ fn song(g: Genre, seed: u64, acc: &mut Acc) {
                 "G 隣のドロップ (主題) が lead で同一",
                 ((a == b) as usize, 1),
             );
+            // フックの頭 (各 8 小節の最初の 2 小節) が同じ (M5 は変えない所)
+            let head = |v: &[(i32, i32, i32)], o: i32| -> Vec<(i32, i32, i32)> {
+                v.iter()
+                    .filter(|x| (o * BAR..(o + 2) * BAR).contains(&x.0))
+                    .copied()
+                    .collect()
+            };
+            for o in (0..len / BAR).step_by(8) {
+                acc.add(
+                    "G フックの頭 2 小節が前のドロップと同じ",
+                    ((head(&a, o) == head(&b, o)) as usize, 1),
+                );
+            }
+            // 各 8 小節の後半 4 小節 (M5 で変える所) の音が前と同じ
+            let back: Vec<_> = b.iter().filter(|x| (x.0 / BAR) % 8 >= 4).collect();
             let sa: std::collections::BTreeSet<_> = a.iter().collect();
+            acc.add(
+                "G 後半4小節の音が前と同じ",
+                (back.iter().filter(|x| sa.contains(*x)).count(), back.len()),
+            );
             acc.add(
                 "G 後のドロップの音が前と同じ",
                 (b.iter().filter(|x| sa.contains(x)).count(), b.len()),
