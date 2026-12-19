@@ -308,6 +308,13 @@ fn read_dirs(dirs: &[PathBuf], publish: bool) -> Store {
         .partition(|(_, f)| f.extension().is_some_and(|x| x == "wasm"));
     // (名前, 値, 出どころ)。同じ名前が複数あれば先に見つけたものを使う
     let (mut presets, mut kits, mut wasm) = (vec![], vec![], vec![]);
+    // feature static-builtin (Web 版) の組み込みは本体に直接つないだもの (wasm_static.rs。builtin/ の .wasm は読まない)
+    #[cfg(feature = "static-builtin")]
+    wasm.extend(
+        crate::wasm::builtin()
+            .into_iter()
+            .map(|k| (k.name().to_string(), k, "(組み込み)".to_string())),
+    );
     // 機械語への変換 (wasmtime は 1 ファイルを 1 スレッドで変換する) はファイルごとに別のスレッドで。結果は名前順のまま使う
     let loaded: Vec<_> = std::thread::scope(|sc| {
         let hs: Vec<_> = wasm_files
@@ -941,5 +948,38 @@ mod tests {
     fn plugin_data_missing_dir_is_empty() {
         let st = read_dirs(&["/nonexistent/ibgm/plugins".into()], false);
         assert!(st.presets.is_empty() && st.kits.is_empty() && st.errors.is_empty());
+    }
+
+    /// feature static-builtin (Web 版) の一覧 (wasm_static.rs の BUILTIN と Cargo.toml の feature) に、plugins-src/builtin/ の
+    /// プラグインが brake 以外ぜんぶ入っている (足し忘れの検査。ふだんのビルドで流す)
+    #[test]
+    fn static_builtin_lists_all() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let list = include_str!("wasm_static.rs");
+        let toml = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        let mut n = 0;
+        for e in std::fs::read_dir(root.join("../../plugins-src/builtin")).unwrap() {
+            let e = e.unwrap();
+            let name = e.file_name().to_string_lossy().into_owned();
+            if name == "brake" {
+                continue;
+            }
+            let pkg = std::fs::read_to_string(e.path().join("Cargo.toml")).unwrap();
+            let pkg = pkg.lines().find_map(|l| l.strip_prefix("name = ")).unwrap();
+            assert!(
+                list.contains(&format!("(\"{name}\", ")),
+                "wasm_static.rs の BUILTIN に {name} がない"
+            );
+            assert!(
+                toml.contains(&format!("\"dep:{}\"", pkg.trim_matches('"'))),
+                "Cargo.toml の static-builtin に {pkg} がない"
+            );
+            n += 1;
+        }
+        assert_eq!(
+            list.matches("::register),").count(),
+            n,
+            "wasm_static.rs の BUILTIN に余分なものがある"
+        );
     }
 }

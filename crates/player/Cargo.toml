@@ -3,14 +3,20 @@ name = "ibgm-player"
 version = "0.1.0"
 edition = "2024"
 
+[features]
+default = ["native-output"]
+# 音の出力 (cpal) と再生エンジン・起動の処理 (engine・startup。スレッド・時計・ファイルを使う)。
+# Web 版 (wasm32) は default-features = false にして dj・stretch だけを使う
+native-output = ["dep:cpal", "dep:rtrb"]
+
 [dependencies]
 ibgm-core.workspace = true
 ibgm-compose.workspace = true
 ibgm-sdk.workspace = true
 ibgm-transitions.workspace = true
 dj-brake.workspace = true
-cpal = "0.18"
-rtrb = "0.4"
+cpal = { version = "0.18", optional = true }
+rtrb = { version = "0.4", optional = true }
 
 [dev-dependencies]
 # test_jobs

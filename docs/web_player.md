@@ -320,7 +320,7 @@ dist/web-player/
 | W-2 | 並列の段 | a: 1 Worker で単スレッドだけ (足りなければ描画とミキサーの Worker を分ける) / b: COOP/COEP のヘッダがある場合の wasm のスレッドも作る (nightly が要る) |
 | W-3 | 橋渡し | a: 素の export と手書きの JS / b: wasm-bindgen |
 | W-4 | 生成物の置き場所 | a: リポジトリの直下の `dist/web-player/` / b: `target/web-player/` (cargo の出力の中) |
-| W-5 | 静的リンクの切り替え方 | a: `--cfg ibgm_static` を xtask が渡す (マクロの `cfg` に足すだけ) / b: プラグインの crate ごとに feature を足す |
+| W-5 | 静的リンクの切り替え方 | a: `--cfg ibgm_static` を xtask が渡す (マクロの `cfg` に足すだけ) / b: プラグインの crate ごとに feature を足す<br>**2026-12-19 にユーザーが feature `static-builtin` に変更** (`ibgm-core`・`ibgm-sdk` の feature。プラグインの crate ごとの feature は足さない。15 章) |
 | W-6 | 状態の保存の範囲 | a: 音量とジャンルの選択だけ / b: 加えて、データのプリセットなどを `dist/` に置いて読む |
 | W-7 | 対象のブラウザ | a: Chrome・Firefox・Safari の最新版 (デスクトップ)。スマートフォンは動けばよい / b: スマートフォンも合格の条件に入れる |
 | W-8 | wasm の SIMD (`+simd128`) | a: 使う (主なブラウザはみな対応。使えないブラウザは動かない。試しでは少し速く、PCM は同じ) / b: 使わない |
@@ -355,3 +355,50 @@ dist/web-player/
 - 案 (b) (プラグインを個別に起動) の往復の重さ (3.1)。
 - Web 版とネイティブの PCM の違いの原因 (5.5)。
 - DJ のミキサー (`Dj`) を wasm で回したときの重さ (コンパイルは通る。動かしてはいない)。
+
+## 15. 実装の記録 (issue #35、2026-12-19)
+
+段 W1 (10 章) の中身。`apps/web-player` はまだ無い (#36)。
+
+### 15.1 切り方
+
+| どこ | 切り替え | 外れるもの・入るもの |
+|---|---|---|
+| `ibgm-core` | feature `static-builtin` (既定は無効) | 有効なら `src/wasm.rs` (wasmtime) の代わりに `src/wasm_static.rs` を `mod wasm` にする (`#[cfg_attr(…, path = …)]`)。組み込みのプラグインの crate (brake を除く 23 個) を rlib としてつなぎ、`register` を呼んで種類を作る。`plugins::read_dirs` はその種類を先頭に足し、`builtin/` の `.wasm` は読まず、第三者の `.wasm` はエラーにする |
+| `ibgm-core` | `target_arch = "wasm32"` | wasmtime の依存を外す (`[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`)。wasm32 で `static-builtin` が無ければ `compile_error!` で止める |
+| `ibgm-sdk` | feature `static-builtin` (`ibgm-core` の同名の feature が有効にする) | `export_plugin!` が `ibgm_*` を公開しない。切り替えは sdk の中の補助のマクロ (`__exports_unless_static!`) で決まるので、プラグインの crate (`src/lib.rs`・`Cargo.toml`) には何も足さない |
+| `ibgm-player` | feature `native-output` (既定で有効) | 外すと `engine`・`startup` と cpal・rtrb が外れ、`dj`・`stretch` だけになる |
+| `ibgm-compose` | feature `static-builtin` (検査用) | `ibgm-core/static-builtin` を有効にして、`tests/static_builtin.rs` を流せるようにする (`required-features`) |
+| `fm4`・`hardclip` | `crate-type = ["cdylib", "rlib"]` | ほかの組み込みと同じ形に。この変更で `cargo xtask wasm` の `fm4.wasm`・`hardclip.wasm` のバイト列は変わる (大きさは同じ。描いた PCM は 15.3) |
+
+- 登録の一覧は `crates/core/src/wasm_static.rs` の `BUILTIN` の 1 か所 (と、`Cargo.toml` の feature の依存)。`plugins::tests::static_builtin_lists_all`
+  (ふだんのビルドで流れる) が、`plugins-src/builtin/` の brake 以外のフォルダが両方に載っているかを見る。新しい組み込みを足したら両方に足す。
+- **feature の統合に気をつける**: feature は足し算で統合される。ネイティブのアプリやテストが `static-builtin` を有効にすると、wasmtime の代わりに静的な構成になる
+  (有効なら静的な構成が勝つ。ネイティブで静的な構成を検査できるようにするため)。いまワークスペースで有効にするものは無い (`cargo tree -e features -i ibgm-core` に出ない)。
+  Web 版の crate (#36) は、`ibgm-core` の `static-builtin` を **`[target.'cfg(target_arch = "wasm32")'.dependencies]` から**有効にする
+  (resolver 2 以降は、ビルドしていない target の依存の feature を統合しないので、ルートの `cargo build` でネイティブの本体に漏れない)。
+- `cargo xtask wasm` (プラグインの crate だけを wasm32 でビルド) には `ibgm-core` が入らないので、sdk の `static-builtin` は有効にならない
+  (`cargo tree --target wasm32-unknown-unknown -e features -i ibgm-sdk -p <プラグイン>` で確かめた)。
+- issue #37 (std / no_std) との重なり: 静的な構成か wasmtime か (プラグインの出どころ) と、std か no_std か (スレッド・ファイル・時計) は別の軸として切った。
+  #37 で `std` を足すときは、wasmtime の依存と `plugins.rs` のファイルの読み込み・`engine`・`startup` を `std` の下に入れるだけで、ここで作った feature はそのまま使える。
+- wasmtime を feature (`wasmtime`、既定で有効) にするのはやめた: ほかのクレートが既定の feature で依存するので、ネイティブでは外せず、wasm32 では target で外れるため。
+
+### 15.2 ビルドと検査のコマンド
+
+```sh
+# wasm32 (core・compose・player の dj と stretch)
+cargo build --release --target wasm32-unknown-unknown -p ibgm-core -p ibgm-compose -p ibgm-player \
+    --no-default-features --features ibgm-core/static-builtin
+# ネイティブの静的な構成で 1 曲を作曲して描く (j-core。NaN が無い・無音でない・本体が名前で引く組み込みが揃う)
+cargo test --release -p ibgm-compose --features static-builtin --test static_builtin
+```
+
+### 15.3 確かめたこと・確かめていないこと
+
+- 上の wasm32 のビルドが通る。wasmtime・cpal・rtrb は依存に入らない (`cargo tree --target wasm32-unknown-unknown …`)。
+- 試しの cdylib (リポジトリの外。`ibgm-core` に `static-builtin`、`ibgm-player` は既定の feature なし) を wasm32 でリンクでき (`duplicate symbol` なし)、
+  node で j-core・種 1 を作曲 → 描画して無音でなかった。`.wasm` の import は 0 個、`ibgm_*` の export は `ibgm_builtin_genres` だけ (プラグインの `ibgm_*` は出ない)。
+- 上の `static_builtin` の検査が通る。
+- ネイティブの既定のビルド: `scripts/baseline.sh compare` が一致。`fm4`・`hardclip` の `.wasm` のバイト列の変化で描いた PCM が変わらないことは、j-core・euphoric を描いて比べた。
+- `render::default_threads()` は wasm32 では 1 (`available_parallelism` がエラー → 1)。`render::render` は 1 スレッドで描く (`Graph::set_threads` は 1 以下でスレッドを起動しない)。
+- 確かめていない: ブラウザの上での動き、`Dj` を wasm32 で回すこと (コンパイルだけ)、静的な構成で `ibgm-core` 自身の検査 (`wasm.rs` の検査は wasmtime 前提なので外れる)。

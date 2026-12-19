@@ -6,14 +6,43 @@ edition = "2024"
 [features]
 # 他のクレートのテストが使う共有コード (test_jobs・render_stems、組み込みの WASM をリポジトリの plugins/ から読む)。dev-dependencies からだけ有効にする
 test-util = []
+# 静的な構成 (Web 版、docs/web_player.md の「実装の記録」): 組み込みのプラグインの crate を本体に直接つなぐ (wasmtime・ファイルの .wasm を使わない)。
+# ネイティブの本体・テストでは有効にしない (feature は足し算で統合されるので、Web 版の crate は wasm32 の target の依存から有効にする)
+static-builtin = ["ibgm-sdk/static-builtin", "dep:fx-autopan", "dep:fx-chorus", "dep:fx-comp", "dep:fx-crush", "dep:fx-delay", "dep:fx-drive", "dep:inst-drum", "dep:fx-duck", "dep:fx-eq", "dep:fx-filter", "dep:fx-flanger", "dep:inst-fm4", "dep:fx-haas", "dep:fx-hardclip", "dep:fx-notepan", "dep:fx-ott", "dep:fx-phaser", "dep:fx-reverb", "dep:fx-ringmod", "dep:fx-saturate", "dep:inst-synth", "dep:fx-tremolo", "dep:fx-width"]
 
 [dependencies]
 ibgm-sdk.workspace = true
 ibgm-dsp.workspace = true
-# WASM のプラグインのランタイム (docs/plugins.md 4.1.26。組み込みの WASM はリポジトリの plugins/builtin/{名前}/)
-wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 serde.workspace = true
 serde-saphyr.workspace = true
+# feature static-builtin の組み込みのプラグイン (src/wasm_static.rs の BUILTIN と同じ並び。brake は ibgm-player がつなぐ)
+fx-autopan = { path = "../../plugins-src/builtin/autopan", optional = true }
+fx-chorus = { path = "../../plugins-src/builtin/chorus", optional = true }
+fx-comp = { path = "../../plugins-src/builtin/comp", optional = true }
+fx-crush = { path = "../../plugins-src/builtin/crush", optional = true }
+fx-delay = { path = "../../plugins-src/builtin/delay", optional = true }
+fx-drive = { path = "../../plugins-src/builtin/drive", optional = true }
+inst-drum = { path = "../../plugins-src/builtin/drum", optional = true }
+fx-duck = { path = "../../plugins-src/builtin/duck", optional = true }
+fx-eq = { path = "../../plugins-src/builtin/eq", optional = true }
+fx-filter = { path = "../../plugins-src/builtin/filter", optional = true }
+fx-flanger = { path = "../../plugins-src/builtin/flanger", optional = true }
+inst-fm4 = { path = "../../plugins-src/builtin/fm4", optional = true }
+fx-haas = { path = "../../plugins-src/builtin/haas", optional = true }
+fx-hardclip = { path = "../../plugins-src/builtin/hardclip", optional = true }
+fx-notepan = { path = "../../plugins-src/builtin/notepan", optional = true }
+fx-ott = { path = "../../plugins-src/builtin/ott", optional = true }
+fx-phaser = { path = "../../plugins-src/builtin/phaser", optional = true }
+fx-reverb = { path = "../../plugins-src/builtin/reverb", optional = true }
+fx-ringmod = { path = "../../plugins-src/builtin/ringmod", optional = true }
+fx-saturate = { path = "../../plugins-src/builtin/saturate", optional = true }
+inst-synth = { path = "../../plugins-src/builtin/synth", optional = true }
+fx-tremolo = { path = "../../plugins-src/builtin/tremolo", optional = true }
+fx-width = { path = "../../plugins-src/builtin/width", optional = true }
+
+# WASM のプラグインのランタイム (docs/plugins.md 4.1.26。組み込みの WASM はリポジトリの plugins/builtin/{名前}/)。wasm32 ではコンパイルできないので外す
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
 
 [dev-dependencies]
 # 組み込みの WASM (エフェクト 17 種・シンセ・ドラム) とネイティブの定義を比べるテスト用 (本体は WASM のものだけを使う)

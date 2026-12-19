@@ -86,7 +86,13 @@ pub mod synth;
 #[cfg(any(test, feature = "test-util"))]
 #[doc(hidden)]
 pub mod test_jobs;
+/// プラグインの種類の出どころ: ふだんは wasmtime で `.wasm` を読む。feature `static-builtin` (Web 版) では組み込みの crate を直接つなぐ
+#[cfg_attr(feature = "static-builtin", path = "wasm_static.rs")]
 mod wasm;
+#[cfg(all(target_arch = "wasm32", not(feature = "static-builtin")))]
+compile_error!(
+    "wasm32 では feature static-builtin を有効にしてビルドする (wasmtime は wasm32 で動かない。docs/web_player.md)"
+);
 
 pub use render::{RenderMeta, Rendered, Renderer, SAMPLE_RATE, render};
 pub use score::Score;
