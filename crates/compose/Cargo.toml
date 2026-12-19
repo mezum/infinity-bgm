@@ -49,7 +49,7 @@ serde-saphyr.workspace = true
 
 [features]
 # 計測のレポート (src/compose/tests/reports/、全部 #[ignore]) をテストに入れる。毎回のビルドには入れない
-reports = []
+reports = ["ibgm-compose-std/probe"]
 # 静的な構成 (Web 版) の検査 tests/static_builtin.rs を流す (docs/web_player.md の「実装の記録」)。毎回のビルドには入れない
 static-builtin = ["ibgm-core/static-builtin"]
 
