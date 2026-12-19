@@ -1,6 +1,6 @@
 //! infinity-bgm: GUI の無限再生のアプリ。CLI のコマンド (play・render など) は apps/generator の infinity-bgm-cli。
 //!
-//! - `ui` / `resume` / `genre_prefs`: GUI・再開用の状態ファイル・ジャンルの選び方の保存 (自動更新の `cargo live` は crates/xtask)
+//! - `ui` / `resume` / `genre_prefs` / `theme`: GUI・再開用の状態ファイル・ジャンルの選び方の保存・テーマ (自動更新の `cargo live` は crates/xtask)
 
 // Windows のリリースビルドは GUI のアプリとして作る (ダブルクリックで黒いコンソールの窓を出さない)。
 // デバッグビルドはコンソールのアプリのまま
@@ -13,6 +13,8 @@
 mod genre_prefs;
 /// 前回の続きから再開するための状態ファイル
 mod resume;
+/// 画面のテーマ (色の表と選択の保存)
+mod theme;
 /// GUI (AntiWebUI)
 mod ui;
 

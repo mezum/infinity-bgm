@@ -47,6 +47,7 @@ const SR: f64 = SAMPLE_RATE as f64;
 
 pub use crate::genre_prefs::GenreToggles;
 use crate::genre_prefs::{self, GenrePrefs};
+use crate::theme::{self, ThemeMode, pal};
 
 // ---------------------------------------------------------------------------
 // 曲の供給
@@ -934,15 +935,13 @@ fn hide_if_small(s: Style) -> Style {
 // 部品
 // ---------------------------------------------------------------------------
 
-const BAR_BG: Color = rgb(0x262c36);
-
 /// 横向きの進行バー (アニメ無し)
 fn hbar(v: impl Fn() -> f32 + 'static, color: impl Fn() -> Color + 'static, h: f32) -> Div {
     div()
         .w_full()
         .h(h)
         .rounded(h / 2.0)
-        .bg(BAR_BG)
+        .dyn_style(|s| s.bg(pal().bar_bg))
         .overflow_hidden()
         .child(
             div()
@@ -1173,28 +1172,25 @@ fn section_help(title: &str, body: &'static str) -> Div {
 fn meter(level: Signal<[f32; 4]>, ch: usize) -> Div {
     div()
         .w(10.0)
-        .bg(BAR_BG)
+        .dyn_style(|s| s.bg(pal().bar_bg))
         .flex()
         .flex_col()
         .justify_end()
         .child(
             div()
                 .w_full()
-                .bg(rgb(0x1f6f3a))
+                .dyn_style(|s| s.bg(pal().meter_peak))
                 .flex()
                 .flex_col()
                 .justify_end()
                 .dyn_style(move |s| s.h(pct(level.get()[ch] * 100.0)))
-                .child(div().w_full().bg(rgb(0x3fb950)).dyn_style(move |s| {
+                .child(div().w_full().dyn_style(move |s| {
                     let l = level.get();
-                    s.h(pct((l[ch + 2] / l[ch].max(1e-6)).min(1.0) * 100.0))
+                    s.bg(pal().meter_rms)
+                        .h(pct((l[ch + 2] / l[ch].max(1e-6)).min(1.0) * 100.0))
                 })),
         )
 }
-
-const WAVE_BG: Color = rgb(0x0d1117);
-/// デッキ A の CUE (OUT / END) とデッキ B の CUE (IN) の色
-const CUE_COLOR: [Color; 2] = [rgb(0xf85149), rgb(0x3fb950)];
 
 /// デッキ i の状態から作る path (デッキが無ければ空)
 fn deck_path(s: Sigs, i: usize, f: fn(&DeckView, Geo) -> BezPath) -> svg::Shape {
@@ -1210,7 +1206,8 @@ fn deck_path(s: Sigs, i: usize, f: fn(&DeckView, Geo) -> BezPath) -> svg::Shape 
 /// どちらも幅いっぱい、拡大波形は高さも余りに合わせて伸びる。大きさは on_resized で受け取り、
 /// SVG の座標 (view_box 無し = 論理 px) をその大きさで作る
 fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
-    let color = CUE_COLOR[i];
+    // デッキ A の CUE (OUT / END) とデッキ B の CUE (IN) の色
+    let color = move || pal().cue[i];
     let geo = s.geo[i];
     // CUE マーカー: 縦線 + ラベル。位置は transform だけで動かす
     let cue = move |k: usize, label: &'static str| {
@@ -1227,16 +1224,16 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
             })
             .child(
                 svg::path(move || vline(0.0, geo.get().h))
-                    .stroke(color)
+                    .dyn_style(move |s| s.stroke(color()))
                     .stroke_width(2.0),
             )
-            .child(svg::rect(1.0, 0.0, 26.0, 12.0).fill(color))
+            .child(svg::rect(1.0, 0.0, 26.0, 12.0).dyn_style(move |s| s.fill(color())))
             .child(
                 svg::text(label)
                     .at(3.0, 10.0)
                     .text_size(9.0)
                     .font_weight(FontWeight::SEMIBOLD)
-                    .fill(WAVE_BG),
+                    .dyn_style(|s| s.fill(pal().cue_text)),
             )
     };
     let cue_marks: Vec<_> = if i == 0 {
@@ -1256,7 +1253,7 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
         .w_full()
         .flex_1()
         .min_h(16.0)
-        .bg(WAVE_BG)
+        .dyn_style(|s| s.bg(pal().wave_bg))
         .on_resized(move |w, h| {
             set_if(
                 geo,
@@ -1266,12 +1263,14 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                 },
             )
         })
-        .child(deck_path(s, i, |d, g| deck_envelope(d, 0, g)).fill(rgb(0x2f81f7)))
-        .child(deck_path(s, i, |d, g| deck_envelope(d, 1, g)).fill(rgb(0xf0883e)))
-        .child(deck_path(s, i, deck_grid).fill(rgba(0xffffffa0)))
+        .child(
+            deck_path(s, i, |d, g| deck_envelope(d, 0, g)).dyn_style(|s| s.fill(pal().wave_peak)),
+        )
+        .child(deck_path(s, i, |d, g| deck_envelope(d, 1, g)).dyn_style(|s| s.fill(pal().wave_low)))
+        .child(deck_path(s, i, deck_grid).dyn_style(|s| s.fill(pal().wave_grid)))
         .child(
             deck_path(s, i, |d, g| deck_lines(d, &d.wave.sections, g))
-                .stroke(rgb(0xd29922))
+                .dyn_style(|s| s.stroke(pal().wave_section))
                 .stroke_width(2.0),
         )
         .children(cue_marks)
@@ -1280,7 +1279,7 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                 let g = geo.get();
                 vline(g.w / 2.0, g.h)
             })
-            .stroke(rgb(0xffffff))
+            .dyn_style(|s| s.stroke(pal().playhead))
             .stroke_width(2.0),
         )
         .child(
@@ -1291,7 +1290,7 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                         .at(4.0, -4.0)
                         .text_size(11.0)
                         .font_weight(FontWeight::SEMIBOLD)
-                        .fill(rgb(0xe6edf3)),
+                        .dyn_style(|s| s.fill(pal().wave_label)),
                 ),
         )
         .child(
@@ -1310,7 +1309,7 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                         }
                     })
                     .text_size(12.0)
-                    .fill(rgb(0x8b949e)),
+                    .dyn_style(|s| s.fill(pal().wave_hint)),
                 ),
         );
     // 全体波形の幅は拡大波形と同じ (同じ列に w_full で並ぶ)
@@ -1319,7 +1318,7 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
         .w_full()
         .h(OVER_H as f32)
         .dyn_style(move |st| st.h(over_h() as f32))
-        .bg(WAVE_BG)
+        .dyn_style(|s| s.bg(pal().wave_bg))
         .child(
             svg::path(move || {
                 let (w, h) = (ow(), over_h());
@@ -1328,7 +1327,7 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                         .map_or_else(BezPath::new, |v| over_envelope(v, w, h))
                 })
             })
-            .fill(rgb(0x6e7681)),
+            .dyn_style(|s| s.fill(pal().overview)),
         )
         .child(
             svg::path(move || {
@@ -1339,7 +1338,7 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                     })
                 })
             })
-            .stroke(rgb(0xd29922))
+            .dyn_style(|s| s.stroke(pal().wave_section))
             .stroke_width(1.0),
         )
         .child(
@@ -1352,7 +1351,7 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                     })
                 })
             })
-            .stroke(color)
+            .dyn_style(move |s| s.stroke(color()))
             .stroke_width(2.0),
         )
         .child(
@@ -1367,7 +1366,7 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                 })
                 .child(
                     svg::path(move || vline(0.5, over_h()))
-                        .stroke(rgb(0xffffff))
+                        .dyn_style(|s| s.stroke(pal().playhead))
                         .stroke_width(2.0),
                 ),
         );
@@ -1388,7 +1387,7 @@ fn deck_panel(s: Sigs, i: usize, send: &Send) -> Div {
                     })
                 })
             })
-            .stroke(rgb(0x58a6ff))
+            .dyn_style(|s| s.stroke(pal().seek_hover))
             .stroke_width(2.0),
         );
         seek_frame_box(s, send, over.into_view())
@@ -1491,6 +1490,9 @@ pub struct ViewOptions {
     pub genre_file: Option<std::path::PathBuf>,
     /// 再開用の状態ファイル ([`crate::resume`])。Some なら数秒ごとに書く
     pub state_file: Option<std::path::PathBuf>,
+    /// テーマの選び方と、画面の設定の保存先 ([`crate::theme`])。None なら保存しない
+    pub theme: ThemeMode,
+    pub settings_file: Option<std::path::PathBuf>,
 }
 
 /// 再開用の状態ファイルを書く間隔
@@ -1591,7 +1593,10 @@ fn view(
         device: signal(opts.device),
         offset_ms: signal((opts.display_offset * 1000.0) as f32),
         open: signal(false),
+        theme: signal(opts.theme),
+        settings_file: signal(opts.settings_file),
     };
+    follow_system_theme(sys.theme, Default::default());
     // 起動時の選択 (--genre・--resume で前回の選択と違うことがある) も前回の選択として書いておく
     let now = genre_prefs::ids(&genres.on.get_untracked());
     if genres.prefs.with_untracked(|p| p.last != now) {
@@ -1911,7 +1916,7 @@ fn play_card(s: Sigs, send: &Send, vol: Volume) -> Div {
     .dyn_style(move |st| st.font_family(icon_family(if vol.mute.get() { off } else { on })))
     .dyn_style(move |st| {
         if vol.mute.get() {
-            st.bg(rgb(0xda3633)).text_color(rgb(0xffffff))
+            st.bg(theme().danger).text_color(theme().on_accent)
         } else {
             st
         }
@@ -2046,9 +2051,9 @@ fn next_card(s: Sigs) -> Div {
             move || s.foot.with(|f| f.1),
             move || {
                 if s.foot.with(|f| f.2) {
-                    rgb(0xf0883e)
+                    pal().next_compose
                 } else {
-                    rgb(0x8957e5)
+                    pal().next_render
                 }
             },
             4.0,
@@ -2536,6 +2541,32 @@ struct SysSettings {
     offset_ms: Signal<f32>,
     /// ダイアログを開いている
     open: Signal<bool>,
+    /// テーマの選び方と、その保存先 (None なら保存しない)
+    theme: Signal<ThemeMode>,
+    settings_file: Signal<Option<std::path::PathBuf>>,
+}
+
+/// 「システムに従う」のとき、OS の設定が変わったら数秒で追従する。OS に聞くのは外のコマンド (数 ms) なので
+/// 別のスレッドで聞き、答えは次の回に使う (UI のスレッドを待たせない)
+fn follow_system_theme(mode: Signal<ThemeMode>, seen: Arc<std::sync::atomic::AtomicU8>) {
+    use std::sync::atomic::Ordering::Relaxed;
+    if mode.get_untracked() == ThemeMode::System {
+        // 0 = まだ分からない、1 = ダーク、2 = ライト
+        match seen.load(Relaxed) {
+            1 => theme::apply(true),
+            2 => theme::apply(false),
+            _ => {}
+        }
+        let s = seen.clone();
+        std::thread::spawn(move || {
+            if let Some(d) = theme::system_dark() {
+                s.store(if d { 1 } else { 2 }, Relaxed);
+            }
+        });
+    }
+    set_timeout(Duration::from_secs(3), move || {
+        follow_system_theme(mode, seen)
+    });
 }
 
 /// システムの設定のカード: いまの出力と表示タイミングのまとめ、「設定…」
@@ -2543,7 +2574,7 @@ fn system_card(s: Sigs, sys: SysSettings) -> Div {
     let open = sys.open;
     section_help(
         "システムの設定",
-        "出力デバイスと表示タイミングは「設定…」で変える",
+        "出力デバイス・表示タイミング・テーマは「設定…」で変える",
     )
     .child(muted(move || format!("出力: {}", s.output.get())))
     .child(muted(move || {
@@ -2589,6 +2620,7 @@ fn settings_dialog(s: Sigs, send: &Send, sys: SysSettings) -> Show {
                 )
                 .child(device_row(s, &send, sys))
                 .child(offset_row(s, &send, sys.offset_ms))
+                .child(theme_row(s, sys))
                 .child(muted(move || {
                     format!("出力 {} · {}", s.output.get(), s.load.get())
                 }))
@@ -2644,6 +2676,42 @@ fn device_row(s: Sigs, send: &Send, sys: SysSettings) -> View {
             icon_button(icons::REFRESH, "再列挙")
                 .flex_none()
                 .on_click(move |_| enumerate()),
+        )
+        .into_view()
+}
+
+/// テーマ (システムに従う / ライト / ダーク)。選ぶとすぐ切り替えて保存する (次の起動でも使う)
+fn theme_row(s: Sigs, sys: SysSettings) -> View {
+    let (mode, file) = (sys.theme, sys.settings_file);
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(6.0)
+        .child(system_label("テーマ"))
+        .child(
+            select(
+                Binding::new(
+                    move || mode.get(),
+                    move |m: ThemeMode| {
+                        mode.set(m);
+                        theme::apply(m.dark());
+                        let r = file.with_untracked(|f| {
+                            f.as_ref()
+                                .map_or(Ok(()), |f| theme::write(f, &theme::Settings { theme: m }))
+                        });
+                        if let Err(e) = r {
+                            s.note.set(Some(format!(
+                                "テーマを保存できません (保存せずに続けます): {e}"
+                            )));
+                        }
+                    },
+                ),
+                ThemeMode::ALL.map(|(m, l)| (m, l.to_string())).to_vec(),
+            )
+            .flex_1()
+            .min_w(0.0)
+            .max_w(300.0),
         )
         .into_view()
 }
@@ -2859,6 +2927,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
         .get_or_insert_with(engine::default_save_dir)
         .clone();
     let state_file = crate::resume::path(&save_dir);
+    // 画面の設定 (テーマ)。無い・壊れているときは既定値
+    let settings_file = theme::path(&save_dir);
+    let settings = theme::read(&settings_file);
     // ジャンルの選び方 (前回の選択とプリセット)。読めなければ警告して空から (壊れたファイルは .broken に写してある)
     let genre_file = genre_prefs::path(&save_dir);
     let prefs = genre_prefs::read(&genre_file).unwrap_or_else(|e| {
@@ -2937,6 +3008,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         genre_prefs: prefs.unwrap_or_default(),
         genre_file: Some(genre_file),
         state_file: Some(state_file),
+        theme: settings.theme,
+        settings_file: Some(settings_file),
     };
     let result = App::new()
         .title(if crate::DEBUG_BUILD_WARNING.is_some() {
@@ -2946,7 +3019,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         })
         .size(size.0, size.1)
         .run(move || {
-            set_theme(Theme::dark());
+            theme::apply(settings.theme.dark());
             // 窓が開いてから (root を作った後) 最小サイズを付ける
             set_timeout(Duration::ZERO, || {
                 set_min_window_size(MIN_WINDOW.0 as f64, MIN_WINDOW.1 as f64)
@@ -3088,6 +3161,8 @@ mod tests {
             genre_prefs: GenrePrefs::default(),
             genre_file: None,
             state_file: None,
+            theme: ThemeMode::Dark,
+            settings_file: None,
         }
     }
 
@@ -3528,6 +3603,21 @@ mod tests {
         vec![Command::SetSupply(supply_options(on, None))]
     }
 
+    /// テーマ: 「設定…」に選択があり、切り替えると波形などの色の表も変わる
+    /// (選択肢はポップアップの窓なので、選ぶ操作そのものは実際の窓で確かめる)
+    #[test]
+    fn theme_row_and_palette_follow() {
+        let (mut ui, _rx) = start(true);
+        click(&mut ui, "設定…");
+        let _ = ui.paint(Instant::now());
+        assert!(has_text("テーマ") && has_text("ダーク"));
+        assert_eq!(*pal(), theme::DARK);
+        theme::apply(false);
+        let _ = ui.paint(Instant::now());
+        assert!(theme() == Theme::light() && *pal() == theme::LIGHT);
+        theme::apply(true);
+    }
+
     fn genre_tmp(name: &str) -> std::path::PathBuf {
         let d = std::env::temp_dir().join(format!("infinity-bgm-ui-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
@@ -3862,6 +3952,8 @@ mod tests {
                     genre_prefs: GenrePrefs::default(),
                     genre_file: None,
                     state_file: None,
+                    theme: ThemeMode::Dark,
+                    settings_file: None,
                 },
             )
         });
