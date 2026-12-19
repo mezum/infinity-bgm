@@ -95,6 +95,7 @@ fn synth_bundle(n: &Node, force: bool) -> Result<Option<Node>, String> {
 }
 
 /// 譜面のノードの bundle を展開する (`force` ならまとめたノードを使わない)
+#[cfg_attr(target_arch = "wasm32", optimize(size))]
 pub(crate) fn expand(src: &[Node], force: bool) -> Result<Expanded, String> {
     let reg = crate::fx::registry();
     let mut errs = vec![];

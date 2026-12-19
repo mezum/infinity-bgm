@@ -618,6 +618,7 @@ fn route(s: &mut SynthParams, src: ModSrc, dst: ModDst, depth: f32) {
 
 impl Preset {
     /// プリセットの値 (preset フィールド自体は None。書き出し時の差分の基準になる)
+    #[cfg_attr(target_arch = "wasm32", optimize(size))]
     pub fn base(p: Option<Preset>) -> SynthParams {
         let mut s = SynthParams::default();
         let Some(p) = p else { return s };
@@ -2915,6 +2916,7 @@ params!(DrumParams {
 
 /// 譜面の音源の定義から実行時の音源を作る (組み込みのシンセとドラム、登録簿の音源)。
 /// 組み込みは譜面の型を平らなパラメータの並びに写して、組み込みの WASM のシンセ・ドラム (元のソースは plugins-src/builtin/synth・drum) に渡す
+#[cfg_attr(target_arch = "wasm32", optimize(size))]
 pub(crate) fn new_instrument(
     spec: &Instrument,
     seed: u32,
@@ -2958,6 +2960,7 @@ fn put(m: &mut ParamMap, name: &str, v: Value) {
 }
 
 /// シンセの譜面の型 → 組み込みのシンセ (`synth`) の平らなパラメータの並び
+#[cfg_attr(target_arch = "wasm32", optimize(size))]
 pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
     let desc = crate::wasm::synth().params();
     let max = desc.iter().filter(|d| d.name.ends_with(".src")).count();
@@ -3014,6 +3017,7 @@ pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
 }
 
 /// ドラムの譜面の型とキットの値 → 組み込みのドラム (`drum`) の平らなパラメータの並び。部品の変種 (`var`) の表はここで引く
+#[cfg_attr(target_arch = "wasm32", optimize(size))]
 pub(crate) fn drum_map(p: &DrumParams, def: &KitDef) -> ParamMap {
     let desc = crate::wasm::drum().params();
     let mut m = ParamMap::defaults(desc);

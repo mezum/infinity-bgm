@@ -119,6 +119,7 @@ pub extern "C" fn out_len() -> usize {
 /// ジャンルの一覧 (JSON: `[{"group": 系統の表示名, "genres": [{"id", "label", "blurb"}]}]`。系統の順。
 /// `blurb` はタグを押すと出す特徴の説明 (`GenreDef::blurb`。デスクトップ版と同じ文。無ければ空)
 #[unsafe(no_mangle)]
+#[optimize(size)]
 pub extern "C" fn genres() -> *const u8 {
     with(|a| {
         let o = &mut a.out;
@@ -160,6 +161,7 @@ pub extern "C" fn set_options(len: usize, mood: i32) {
 
 /// つなぎ方の選択肢 (JSON: `[{"name", "label"}]`。[`TransitionKind::registered`] の順。デスクトップ版の「つなぎ方」と同じ。先頭の「自動」は含まない)
 #[unsafe(no_mangle)]
+#[optimize(size)]
 pub extern "C" fn transitions() -> *const u8 {
     with(|a| {
         let o = &mut a.out;
@@ -344,6 +346,7 @@ pub extern "C" fn wave_len(i: usize) -> usize {
 
 /// デッキ i の曲の目盛り (JSON: `{"total", "beats", "bars", "sections"}`。曲のフレーム)
 #[unsafe(no_mangle)]
+#[optimize(size)]
 pub extern "C" fn wave_marks(i: usize) -> *const u8 {
     with(|a| {
         let mut o = std::mem::take(&mut a.out);
@@ -386,6 +389,7 @@ fn join(a: String, sep: &str, b: String) -> String {
 }
 
 /// 曲の表示 (ネイティブの GUI の `TrackView`): (テンポ, キー・明るさ, セクション, 経過/全長・小節)
+#[optimize(size)]
 fn track(m: &RenderMeta, frame: f64, speed: f64) -> [String; 4] {
     let f = frame.max(0.0) as u64;
     let key = m.key_at(f);
@@ -516,6 +520,7 @@ fn heard(
 /// - `done`: 終わったつなぎの数 (増えたら曲の切れ目)
 /// - `decks`: 波形の 2 デッキ (`id` は波形ごとに変わる値、`frame`・`speed`・`jumpy`・`cues` は `DeckView`)
 #[unsafe(no_mangle)]
+#[optimize(size)]
 pub extern "C" fn status(back: f64) -> *const u8 {
     with(|a| {
         let at = a.dj.frames_out() as f64 - back;
