@@ -800,7 +800,20 @@ impl Sigs {
         if !same {
             self.waves.set(waves);
         }
-        self.decks.set(decks);
+        // 位置が動かないとき (一時停止中・停止中) は set しない。set すると同じ絵を 30 Hz で描き直す
+        let same = self.decks.with_untracked(|o| {
+            o.iter().zip(&decks).all(|(a, b)| match (a, b) {
+                (Some(a), Some(b)) => {
+                    Arc::ptr_eq(&a.wave, &b.wave)
+                        && (a.frame, a.speed, a.jumpy) == (b.frame, b.speed, b.jumpy)
+                        && a.cues == b.cues
+                }
+                (a, b) => a.is_none() && b.is_none(),
+            })
+        });
+        if !same {
+            self.decks.set(decks);
+        }
     }
 }
 
@@ -3789,6 +3802,54 @@ mod tests {
         click(&mut ui, "Piano House");
         assert_eq!(sent(&rx).len(), 1);
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// 位置が動かない間 (一時停止中) は、状態を取り込んでも描き直さない (同じ絵を 30 Hz で描き直さない)
+    #[test]
+    fn paused_decks_do_not_redraw() {
+        let wave = Arc::new(Waveform {
+            peaks: vec![[0.5, 0.25]; 1000],
+            total_frames: 48_000 * 120,
+            ..Waveform::default()
+        });
+        let status = move || Status {
+            paused: true,
+            viz: Some(engine::Viz {
+                at: Instant::now(),
+                decks: [
+                    Some(DeckView {
+                        wave: wave.clone(),
+                        frame: 30.0 * SR,
+                        speed: 1.0,
+                        jumpy: false,
+                        cues: vec![],
+                    }),
+                    None,
+                ],
+            }),
+            ..fake_status()
+        };
+        let (tx, _rx) = mpsc::channel();
+        let mut ui = Ui::new(move || {
+            set_theme(Theme::dark());
+            view(tx, status, fake_devices, opts(true))
+        });
+        ui.handle_event(WindowEvent::Resized {
+            size: SizeI::new(DEFAULT_WINDOW.0 as i32, DEFAULT_WINDOW.1 as i32),
+            scale: Scale::ONE,
+        });
+        let mut redraws = 0;
+        for i in 0..12 {
+            std::thread::sleep(VIZ_PERIOD + Duration::from_millis(5));
+            ui.tick(Instant::now());
+            ui.update();
+            // 最初の数回は起動時のタイマー (フォーカスなど) の分
+            if i >= 4 && ui.needs_redraw() {
+                redraws += 1;
+            }
+            let _ = ui.paint(Instant::now());
+        }
+        assert_eq!(redraws, 0);
     }
 
     /// ジャンルのダイアログは既定の窓 960×560 に収まる (いまの 14 個は実際の配置で、30 個は見積もりで)。
