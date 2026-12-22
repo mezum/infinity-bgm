@@ -223,7 +223,8 @@ pub const DEF: GenreDef = GenreDef {
         drum_mix: DrumMix {
             kick: 0.55,
             backbeat: Backbeat::Clap,
-            hat_tone: 0.6,
+            // 金属音が増えて重心が下がる分を、フィルタを開けて戻す (前は 0.6)
+            hat_tone: 0.72,
             hat_vol: 0.32,
             hat_lp: 12000.0,
             ohat_vol: 0.2,
@@ -235,6 +236,15 @@ pub const DEF: GenreDef = GenreDef {
             &["hat", "shaker", "perc", "bass", "chords"],
         )),
         ghost: false,
+        // 707 の録音のスネア、生のコンガ・ハット、909 のライド (本物のシンバルの録音) の型 (docs/sound_issues_plan.md「P8b」)
+        live: &[
+            DrumKind::Snare,
+            DrumKind::Tom,
+            DrumKind::Hat,
+            DrumKind::OpenHat,
+            DrumKind::Crash,
+            DrumKind::Ride,
+        ],
         drum_clash: &[],
         lead_alt: &[],
         classic: None,

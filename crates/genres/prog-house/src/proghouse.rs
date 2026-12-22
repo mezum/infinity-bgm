@@ -262,6 +262,14 @@ pub const DEF: GenreDef = GenreDef {
         },
         swing: None,
         ghost: true,
+        // 909 の金物 (本物のシンバルの録音) の型と、生の打楽器。スネアはビルドの電子音のロールなので替えない (docs/sound_issues_plan.md「P8b」)
+        live: &[
+            DrumKind::Tom,
+            DrumKind::Hat,
+            DrumKind::OpenHat,
+            DrumKind::Crash,
+            DrumKind::Ride,
+        ],
         drum_clash: &[],
         lead_alt: &[],
         classic: Some(&CLASSIC),

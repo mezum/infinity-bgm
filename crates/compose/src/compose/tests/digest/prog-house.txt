@@ -4,9 +4,9 @@ bass 989bef4a50e2cec9
 chime_down faf91343a6c298c6
 chords c7c50271e9b7021b
 clap f98aa0e5654f5584
-crash c237e93ba7c27649
+crash 3d57b38ef633d4cb
 downlift e7a269fbfc6889b8
-hat a3a4c8ccfef6a043
+hat 6d40f8fab0b560f9
 impact 2031e6c586ee46c3
 keys 5546f90409729b32
 kick 76bba8acfb938d67
@@ -18,12 +18,12 @@ lead_dbl 70f2872c4d36ffc2
 lead_oct 440aaff13f6bbaf4
 lead_pluck 8fcd7779de7abafe
 master 04a7e39484c08ac8
-ohat 5e4f5c815239785c
+ohat 971542f25fe4648c
 pad a7505ab92cc37441
 pad2 2d97e9581533c425
-perc 48c2d1676dc03739
+perc 2f8c0d38f0bd0f69
 rev_clap 6bfc41b0a4930302
-rev_crash 306dc9b9162715ee
+rev_crash 73ae544c1e3a8410
 rev_kick 0d9f66ea1d05d9de
 riser f732016934126ae4
 riser_short a204f15728a7b8eb

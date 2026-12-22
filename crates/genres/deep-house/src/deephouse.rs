@@ -283,7 +283,8 @@ pub const DEF: GenreDef = GenreDef {
         drum_mix: DrumMix {
             kick: 0.5,
             backbeat: Backbeat::Clap,
-            hat_tone: 0.45,
+            // 金属音が増えて重心が下がる分を、フィルタを開けて戻す (前は 0.45)
+            hat_tone: 0.56,
             hat_vol: 0.3,
             hat_lp: 11000.0,
             // 0.2 → 0.22: 4 小節のスネアロール (HPF を開いていく高域) を外して `master_highs` の 4〜22 kHz が seed 2 で基準 −15.9 dB を
@@ -294,6 +295,15 @@ pub const DEF: GenreDef = GenreDef {
         // ディープハウス: 強め (59.4 / 60.9 %)。ベース・パーカッション (リム・コンガ)・スタブにも同じグルーヴを掛ける
         swing: Some((&[38.0, 39.0], &["hat", "shaker", "perc", "bass", "chords"])),
         ghost: false,
+        // 生演奏の録音のスネア・ハットを使うジャンル (docs/sound_issues_plan.md「P8b」)
+        live: &[
+            DrumKind::Snare,
+            DrumKind::Tom,
+            DrumKind::Hat,
+            DrumKind::OpenHat,
+            DrumKind::Crash,
+            DrumKind::Ride,
+        ],
         drum_clash: &[],
         lead_alt: &[
             Voice::Fn(alt_rhodes),
