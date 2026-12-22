@@ -1621,7 +1621,7 @@ fn drum_var_combos() {
                         let (ok, peak, hi, clap) = feats(&c);
                         if !ok || peak > peak0 * 1.122 || hi > hi0 + 2.0 || clap < clap0 - 1.5 {
                             bad.push(format!(
-                                "{g:?} {c:?}: peak {peak:.2}、>8k {hi:.1} (標準 {hi0:.1})、clap {clap:.1} (標準 {clap0:.1})"
+                                "{g:?} {c:?}: peak {peak:.3} (標準 {peak0:.3})、>8k {hi:.1} (標準 {hi0:.1})、clap {clap:.1} (標準 {clap0:.1})"
                             ));
                         }
                     }

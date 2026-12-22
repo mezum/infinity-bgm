@@ -247,6 +247,13 @@ pub const DEF: GenreDef = GenreDef {
         },
         swing: None,
         ghost: false,
+        // 909 の金物 (本物のシンバルの録音) の型。ブレイクのスネア (`brk`) は `tracks` で替える (docs/sound_issues_plan.md「P8b」)
+        live: &[
+            DrumKind::Hat,
+            DrumKind::OpenHat,
+            DrumKind::Crash,
+            DrumKind::Ride,
+        ],
         drum_clash: &[],
         lead_alt: &[],
         classic: None,
@@ -769,7 +776,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     b.track(
         "brk",
         drum(DrumKind::Snare, |d| {
-            (d.kit, d.tone, d.var) = (DrumKit::Break, 0.6, var)
+            (d.kit, d.tone, d.var, d.live) = (DrumKit::Break, 0.6, var, true)
         }),
         0.2,
         0.05,

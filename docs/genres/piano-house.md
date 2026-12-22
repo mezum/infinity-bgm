@@ -229,3 +229,30 @@ prog-house と同じ作り)。和音の刻みは 1 小節の型 (`stab`・`stab_
 - `modulation_keeps_bass_to_the_end`: 雛形の行がベースを抜く (`plays` にベースの役が無い) 直後の転調は見ない (ピアノ・ブレイク → ビルドの、
   遠い調からの戻り)。
 - `pianohouse_source` は書き換え不要だった (ブレイクのリフはドロップの区間の外で、ドロップの指標は変わらない)。
+
+## 14. 生ドラム寄りの部品 (2026-12-22、issue #29)
+
+`live` の仕組みと全ジャンルの一覧は [sound_issues_plan.md](../sound_issues_plan.md) の「P8b」。譜面 (音符・配置) は変えていない。
+
+- 替えたもの: スネア・タム (コンガ風の `perc`)・金物 (ハット・オープンハット・クラッシュ)。
+- 理由: 初期のハウスの機械 (707 は全部録音、909 は金物が録音) の型。キックとクラップは 909 の合成の型のまま。ピアノハウスに絞ったドラムの資料は見つからなかった。
+- 聴こえ方: フィルとビルドのスネアに胴の鳴りが付く。ハットは少し丸くなる。コンガは皮の倍音が増える。
+- 直したもの: 部分音が増えてハットの重心が下がる分、ハットのフィルタを開けた (`hat_tone` 0.45 → 0.58)。替えて開ける前は、ハットがシェイカーより暗くなって検査 `pianohouse_sound` に外れた。 下の表のハットの「前」は、替える前の (フィルタも前の) 値。
+- 曲全体 (seed 1〜3 の平均。S/M は seed 2): RMS -15.16 → -15.15 dBFS (曲ごとの差 +0.00〜+0.01 dB)、4〜22 kHz の割合 -13.1 → -13.0 dB、S/M -9.25 → -9.26 dB。
+
+1 発ずつのソロ (チェーン・トラックの音量込み、部品の変種は標準のもの。無ければ出た中の 1 つ。
+`IBGM_GENRES=piano-house cargo test --release -p ibgm-compose --features reports -- --ignored live_drum_report --nocapture`):
+
+| トラック | ソロの RMS (dB) | peak の差 (dB) | 重心 (Hz) | 8 kHz より上 (dB) | −20 dB まで (ms) |
+|---|---|---|---|---|---|
+| snare (Snare) | -42.2 → -42.0 | +0.5 | 6137 → 5266 | -1.6 → -2.4 | 170 → 185 |
+| hat (Hat) | -52.2 → -52.3 | — | 9599 → 9222 | -1.0 → -1.2 | 60 → 55 |
+| ohat (OpenHat) | -43.8 → -43.7 | +0.3 | 11323 → 11067 | -0.2 → -0.3 | 235 → 230 |
+| crash (Crash) | -32.0 → -31.7 | -0.2 | 10608 → 10054 | -0.5 → -0.8 | 1990 → 1980 |
+| perc (Tom) | -43.3 → -43.0 | +2.7 | 295 → 478 | -51.7 → -40.2 | 215 → 160 |
+
+出典:
+
+- Wikipedia「Roland TR-707」(全部の音が録音のサンプル。初期のハウスで使われた) https://en.wikipedia.org/wiki/Roland_TR-707
+- Wikipedia「Roland TR-909」(録音なのは金物だけで、本物のシンバルを 6 bit で録った。ほかの部品はアナログの合成) https://en.wikipedia.org/wiki/Roland_TR-909
+- MusicTech「House Percussion That Raises The Roof In Logic Pro X」(生っぽいコンガ・ボンゴのループを 4 つ打ちに重ねる。検索の要約で読んだ) https://musictech.com/tutorials/house-percussion-logic-pro-x/

@@ -13,12 +13,12 @@
 use super::{Genre, GenreDef, GenreId, Hooks};
 use crate::compose::form::{FormSec, FormTemplate, Role::*, Trick};
 use crate::compose::parts::happy_hardcore as hh;
-use crate::compose::sound::{adsr, fx};
+use crate::compose::sound::{SoundDef, adsr, fx};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::{Instrument, Scale};
-use crate::synth::{Preset, SynthParams, Wave};
+use crate::synth::{DrumKind, Preset, SynthParams, Wave};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("breakbeat-hardcore"),
@@ -59,6 +59,18 @@ pub const DEF: GenreDef = GenreDef {
         verse: Some(hh::verse),
         drop: Some(hh::drop),
         ..hh::BASE.hooks
+    },
+    // 主役のブレイクは生ドラムの録音なので、キックとクラップ以外の全部を生ドラム寄りに (docs/sound_issues_plan.md「P8b」)
+    sound: SoundDef {
+        live: &[
+            DrumKind::Snare,
+            DrumKind::Tom,
+            DrumKind::Hat,
+            DrumKind::OpenHat,
+            DrumKind::Crash,
+            DrumKind::Ride,
+        ],
+        ..hh::BASE.sound
     },
     space: Some(&SPACE),
     // 構成は表の雛形 (構成の回答 4 回目「3. Breakbeat Hardcore」。docs/genres/breakbeat-hardcore.md 12 章)。ドロップ前の

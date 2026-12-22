@@ -227,6 +227,8 @@ pub const DEF: GenreDef = GenreDef {
         },
         swing: None,
         ghost: true,
+        // 生のスネアを重ねた胴。ハット・タム・キックは 808 (合成) が型なので替えない (docs/sound_issues_plan.md「P8b」)
+        live: &[DrumKind::Snare],
         // キット 808 の変種の相性: キック 2 とスネア 2 は、キックの尾にスネアが重なって peak が上がる (`drum_var_combos`。acid-house と同じ組)
         drum_clash: &[((0, 2), (2, 2))],
         vary: VaryDef {

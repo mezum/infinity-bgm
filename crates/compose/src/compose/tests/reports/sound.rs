@@ -2564,6 +2564,60 @@ fn chain_report() {
     }
 }
 
+/// 生ドラム寄り (`DrumParams::live`) にした部品の前後: `IBGM_GENRES` のジャンルの seed 1〜6 で `live` のトラック (部品の変種ごとに 1 回) を、
+/// live と前の作り方で 1 発ずつソロで描画し (チェーン・音量込み)、RMS・peak の差、重心、8 kHz より上の割合、-20 dB までの長さ。
+/// `IBGM_GENRES=nu-disco cargo test --release -p ibgm-compose --features reports -- --ignored live_drum_report --nocapture`
+#[test]
+#[ignore]
+fn live_drum_report() {
+    println!(
+        "| genre | track | var | RMS 前 → 後 | peak の差 | 重心 Hz 前 → 後 | >8k dB 前 → 後 | -20 dB ms 前 → 後 |\n|---|---|---|---|---|---|---|---|"
+    );
+    for g in heavy_genres() {
+        let mut seen = std::collections::BTreeSet::new();
+        for seed in 1..=6 {
+            let s = generate(g, seed, &Options::default());
+            for t in &s.tracks {
+                let Instrument::Drum(d) = &t.inst else {
+                    continue;
+                };
+                if !d.live
+                    || d.reverse
+                    || !seen.insert((t.name.clone(), format!("{:?}{}", d.kind, d.var)))
+                {
+                    continue;
+                }
+                let hit = |live: bool| {
+                    let mut s = s.clone();
+                    let x = s.tracks.iter_mut().find(|x| x.name == t.name).unwrap();
+                    if let Instrument::Drum(d) = &mut x.inst {
+                        d.live = live;
+                    }
+                    let x = solo_pcm(&s, &t.name, "x:1 | .:1", Follow::None, 0).unwrap();
+                    let pk = x.iter().fold(0f32, |m, v| m.max(v.abs())) as f64;
+                    (hit_feats(&x), 20.0 * pk.log10())
+                };
+                let ((a, pa), (b, pb)) = (hit(false), hit(true));
+                println!(
+                    "| {g:?} | {} ({:?}) | {} | {:.1} → {:.1} | {:+.1} | {:.0} → {:.0} | {:.1} → {:.1} | {:.0} → {:.0} |",
+                    t.name,
+                    d.kind,
+                    d.var,
+                    a.rms,
+                    b.rms,
+                    pb - pa,
+                    a.centroid,
+                    b.centroid,
+                    a.bands[4],
+                    b.bands[4],
+                    a.t20_ms,
+                    b.t20_ms
+                );
+            }
+        }
+    }
+}
+
 /// ドラムの部品の変種 (docs/sound_design.md「ドラムの部品の変種」): ジャンルごとに seed 1 の kick・clap・snare・hat・ohat の
 /// トラックを変種 0〜2 で 1 発ずつソロで描画し、RMS・peak (変種 0 との差 dB)・重心・-20 dB までの長さ。
 /// `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --ignored drum_var_report --nocapture`

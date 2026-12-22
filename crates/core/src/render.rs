@@ -1893,6 +1893,33 @@ mod tests {
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
+    /// `live: true` (キットの性格のまま live の作り方) にしても、どのキットの部品もソロの RMS が ±1.5 dB、
+    /// スネアの頭は拍から ±3 ms。効かない種類 (キック・クラップ) と live のキットは 1 ビットも変わらない
+    #[test]
+    fn live_parts_levels() {
+        let mut bad = vec![];
+        for kit in KITS {
+            let on = format!("{kit}, live: true");
+            for kind in ["snare", "tom", "hat", "open_hat", "crash", "ride"] {
+                let d = hit_rms(kind, &on) - hit_rms(kind, kit);
+                println!("{kit} {kind}: live − 前 {d:+.2} dB");
+                if d.abs() > 1.5 || (kit == "live" && d != 0.0) {
+                    bad.push(format!("{kit} {kind}: {d:+.2} dB"));
+                }
+            }
+            for kind in ["kick", "clap"] {
+                if hit_rms(kind, &on) != hit_rms(kind, kit) {
+                    bad.push(format!("{kit} {kind}: 変わった"));
+                }
+            }
+            let t = hit_timing("snare", &on, None).0;
+            if t.abs() > 3.0 {
+                bad.push(format!("{kit} snare: {t:.1} ms"));
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
     /// キット別のキック・クラップ・スネアの拍からの位置。`--ignored --nocapture` で表を出す
     #[test]
     #[ignore]

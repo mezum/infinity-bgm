@@ -1786,6 +1786,7 @@ genres:
       drum_mix: {kick: 0.5, backbeat: clap, hat_tone: 0.5, hat_vol: 0.24, hat_lp: 12000, ohat_vol: 0.16, notch: false}
       swing: null
       ghost: true
+      live: []                          # 生ドラム寄りに鳴らす種類 (例: [snare, tom, hat])。省略で空
       drum_clash: []
       vary: {keep_bass: false, keep_env: [], hall: []}
       lead_harm: null

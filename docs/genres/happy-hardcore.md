@@ -393,3 +393,27 @@ crate に置いたので breakbeat-hardcore の出力は変わらない (ダイ�
 - 描画の `happy_hardcore_low_end` (共有の `low_overlap`): ベースだけを描画するときにキックの音量を 0 にしていたが、フェードインの
   戻しの音量のオートメーションでキックが鳴り直し、ベースの低域にキックが混ざっていた。キックの音量のオートメーションも外す
   (測り方の直し。j-core も同じ関数)。
+
+## 15. 生ドラム寄りの部品 (2026-12-22、issue #29)
+
+`live` の仕組みと全ジャンルの一覧は [sound_issues_plan.md](../sound_issues_plan.md) の「P8b」。譜面 (音符・配置) は変えていない。
+
+- 替えたもの: 金物 (ハット・オープンハット・クラッシュ)・ブレイクのスネアの層 `brk`。
+- 理由: 金物は 909 の型。`brk` はブレイクビーツ (生ドラムの録音) の役なので替えた。ビルドのスネアのロール・タムの `perc`・キック・クラップは電子音の型のまま。
+- 聴こえ方: キックの上に重なるブレイクのスネアが、生のスネアらしく胴を持つ。オープンハットの硬さが少し取れる。
+- 曲全体 (seed 1〜3 の平均。S/M は seed 2): RMS -15.79 → -15.79 dBFS (曲ごとの差 +0.00〜+0.00 dB)、4〜22 kHz の割合 -11.6 → -11.7 dB、S/M -9.36 → -9.38 dB。
+
+1 発ずつのソロ (チェーン・トラックの音量込み、部品の変種は標準のもの。無ければ出た中の 1 つ。
+`IBGM_GENRES=happy-hardcore cargo test --release -p ibgm-compose --features reports -- --ignored live_drum_report --nocapture`):
+
+| トラック | ソロの RMS (dB) | peak の差 (dB) | 重心 (Hz) | 8 kHz より上 (dB) | −20 dB まで (ms) |
+|---|---|---|---|---|---|
+| hat (Hat) | -55.6 → -55.8 | -1.1 | 11238 → 10740 | -0.3 → -0.5 | 65 → 60 |
+| ohat (OpenHat) | -44.7 → -44.9 | -0.1 | 11211 → 10722 | -0.3 → -0.5 | 235 → 230 |
+| crash (Crash) | -33.6 → -33.5 | -0.5 | 10450 → 9493 | -0.6 → -1.0 | 1990 → 1930 |
+
+出典:
+
+- MusicRadar「24 happy hardcore tips」(裏のオープンハット、刻んだブレイクビーツをキックに合わせる) https://www.musicradar.com/tuition/tech/24-happy-hardcore-tips-33701
+- MusicRadar「How to build a layered '90s-style rave breakbeat」(ブレイクの録音を 2 つ重ね、スネアをもう 1 層、808 の 4 つ打ちと 909 のハットを足す) https://www.musicradar.com/tuition/tech/how-to-build-a-layered-rave-breakbeat-636596
+- Wikipedia「Roland TR-909」(録音なのは金物だけで、本物のシンバルを 6 bit で録った。ほかの部品はアナログの合成) https://en.wikipedia.org/wiki/Roland_TR-909

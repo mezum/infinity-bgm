@@ -326,6 +326,14 @@ const SONG: GenreDef = GenreDef {
         },
         swing: None,
         ghost: false,
+        // LinnDrum・DrumTraks (生ドラムの録音) のスネアとハットの型。タムは Simmons (合成) の型なので替えない (docs/sound_issues_plan.md「P8b」)
+        live: &[
+            DrumKind::Snare,
+            DrumKind::Hat,
+            DrumKind::OpenHat,
+            DrumKind::Crash,
+            DrumKind::Ride,
+        ],
         drum_clash: &[],
         lead_alt: &[],
         classic: None,

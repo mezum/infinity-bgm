@@ -297,3 +297,31 @@ docs/new_genres.md N10 の [N2] (Native Instruments の tech house の作例)・
 - 共通の検査 (docs/form_per_genre.md 13 章の表): `climax_alignment` (最後の 32 小節の行の厚みを行の平均でも比べる。後半の 16 小節が前半をわずかに下回る曲が 5/20 (12.31 / 12.44 など))、
   `forms_variety_and_length` (下限を宣言からの期待値の 3/4 に。14 種、下限 10)。`master_highs` の 4〜22 kHz の下限を仮に -17.0 dB
   (型 2 の seed 3 で -16.4 dB。キック・ベース・ハットだけの抜きが続く。質問)。
+
+## 13. 生ドラム寄りの部品 (2026-12-22、issue #29)
+
+`live` の仕組みと全ジャンルの一覧は [sound_issues_plan.md](../sound_issues_plan.md) の「P8b」。譜面 (音符・配置) は変えていない。
+
+- 替えたもの: スネア・タム (`perc`)・金物 (ハット・オープンハット・クラッシュ・ライド)。
+- 理由: スネアは 707 の録音、ハットは生の層、ライドは 909 (本物のシンバルの録音) の型。リムの `perc`・キック・クラップは替えない。
+- 聴こえ方: ハットとライドの金属の「ジー」という音程感が減り、少し暗く丸くなる (このジャンルが一番大きく変わる)。スネアに胴の鳴り。
+- 直したもの: 部分音が増えてハットの重心が下がる分、ハットのフィルタを開けた (`hat_tone` 0.6 → 0.72)。 下の表のハットの「前」は、替える前の (フィルタも前の) 値。
+- 曲全体 (seed 1〜3 の平均。S/M は seed 2): RMS -15.75 → -15.74 dBFS (曲ごとの差 +0.00〜+0.01 dB)、4〜22 kHz の割合 -15.0 → -14.8 dB、S/M -8.90 → -8.94 dB。
+
+1 発ずつのソロ (チェーン・トラックの音量込み、部品の変種は標準のもの。無ければ出た中の 1 つ。
+`IBGM_GENRES=tech-house cargo test --release -p ibgm-compose --features reports -- --ignored live_drum_report --nocapture`):
+
+| トラック | ソロの RMS (dB) | peak の差 (dB) | 重心 (Hz) | 8 kHz より上 (dB) | −20 dB まで (ms) |
+|---|---|---|---|---|---|
+| snare (Snare) | -41.3 → -41.4 | +0.4 | 7126 → 6122 | -1.4 → -2.2 | 225 → 215 |
+| hat (Hat) | -51.1 → -50.5 | — | 9414 → 8487 | -1.1 → -1.6 | 65 → 60 |
+| ohat (OpenHat) | -43.9 → -43.9 | -0.4 | 10824 → 9889 | -0.4 → -0.8 | 270 → 260 |
+| crash (Crash) | -34.0 → -33.6 | +0.4 | 9949 → 8485 | -0.8 → -1.6 | 2205 → 2020 |
+| ride (Ride) | -57.1 → -55.7 | +1.0 | 5822 → 5390 | -4.3 → -5.4 | 735 → 670 |
+| perc (Tom) | -41.7 → -41.6 | +2.6 | 305 → 449 | -40.8 → -37.1 | 145 → 145 |
+
+出典:
+
+- Attack Magazine「Deep Tech House」(スネアは 707 の録音を短く、ハットは生のハットにアナログの音を重ねる) https://www.attackmagazine.com/technique/beat-dissected/deep-tech-house/
+- Wikipedia「Roland TR-909」(録音なのは金物だけで、本物のシンバルを 6 bit で録った。ほかの部品はアナログの合成) https://en.wikipedia.org/wiki/Roland_TR-909
+- MusicTech「House Percussion That Raises The Roof In Logic Pro X」(生っぽいコンガ・ボンゴのループを 4 つ打ちに重ねる。検索の要約で読んだ) https://musictech.com/tutorials/house-percussion-logic-pro-x/

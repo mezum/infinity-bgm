@@ -2354,7 +2354,8 @@ pub enum DrumKit {
     /// 歪みはごく軽く)、短い胴 + 明るいノイズのスネア、4 発 + 余韻のクラップ、金属的で細いハット (6 本の矩形波の比が 808 と同じ)
     Tr808,
     /// 生ドラム寄り (P8): 膜の振動モード 8 本の胴 + 響き線のスネア、モード 6 本のタム、FM の金物、
-    /// サブを歪ませずアタックだけを歪ませるキック (帯域分け 150 Hz)。どのジャンルにもまだ割り当てていない
+    /// サブを歪ませずアタックだけを歪ませるキック (帯域分け 150 Hz)。ジャンルはキットの性格を残したまま
+    /// スネア・タム・金物だけをこの作り方に替えて使う (`DrumParams::live`)
     Live,
     /// plugins/ から読んだキット (`作者/名前`。docs/plugins.md 4.1.9)
     Data(&'static str),
@@ -2773,6 +2774,43 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
     }
 }
 
+/// キットのスネア・タム・金物を、キット live の作り方に替えた値 (`DrumParams::live`)。音程はキットのまま。もうその作り方の部品 (live・データのキット) は変えない。ソロの RMS は替える前と ±1.5 dB (render.rs の `live_parts_levels`)
+fn live_def(def: &KitDef) -> KitDef {
+    let mut d = def.clone();
+    let s = &mut d.snare;
+    if s.modes == 0.0 && !s.tri {
+        // 胴は長く、掃引は小さく (打った直後の張力の増え分だけ)、HP のノイズを減らした分を響き線で埋める
+        (s.modes, s.wires) = (8.0, 0.7);
+        s.sweep *= 0.5;
+        s.decay = (s.decay * 2.5).min(0.13);
+        s.body *= 0.6;
+        s.hp *= 0.8;
+        // ゲートリバーブのスネアはノイズの尾が残響の役なので減らさない
+        if s.gate == 0.0 {
+            s.noise *= 0.68;
+        }
+    }
+    let t = &mut d.tom;
+    if t.modes == 0.0 && !t.tri {
+        t.modes = 6.0;
+        t.drop *= 0.7;
+        t.decay *= 1.12;
+    }
+    let c = &mut d.cymbal;
+    if c.fm == 0.0 && c.mix > 0.0 {
+        // 金属音の割合は、キットごとの違いを半分残して増やす。大きさは前の割合で変わるので、ソロの RMS が揃う直線で直す
+        c.fm = 3.0;
+        // 矩形波の音程を上げて硬くするための倍率。FM は元から 4 倍上なので掛けない
+        c.metal = 1.0;
+        let (m, r) = (c.mix, c.ride_mix);
+        c.mix = 0.42 + 0.48 * m;
+        c.gain *= 1.84 - 1.08 * m;
+        c.ride_mix = 0.5 + 0.5 * r;
+        c.ride_gain *= 1.55 - 1.13 * r;
+    }
+    d
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct DrumParams {
@@ -2790,6 +2828,9 @@ pub struct DrumParams {
     pub kit: DrumKit,
     /// キットの中の部品の変種 (0 = キットの標準の音。`drum_var` の表)。作曲は部品ごとに独立に選ぶ
     pub var: u8,
+    /// 生ドラム寄りに鳴らす (snare・tom・hat・open_hat・crash・ride)。音程・長さ・ゲートなどのキットの性格は残し、
+    /// 作り方だけをキット live のもの (膜のモードの胴・響き線・FM の金物) に替える (`live_def`)
+    pub live: bool,
     /// 逆再生: ノートの音長ぶんを先に合成し、後ろから読む (音長の終わりにアタックが来て、ちょうど切れる)
     pub reverse: bool,
     /// reverse の膨らみのカーブ (0 で無効 = 従来)。音長の中の位置 x (0〜1) で音量を x^swell 倍にし、シンバル系
@@ -2820,6 +2861,7 @@ impl Default for DrumParams {
             attack: 0.0,
             kit: DrumKit::Basic,
             var: 0,
+            live: false,
             reverse: false,
             swell: 0.0,
             grains: 12,
@@ -2945,6 +2987,7 @@ serialize_non_default!(DrumParams {
     attack,
     kit,
     var,
+    live,
     reverse,
     swell,
     grains,
@@ -3071,6 +3114,8 @@ pub(crate) fn synth_map(p: &SynthParams) -> Result<ParamMap, String> {
 /// ドラムの譜面の型とキットの値 → 組み込みのドラム (`drum`) の平らなパラメータの並び。部品の変種 (`var`) の表はここで引く
 #[cfg_attr(target_arch = "wasm32", optimize(size))]
 pub(crate) fn drum_map(p: &DrumParams, def: &KitDef) -> ParamMap {
+    let live = p.live.then(|| live_def(def));
+    let def = live.as_ref().unwrap_or(def);
     let desc = crate::wasm::drum().params();
     let mut m = ParamMap::defaults(desc);
     let opt = |name: &str, i: usize| Value::Text(option(desc, name, i).into());

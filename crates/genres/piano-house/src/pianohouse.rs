@@ -271,7 +271,8 @@ pub const DEF: GenreDef = GenreDef {
         drum_mix: DrumMix {
             kick: 0.5,
             backbeat: Backbeat::Clap,
-            hat_tone: 0.45,
+            // 金属音が増えて重心が下がる分を、フィルタを開けて戻す (前は 0.45)
+            hat_tone: 0.58,
             hat_vol: 0.26,
             hat_lp: 11000.0,
             ohat_vol: 0.17,
@@ -280,6 +281,15 @@ pub const DEF: GenreDef = GenreDef {
         // ハウス: 54.7 / 56.3 / 57.8 %。ハット・シェイカーだけ
         swing: Some((&[35.0, 36.0, 36.0, 37.0], &["hat", "shaker"])),
         ghost: false,
+        // 707 (生ドラムの録音) のスネア・タムと、909 の金物 (本物のシンバルの録音) の型 (docs/sound_issues_plan.md「P8b」)
+        live: &[
+            DrumKind::Snare,
+            DrumKind::Tom,
+            DrumKind::Hat,
+            DrumKind::OpenHat,
+            DrumKind::Crash,
+            DrumKind::Ride,
+        ],
         drum_clash: &[],
         lead_alt: &[Voice::Fn(rhodes), Voice::Fn(organ), Voice::Fn(bell)],
         classic: Some(&CLASSIC),

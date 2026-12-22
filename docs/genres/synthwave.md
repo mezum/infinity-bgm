@@ -187,7 +187,6 @@
   半分以上の曲にサックスのソロ)、音色 (ノコギリ波・レゾナンス 0.3 以上・しゃくり上げ・ビブラート ±0.3 半音以上・ホール
   0.3 以上)、リバーブ 7 本まで。
 
-
 ## 12. ユーザーの仕様 (回答 6 通目、2026-12-16 深夜。ウェブの調査より優先)
 
 11 章への評価。原文 (Synthwave の節):
@@ -273,7 +272,6 @@
 - リフが主役の曲: 3 度のアクセントの 4 小節がドロップの 4 小節単位の数以下で、合計で半分以上。リフの音はどれも和音の構成音。
 - 共通の検査 (`IBGM_GENRES=synthwave` の作曲だけの全部: `melody_stays_in_scale`・`mood_levels_keep_limits`・
   `melody_quality` ほか) は変えずに通った。ダイジェストは synthwave の sax・stab_loop だけ変わった。
-
 
 ## 14. 構成の雛形 (2026-12-17、構成の回答 5 回目)
 
@@ -412,3 +410,29 @@
 - 検査 `synthwave_spec`: 上の 3 点 (後半の 4 小節ごとに鍵盤、前半・ほかのヴァースに鍵盤が無い、主旋律の無い小節の連なりが 40 まで)。
 - ダイジェストは synthwave の keys だけ変わった。
 - 憶測: 断片の長さ (1 小節)・間隔 (4 小節ごと)・音色 (イントロの予告と同じ鍵盤)。
+
+## 17. 生ドラム寄りの部品 (2026-12-22、issue #29)
+
+`live` の仕組みと全ジャンルの一覧は [sound_issues_plan.md](../sound_issues_plan.md) の「P8b」。譜面 (音符・配置) は変えていない。
+
+- 替えたもの: スネア (2・4 拍の `clap` とフィルの `snare`)・金物 (ハット・オープンハット・クラッシュ・ハットの `perc`)。
+- 理由: LinnDrum・DrumTraks は生ドラムの録音なので、スネアと金物を替えた。ゲートリバーブの尾 (0.2 秒で急に切れる) はそのまま。**タムは替えない**: 大きく音程の落ちる `toms` は Simmons の型で、Simmons は合成。
+- 聴こえ方: 2・4 拍のスネアに皮の倍音と響き線が付き、少し明るく張る (0.2 秒で切れる尾の形は同じ)。ハットは少し丸い。
+- 曲全体 (seed 1〜3 の平均。S/M は seed 2): RMS -16.28 → -16.27 dBFS (曲ごとの差 +0.00〜+0.02 dB)、4〜22 kHz の割合 -13.0 → -12.5 dB、S/M -7.07 → -7.10 dB。
+
+1 発ずつのソロ (チェーン・トラックの音量込み、部品の変種は標準のもの。無ければ出た中の 1 つ。
+`IBGM_GENRES=synthwave cargo test --release -p ibgm-compose --features reports -- --ignored live_drum_report --nocapture`):
+
+| トラック | ソロの RMS (dB) | peak の差 (dB) | 重心 (Hz) | 8 kHz より上 (dB) | −20 dB まで (ms) |
+|---|---|---|---|---|---|
+| clap (Snare) | -35.6 → -35.0 | +1.9 | 4425 → 5558 | -2.2 → -2.1 | 245 → 265 |
+| snare (Snare) | -36.5 → -35.7 | +1.6 | 6515 → 6569 | -1.8 → -2.1 | 245 → 245 |
+| hat (Hat) | -52.4 → -52.3 | -1.0 | 11021 → 10446 | -0.3 → -0.6 | 60 → 60 |
+| ohat (OpenHat) | -44.1 → -44.1 | -0.1 | 11024 → 10513 | -0.3 → -0.6 | 235 → 230 |
+| perc (Hat) | -51.4 → -51.5 | +0.4 | 11307 → 10929 | -0.2 → -0.4 | 85 → 85 |
+| crash (Crash) | -32.7 → -32.4 | -0.2 | 10214 → 9270 | -0.7 → -1.1 | 1985 → 1975 |
+
+出典:
+
+- Attack Magazine「Synthwave Drums」(スネアは DrumTraks の録音を低くしたもの、ハットも DrumTraks) https://www.attackmagazine.com/technique/beat-dissected/synthwave-drums/
+- Gearspace「Punchy synthwave toms」(Simmons は合成で、録音を使う Linn・DMX・Drumtraks とは違う。フォーラムの投稿、検索の要約で読んだ) https://gearspace.com/threads/punchy-synthwave-toms.1294871/
