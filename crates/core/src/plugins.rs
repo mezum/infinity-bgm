@@ -566,7 +566,7 @@ fn check_preset(p: &SynthParams) -> Result<(), String> {
 /// キットの値の範囲 (組み込みの値を十分に含む。外れたら拒否) と、全種類の試し鳴らし
 fn check_kit(d: &KitDef) -> Result<(), String> {
     let (k, t, s, c, y) = (&d.kick, &d.tom, &d.snare, &d.clap, &d.cymbal);
-    let ranges: [(&str, f32, f32, f32); 38] = [
+    let ranges: [(&str, f32, f32, f32); 43] = [
         ("kick.f", k.f, 10.0, 2000.0),
         ("kick.sweep", k.sweep, 0.0, 32.0),
         ("kick.pitch", k.pitch, 0.0005, 2.0),
@@ -577,11 +577,13 @@ fn check_kit(d: &KitDef) -> Result<(), String> {
         ("kick.gain", k.gain, 0.0, 4.0),
         ("kick.punch", k.punch, 0.0, 10.0),
         ("kick.punch_t", k.punch_t, 0.0, 1.0),
+        ("kick.split", k.split, 0.0, 2000.0),
         ("tom.f", t.f, 10.0, 4000.0),
         ("tom.drop", t.drop, 0.0, 8.0),
         ("tom.pitch", t.pitch, 0.0005, 2.0),
         ("tom.decay", t.decay, 0.005, 5.0),
         ("tom.noise", t.noise, 0.0, 4.0),
+        ("tom.modes", t.modes, 0.0, 8.0),
         ("snare.f", s.f, 10.0, 4000.0),
         ("snare.sweep", s.sweep, 0.0, 4000.0),
         ("snare.pitch", s.pitch, 0.0005, 2.0),
@@ -591,6 +593,8 @@ fn check_kit(d: &KitDef) -> Result<(), String> {
         ("snare.noise_t", s.noise_t, 0.005, 5.0),
         ("snare.hp", s.hp, 20.0, 16000.0),
         ("snare.gate", s.gate, 0.0, 5.0),
+        ("snare.modes", s.modes, 0.0, 8.0),
+        ("snare.wires", s.wires, 0.0, 4.0),
         ("clap.bp", c.bp, 20.0, 16000.0),
         ("clap.q", c.q, 0.05, 4.0),
         ("clap.win", c.win, 0.0, 0.2),
@@ -605,6 +609,7 @@ fn check_kit(d: &KitDef) -> Result<(), String> {
         ("cymbal.decay", y.decay, 0.05, 10.0),
         ("cymbal.gain", y.gain, 0.0, 4.0),
         ("cymbal.ride_gain", y.ride_gain, 0.0, 4.0),
+        ("cymbal.fm", y.fm, 0.0, 10.0),
     ];
     for (n, v, lo, hi) in ranges {
         // NaN は contains が false になるのでここで落ちる

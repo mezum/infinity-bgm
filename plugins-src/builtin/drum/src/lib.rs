@@ -86,6 +86,7 @@ struct Kick {
     gain: f32,
     punch: f32,
     punch_t: f32,
+    split: f32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -96,6 +97,7 @@ struct Tom {
     decay: f32,
     noise: f32,
     tri: bool,
+    modes: f32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -110,6 +112,8 @@ struct Snare {
     hp: f32,
     tri: bool,
     gate: f32,
+    modes: f32,
+    wires: f32,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -132,6 +136,7 @@ struct Cymbal {
     decay: f32,
     gain: f32,
     ride_gain: f32,
+    fm: f32,
 }
 
 /// キットの合成の値 (意味は ibgm-core の `KitDef`。本体がキットを解決して値で渡す)
@@ -221,6 +226,11 @@ nums!(Params {
     "cymbal.gain" => kit.cymbal.gain = 1.0,
     "cymbal.ride_gain" => kit.cymbal.ride_gain = 1.0,
     "spread" => spread = SPREAD,
+    "kick.split" => kit.kick.split = 0.0,
+    "tom.modes" => kit.tom.modes = 0.0,
+    "snare.modes" => kit.snare.modes = 0.0,
+    "snare.wires" => kit.snare.wires = 0.0,
+    "cymbal.fm" => kit.cymbal.fm = 0.0,
 });
 
 /// 左右の広がり (`spread`) の既定値 (ibgm-core の `DRUM_SPREAD` と同じ)
@@ -401,6 +411,34 @@ struct Drum {
     rng: u32,
 }
 
+/// tanh(1.4) (basic のキックの歪みの山の大きさ)
+const TANH_14: f32 = 0.885_352_4;
+
+/// FM の金物の周波数 (矩形波の周波数に対する倍率。矩形波は倍音で高域を埋めるが、サイン波の FM は側帯波で埋めるので上に置く)
+const FM_MUL: f32 = 4.0;
+
+/// FM の金物の 3 組の音量の倍率 (矩形波 6 本と同じ割合で混ぜたときの大きさを揃える)
+const FM_GAIN: f32 = 1.5;
+
+/// 胴のモードの数の上限
+const MODES: usize = 8;
+
+/// 円形の膜の振動モード (0,1)・(1,1)・(2,1)・(0,2)・(3,1)・(1,2)・(4,1)・(2,2) の周波数の比 (ベッセル関数の零点の比)、
+/// 打った時の振幅、胴の減衰に対する長さの倍率。(0,1)・(0,2) は空気へよく放射して速く減衰する (Synth Secrets の「2 倍以上の速さ」)
+const MEMBRANE: [(f32, f32, f32); MODES] = [
+    (1.0, 1.0, 0.5),
+    (1.593, 0.75, 1.0),
+    (2.135, 0.55, 0.85),
+    (2.295, 0.45, 0.45),
+    (2.653, 0.35, 0.7),
+    (2.917, 0.3, 0.6),
+    (3.155, 0.25, 0.55),
+    (3.5, 0.2, 0.4),
+];
+
+/// 響き線のノイズの帯域の中心 (Hz) とレゾナンス
+const WIRE_BP: (f32, f32) = (4500.0, 0.05);
+
 /// 808 系メタリック音の矩形波周波数 (Hz)
 const METAL: [f32; 6] = [205.3, 304.4, 369.6, 522.7, 540.0, 800.0];
 
@@ -495,6 +533,19 @@ struct DrumVoice {
     burst: u32,
     /// 金物: 部分音ごとの左右の振り (-1〜1)
     mpan: [f32; 6],
+    /// スネア・タムの胴のモード (膜の振動モード): 本数・位相・振幅・減衰の係数・音程の比。振幅の和を 1 にする倍率
+    nm: usize,
+    mph2: [f32; MODES],
+    ma: [f32; MODES],
+    mc: [f32; MODES],
+    mnorm: f32,
+    /// スネアの響き線のノイズの量 (胴の包絡に追う)
+    wire: f32,
+    /// キックの帯域分け: 1 次ローパスの状態と係数 (4 倍のレート、0 で分けない)
+    klp: f32,
+    kla: f32,
+    /// 金物の FM の変調指数 (0 で矩形波 6 本)
+    fmi: f32,
     /// ウインドチャイムの粒と数、鳴り終わる位置
     grains: [Grain; MAX_GRAINS],
     ng: usize,
@@ -587,6 +638,10 @@ impl Instrument for Drum {
                 let (kd, kt) = (k.punch, k.punch_t);
                 v.kdrv = kd * 2.0 * p.tone;
                 v.kdc = tau(kt);
+                // 帯域分け: split より下 (サブ) は歪ませず、上 (アタック) だけを歪ませる (4 倍のレートの 1 次のローパスで分ける)
+                if k.split > 0.0 {
+                    v.kla = 1.0 - (-TAU * k.split * tm / (4.0 * sr)).exp();
+                }
             }
             DrumKind::Tom => {
                 let k = &self.p.kit.tom;
@@ -598,6 +653,7 @@ impl Instrument for Drum {
                 v.namp = nz * p.tone;
                 v.ncoef = tau(0.005);
                 v.tri = tri;
+                modes_setup(&mut v, k.modes, at * dm, sr);
             }
             DrumKind::Snare => {
                 // (胴 Hz, 掃引 Hz, ピッチの時定数, 胴の減衰, 胴の量, ノイズの基本量, ノイズの時定数, ノイズの HPF, 三角波)
@@ -617,6 +673,11 @@ impl Instrument for Drum {
                 v.ncoef = tau(nt * dm);
                 v.svf.set(hp * tm, 0.1, sr);
                 (v.mix, v.tri) = (body, tri);
+                modes_setup(&mut v, k.modes, at * dm, sr);
+                if k.wires > 0.0 {
+                    v.wire = k.wires;
+                    v.svf2.set(WIRE_BP.0 * tm, WIRE_BP.1, sr);
+                }
             }
             DrumKind::Clap => {
                 let c = &self.p.kit.clap;
@@ -660,6 +721,7 @@ impl Instrument for Drum {
                 };
                 v.acoef = tau(t * tmul * dm + stretch);
                 (v.mix, v.mmul, v.gain) = (mix, mm, gain);
+                v.fmi = c.fm;
                 v.svf2 = v.svf;
                 // 部分音を左右へ交互に振る (隣り合う 522.7 / 540 Hz のうなりの対も左右に分かれる)。左右の和は同じ
                 v.mpan = std::array::from_fn(|i| if i % 2 == 0 { -0.5 } else { 0.5 } * v.spread);
@@ -1019,7 +1081,14 @@ fn kick_tick(v: &mut DrumVoice, p: &Params, sr: f32) -> [f32; 4] {
     v.kdrv *= v.kdc;
     let mut z = [0.0; 4];
     for z in &mut z {
-        *z = (body_wave(v.ph, false) * v.amp * drive).tanh() * v.norm * v.gain;
+        let b = body_wave(v.ph, false) * v.amp;
+        *z = if v.kla > 0.0 {
+            // 帯域分け: サブは歪ませず (大きさは basic の歪み 1.4 の山に揃える)、上の帯域にだけ歪み (打った瞬間の上乗せ込み)
+            v.klp += (b - v.klp) * v.kla;
+            (v.klp * TANH_14 + ((b - v.klp) * drive).tanh() * v.norm) * v.gain
+        } else {
+            (b * drive).tanh() * v.norm * v.gain
+        };
         v.ph = (v.ph + inc).fract();
     }
     v.fd *= v.pcoef;
@@ -1073,12 +1142,29 @@ fn metal_tick(v: &mut DrumVoice, p: &Params, sr: f32) -> ([f32; 4], [f32; 4]) {
     let (mut zl, mut zr) = ([0.0; 4], [0.0; 4]);
     for k in 0..4 {
         let (mut ml, mut mr) = (0.0, 0.0);
-        for ((ph, f), a) in v.mph.iter_mut().zip(METAL).zip(v.mpan) {
-            let dt = f * v.mmul * v.tm / (4.0 * sr);
-            *ph = (*ph + dt).fract();
-            let sq = square(*ph, dt);
-            ml += sq * (1.0 - a);
-            mr += sq * (1.0 + a);
+        if v.fmi > 0.0 {
+            // FM: 矩形波の周波数の 4 倍を 2 本ずつ組にし (821 / 1218・1478 / 2091・2160 / 3200 Hz × 倍率)、比が整数でない変調で
+            // 倍音に乗らない側帯波の束を作る。変調指数は減衰につれて半分まで下がる (打った直後が明るい)
+            let k = v.fmi * (0.5 + 0.5 * v.amp.min(1.0));
+            for j in 0..3 {
+                let (fc, fm) = (METAL[2 * j], METAL[2 * j + 1]);
+                let w = FM_MUL * v.mmul * v.tm / (4.0 * sr);
+                v.mph[2 * j] = (v.mph[2 * j] + fc * w).fract();
+                v.mph[2 * j + 1] = (v.mph[2 * j + 1] + fm * w).fract();
+                let x = (TAU * v.mph[2 * j] + k * (TAU * v.mph[2 * j + 1]).sin()).sin() * FM_GAIN;
+                // 3 組を左・右・中央に
+                let a = [v.mpan[0], v.mpan[1], 0.0][j];
+                ml += x * (1.0 - a);
+                mr += x * (1.0 + a);
+            }
+        } else {
+            for ((ph, f), a) in v.mph.iter_mut().zip(METAL).zip(v.mpan) {
+                let dt = f * v.mmul * v.tm / (4.0 * sr);
+                *ph = (*ph + dt).fract();
+                let sq = square(*ph, dt);
+                ml += sq * (1.0 - a);
+                mr += sq * (1.0 + a);
+            }
         }
         let n = noise_of(v, p, 4.0 * sr);
         let (nl, nr) = stereo_noise(v, p, n);
@@ -1097,6 +1183,45 @@ fn metal_tick(v: &mut DrumVoice, p: &Params, sr: f32) -> ([f32; 4], [f32; 4]) {
     v.t += 1;
     (zl, zr)
 }
+
+/// 胴をモードで鳴らす準備: n 本 (0 で従来の 1 本の胴)、基音のモードの減衰 at 秒。包絡はモードごとに持つので
+/// 共通の包絡 (amp) は減らさない (amp はモードの振幅の和を 0〜1 にした値で、鳴り終わりの判定と響き線に使う)
+fn modes_setup(v: &mut DrumVoice, n: f32, at: f32, sr: f32) {
+    let n = (n.round().max(0.0) as usize).min(MODES);
+    if n == 0 {
+        return;
+    }
+    v.nm = n;
+    v.acoef = 1.0;
+    let sum: f32 = MEMBRANE[..n].iter().map(|m| m.1).sum();
+    v.mnorm = 1.0 / sum;
+    for (i, &(_, a, d)) in MEMBRANE[..n].iter().enumerate() {
+        v.ma[i] = a;
+        v.mc[i] = (-1.0 / (at * d * sr)).exp();
+    }
+}
+
+/// 胴のモードを 1 サンプル進める (音程は全部のモードが同じ割合で掃引する)。g は全部の振幅に掛ける (ゲート)。
+/// ナイキストの 0.45 倍を超えるモードは鳴らさない
+#[inline]
+fn modal(v: &mut DrumVoice, sr: f32, g: f32) -> f32 {
+    let f = (v.f_end + v.fd) / sr;
+    let (mut s, mut e) = (0.0, 0.0);
+    for i in 0..v.nm {
+        let r = MEMBRANE[i].0;
+        if f * r < 0.45 {
+            s += (v.mph2[i] * TAU).sin() * v.ma[i];
+        }
+        e += v.ma[i];
+        v.mph2[i] = (v.mph2[i] + f * r).fract();
+        v.ma[i] *= v.mc[i] * g;
+    }
+    v.amp = e * v.mnorm;
+    s * v.mnorm * MODAL_GAIN
+}
+
+/// モードの胴の音量の倍率 (同じ値の 1 本の胴とソロの RMS を揃える)
+const MODAL_GAIN: f32 = 3.0;
 
 /// PolyBLEP (段差の前後 1 サンプルを多項式で丸める。crates/osc と同じ)
 #[inline]
@@ -1244,21 +1369,34 @@ fn tick(v: &mut DrumVoice, p: &Params, sr: f32) -> (f32, f32) {
 fn mono(v: &mut DrumVoice, p: &Params, sr: f32, noise: f32, t: f32) -> f32 {
     match p.kind {
         DrumKind::Kick | DrumKind::Tom | DrumKind::Snare => {
-            let body = body_wave(v.ph, v.tri) * v.amp;
+            let gate = p.kind == DrumKind::Snare && v.gate > 0 && v.t >= v.gate;
+            let body = if v.nm > 0 {
+                modal(v, sr, if gate { v.gcoef } else { 1.0 })
+            } else {
+                body_wave(v.ph, v.tri) * v.amp
+            };
             v.ph = (v.ph + (v.f_end + v.fd) / sr).fract();
             v.fd *= v.pcoef;
             let n = noise * v.namp;
             v.namp *= v.ncoef;
             if p.kind == DrumKind::Snare {
-                if v.gate > 0 && v.t >= v.gate {
+                if gate {
                     v.namp *= v.gcoef;
-                    v.amp *= v.gcoef;
+                    if v.nm == 0 {
+                        v.amp *= v.gcoef;
+                    }
                 }
                 let n = v.svf.process(n, FilterMode::Hp);
+                // 響き線: 胴の包絡 (モードの振幅の和) に追って開閉する帯域ノイズ
+                let w = if v.wire > 0.0 {
+                    v.svf2.process(noise, FilterMode::Bp) * v.wire * v.amp
+                } else {
+                    0.0
+                };
                 if v.amp < 1e-4 && v.namp < 1e-4 {
                     v.active = false;
                 }
-                body * v.mix + n
+                body * v.mix + n + w
             } else {
                 // 打った瞬間だけ歪みを深くして胴を矩形に近づける (倍音で中域のアタック。tom は kdrv 0)
                 let drive = v.drive * (1.0 + v.kdrv);
@@ -1535,5 +1673,146 @@ mod tests {
         let (a, b) = (db(&wave(&naive_saw, false)), db(&wave(&saw, false)));
         println!("鋸歯状波: 素朴 {a:.1} dB → PolyBLEP {b:.1} dB");
         assert!(b < a - 12.0, "{a} {b}");
+    }
+
+    /// 周波数 f の成分の大きさ (相関で測る)
+    fn tone_at(x: &[f32], f: f64) -> f64 {
+        let (mut c, mut s) = (0.0, 0.0);
+        for (i, v) in x.iter().enumerate() {
+            let ph = std::f64::consts::TAU * f * i as f64 / 48_000.0;
+            c += *v as f64 * ph.cos();
+            s += *v as f64 * ph.sin();
+        }
+        (c * c + s * s).sqrt() / x.len() as f64
+    }
+
+    /// 胴のモード (`snare.modes`・`tom.modes`): 膜のモードの比の所に山があり、モードの間の谷より 20 dB 以上大きい。
+    /// 同じ値の 1 本の胴とソロの RMS が ±1.5 dB。響き線 (`snare.wires`) は胴が鳴っている間だけ鳴る。
+    /// FM の金物 (`cymbal.fm`) は同じ周波数の矩形波 6 本と RMS が ±1.5 dB。
+    /// キックの帯域分け (`kick.split`) は打った瞬間の歪みを上の帯域だけに掛け、サブ (60 Hz 以下) の大きさは分けない時と ±1 dB
+    #[test]
+    fn modes_fm_split() {
+        let n = 24_000;
+        for (kind, pre) in [("snare", "snare"), ("tom", "tom")] {
+            let base = [
+                (format!("{pre}.f"), 200.0),
+                (format!("{pre}.sweep"), 0.0),
+                (format!("{pre}.drop"), 0.0),
+                (format!("{pre}.decay"), 0.3),
+                (format!("{pre}.noise"), 0.0),
+                ("tone".to_string(), 0.0),
+            ];
+            let set = |modes: f32| -> Vec<(&str, f32)> {
+                let mut v: Vec<(&str, f32)> = base
+                    .iter()
+                    .filter(|(k, _)| drum_params().iter().any(|d| d.name == k.as_str()))
+                    .map(|(k, x)| (k.as_str(), *x))
+                    .collect();
+                v.push((
+                    if kind == "snare" {
+                        "snare.modes"
+                    } else {
+                        "tom.modes"
+                    },
+                    modes,
+                ));
+                v
+            };
+            let (one, _) = play(kind, &set(0.0), &[0], n);
+            let (m, _) = play(kind, &set(8.0), &[0], n);
+            let db = 20.0 * (rms(&m) / rms(&one)).log10();
+            let peaks: Vec<f64> = MEMBRANE
+                .iter()
+                .map(|r| 20.0 * tone_at(&m[..4800], 200.0 * r.0 as f64).log10())
+                .collect();
+            let valley = 20.0 * tone_at(&m[..4800], 200.0 * 1.3).log10();
+            println!(
+                "{kind}: モード 8 本 / 1 本 {db:+.2} dB、山 {peaks:.1?} dB、谷 {valley:.1} dB"
+            );
+            assert!(db.abs() < 1.5, "{kind}: {db}");
+            assert!(peaks[..3].iter().all(|p| *p > valley + 20.0), "{kind}");
+        }
+        // 響き線: 胴の包絡に追う (胴の減衰 0.3 秒の 10 倍の後は鳴っていない)
+        let (w, _) = play(
+            "snare",
+            &[
+                ("snare.modes", 8.0),
+                ("snare.wires", 1.0),
+                ("snare.noise", 0.0),
+                ("tone", 0.0),
+                ("snare.decay", 0.05),
+            ],
+            &[0],
+            n,
+        );
+        let head = rms(&w[..2400]);
+        let late = rms(&w[20_000..]);
+        println!(
+            "響き線: 頭 {:.1} dB、0.4 秒後 {:.1} dB",
+            20.0 * head.log10(),
+            20.0 * late.log10()
+        );
+        assert!(late < head * 0.01);
+        // FM の金物
+        for kind in ["hat", "open_hat", "crash", "ride"] {
+            let (sq, _) = play(
+                kind,
+                &[
+                    ("cymbal.mix", 1.0),
+                    ("cymbal.ride_mix", 1.0),
+                    ("spread", 0.0),
+                    ("cymbal.metal", 4.0),
+                ],
+                &[0],
+                n,
+            );
+            let (fm, _) = play(
+                kind,
+                &[
+                    ("cymbal.mix", 1.0),
+                    ("cymbal.ride_mix", 1.0),
+                    ("spread", 0.0),
+                    ("cymbal.fm", 3.0),
+                ],
+                &[0],
+                n,
+            );
+            let db = 20.0 * (rms(&fm) / rms(&sq)).log10();
+            println!("{kind}: FM / 矩形波 (どちらも周波数 4 倍) {db:+.2} dB");
+            assert!(db.abs() < 1.5, "{kind}: {db}");
+        }
+        // キックの帯域分け: 強く歪ませたキック (drive 4、終点 50 Hz) の尾 (0.1〜0.3 秒) の 3 倍音 (濁り) が 8 dB 以上減り、
+        // 頭 (25 ms) の高域 (差分の RMS) は 3 dB 以内
+        let k = [
+            ("kick.f", 50.0),
+            ("kick.decay", 0.3),
+            ("kick.drive", 4.0),
+            ("kick.punch", 3.0),
+            ("kick.punch_t", 0.015),
+            ("kick.click", 0.0),
+        ];
+        let (a, _) = play("kick", &k, &[0], n);
+        let mut ks = k.to_vec();
+        ks.push(("kick.split", 150.0));
+        let (b, _) = play("kick", &ks, &[0], n);
+        let thd = |x: &[f32]| {
+            let t = &x[4800 + DOWN4_DELAY..14_400 + DOWN4_DELAY];
+            20.0 * (tone_at(t, 150.0) / tone_at(t, 50.0)).log10()
+        };
+        let hi = |x: &[f32]| {
+            let d: Vec<f32> = x[..1200 + DOWN4_DELAY]
+                .windows(2)
+                .map(|w| w[1] - w[0])
+                .collect();
+            20.0 * rms(&d).log10()
+        };
+        println!(
+            "キック: 尾の 3 倍音 {:.1} → {:.1} dB、頭の高域 {:.1} → {:.1} dB",
+            thd(&a),
+            thd(&b),
+            hi(&a),
+            hi(&b)
+        );
+        assert!(thd(&b) < thd(&a) - 8.0 && (hi(&a) - hi(&b)).abs() < 3.0);
     }
 }

@@ -275,6 +275,7 @@ polyBLEP より重い)、リリースも 2 秒と長い。負荷は他の処理�
 | `deep` | 52 Hz、掃引 ×4 / 24 ms、0.13 秒、クリック少なめ・歪み少なめ (柔らかく丸い) | 190 Hz・ノイズ少なめ・HPF 1.8 kHz / 短めのクラップ (尾 0.15 秒) | 暗め (ride 以外は tone を抑える) | 150 Hz・落ちが小さい | genres.md 5c.4、new_genres.md の deep house |
 | `dub` | 46 Hz、掃引 ×5.5 / 26 ms、0.18 秒 (深く少し長い)。作曲は主音に tune | 180 Hz の太い胴 (量 0.7・0.08 秒)・ノイズの尾 0.16 秒・HPF 1.4 kHz (作曲は clap のトラックにこのスネアを当てて 3 拍目に) / クラップは尾 0.18 秒 | 少し暗い (フィルタ ×0.9) | 115 Hz | genres.md 5d.4 |
 | `chip` | 4 bit の三角波、50 Hz、掃引 ×3 / 40 ms | 三角波の胴を少し + ノイズ / 前打ち 1 + 主バースト | 金属音なし (純ノイズ。`noise: lfsr` / `metal`) | 三角波 | genres.md 5.4・5.7、[NESdev][nes]: ノイズの短周期モード (93 / 31 ステップ) |
+| `live` | 55 Hz、掃引 ×5 / 20 ms、0.13 秒。150 Hz より下は歪ませない | 膜のモード 8 本の胴 (180 Hz〜) + 響き線 / クラップは house と同じ | FM の金物 55%・少し長め | モード 6 本・110 Hz・落ちが小さい | [sound_issues_plan.md](sound_issues_plan.md) の P8。どのジャンルにもまだ割り当てていない |
 
 [pc]: https://perfectcircuit.com/signal/kick-drum-synthesis
 [spl]: https://splice.com/blog/spinnin-records-big-room-house/
