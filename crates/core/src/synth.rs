@@ -2447,14 +2447,18 @@ patch_struct!(
         /// 胴の歪み (tanh の入力倍率)・三角波 (4 bit) にする・音量
         drive: f32 = 1.4, tri: bool = false, gain: f32 = 1.0,
         /// 打った瞬間の歪みの上乗せ (倍率)・その時定数 (秒)
-        punch: f32 = 0.0, punch_t: f32 = 0.0
+        punch: f32 = 0.0, punch_t: f32 = 0.0,
+        /// 帯域分け (Hz、0 で分けない): これより下 (サブ) は歪ませず、上 (アタック) だけを歪ませる
+        split: f32 = 0.0
     }
 );
 
 patch_struct!(
     /// キット: タム
     TomDef, TomPatch, always [] {
-        f: f32 = 110.0, drop: f32 = 0.8, pitch: f32 = 0.06, decay: f32 = 0.15, noise: f32 = 0.2, tri: bool = false
+        f: f32 = 110.0, drop: f32 = 0.8, pitch: f32 = 0.06, decay: f32 = 0.15, noise: f32 = 0.2, tri: bool = false,
+        /// 胴を膜の振動モード (減衰する正弦波) の何本で鳴らすか (0〜8、0 で 1 本の胴)
+        modes: f32 = 0.0
     }
 );
 
@@ -2466,7 +2470,9 @@ patch_struct!(
         /// ノイズの基本量・ノイズの時定数・ノイズの HPF (Hz)・三角波
         noise: f32 = 0.4, noise_t: f32 = 0.08, hp: f32 = 1500.0, tri: bool = false,
         /// ゲートリバーブのゲートが閉じるまで (秒、0 で無し)
-        gate: f32 = 0.0
+        gate: f32 = 0.0,
+        /// 胴のモードの本数 (0〜8、0 で 1 本の胴)・響き線のノイズの量 (胴の包絡に追う帯域ノイズ、0 で無し)
+        modes: f32 = 0.0, wires: f32 = 0.0
     }
 );
 
@@ -2482,7 +2488,9 @@ patch_struct!(
     /// キット: ハット・オープンハット・クラッシュ・ライド
     CymbalDef, CymbalPatch, always [] {
         /// フィルタの倍率・金属音の割合 (ライドは ride_mix)・金属音の周波数の倍率・減衰の倍率・音量 (ライドは ride_gain)
-        filter: f32 = 1.0, mix: f32 = 0.4, ride_mix: f32 = 0.8, metal: f32 = 1.0, decay: f32 = 1.0, gain: f32 = 1.0, ride_gain: f32 = 1.0
+        filter: f32 = 1.0, mix: f32 = 0.4, ride_mix: f32 = 0.8, metal: f32 = 1.0, decay: f32 = 1.0, gain: f32 = 1.0, ride_gain: f32 = 1.0,
+        /// 金属音を FM で作るときの変調指数 (0 で矩形波 6 本)
+        fm: f32 = 0.0
     }
 );
 
@@ -2496,14 +2504,16 @@ params!(KickDef {
     drive,
     gain,
     punch,
-    punch_t
+    punch_t,
+    split
 });
 params!(TomDef {
     f,
     drop,
     pitch,
     decay,
-    noise
+    noise,
+    modes
 });
 params!(SnareDef {
     f,
@@ -2514,7 +2524,9 @@ params!(SnareDef {
     noise,
     noise_t,
     hp,
-    gate
+    gate,
+    modes,
+    wires
 });
 params!(ClapDef {
     bp,
@@ -2532,7 +2544,8 @@ params!(CymbalDef {
     metal,
     decay,
     gain,
-    ride_gain
+    ride_gain,
+    fm
 });
 
 /// キットの合成の値 (種類ごとの表)。組み込みの 18 種は `builtin_kit`、データのキットは base の値に部分上書き
@@ -2593,6 +2606,7 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         gain,
         punch,
         punch_t,
+        split: 0.0,
     };
     let (f, drop, pitch, decay, noise, tri) = match kit {
         K::Basic => (110.0, 0.8, 0.06, 0.15, 0.2, false),
@@ -2630,6 +2644,7 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         decay,
         noise,
         tri,
+        modes: 0.0,
     };
     // (胴 Hz, 掃引 Hz, ピッチの時定数, 胴の減衰, 胴の量, ノイズの基本量, ノイズの時定数, ノイズの HPF, 三角波)
     let (f, sweep, pitch, decay, body, noise, noise_t, hp, tri) = match kit {
@@ -2669,6 +2684,8 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         hp,
         tri,
         gate,
+        modes: 0.0,
+        wires: 0.0,
     };
     let (bp, q, win, gap, tail, level, gain) = clap_shape(kit);
     let clap = ClapDef {
@@ -2724,6 +2741,7 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         decay,
         gain,
         ride_gain,
+        fm: 0.0,
     };
     KitDef {
         base: kit,

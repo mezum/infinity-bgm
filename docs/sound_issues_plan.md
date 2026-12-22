@@ -907,3 +907,41 @@ drum のスイープ系の頭 (2026-12-19、#29):
 
 流した検査 (Mac): `cargo test -p inst-drum`、`-p ibgm-core` (static-builtin でも)、`-p ibgm-compose` の描画しない検査の全部、
 `tests::render` を 5 つの系統に分けて全 30 ジャンル、`scripts/baseline.sh compare` (下地の段)、`cargo xtask web` + `check.mjs`。
+
+### P8 ドラムの音色 (2026-12-22、#29-2・#29-3・#29-4 のキック)
+
+コミットは 2 つ: 下地 (音源とキットの項目 5 つ。既定 0) と、それを使う新しいキット `live`。**どのジャンルにも割り当てていないので、
+今ある曲の音は変わらない** (`scripts/baseline.sh compare` が P7 の後の main と 534 ファイル一致、`score_digest` も不変)。
+
+| 項目 (既定 0) | 中身 |
+|---|---|
+| `snare.modes`・`tom.modes` (0〜8 本) | 胴を減衰する正弦波の束で鳴らす。比は円形の膜の (0,1)・(1,1)・(2,1)・(0,2)・(3,1)・(1,2)・(4,1)・(2,2) = 1 : 1.593 : 2.135 : 2.295 : 2.653 : 2.917 : 3.155 : 3.500。軸対称の (0,1)・(0,2) は空気を押してすぐ減るので、ほかのモードの半分の長さ。音程の掃引は全部のモードに同じ割合で掛かる。振幅と減衰の表は耳で決める前の値 [推測] |
+| `snare.wires` (0〜4) | 響き線: 4.5 kHz のバンドパスを通したノイズを胴の包絡 (モードの振幅の和) に追って開閉する。帯域は 1 つ (下の「見送ったもの」) |
+| `cymbal.fm` (0〜10、変調指数) | 金物の 6 本の矩形波の代わりに、同じ 6 つの周波数を 2 本ずつ組にした FM 3 組 (4 倍の周波数、4 倍のレート)。指数は減衰につれて半分まで下がる (打った瞬間が一番ざらつく) |
+| `kick.split` (Hz) | 胴をここで 1 次のローパスで分け、下 (サブ) は歪ませず、上 (アタック) だけを歪ませる。4 倍のレートの中で掛ける |
+
+キットの値なので、`plugins/` のデータのキットでも書ける (docs/plugins.md)。
+
+確かめたこと (`modes_fm_split`・`live_kit_levels`):
+
+- モードの山は比どおりの 8 か所に立ち、モードの間の谷より上の 3 本で 25 dB 以上大きい。1 本の胴とのソロの RMS の差はスネア −0.03、タム −1.03 dB。
+- 響き線は胴が消えると止まる (0.4 秒後は無音)。
+- FM と矩形波のソロの RMS の差 (同じ周波数で比べた): hat +0.07、open_hat +0.06、crash +1.00、ride −0.42 dB。
+- 帯域分け (drive 4、150 Hz): 尾の 3 倍音 (低域の濁り) が −19.2 → −29.3 dB、打った瞬間の高域は −28.8 → −29.4 dB (ほぼそのまま)。
+- `live` と `house` のソロの RMS の差: kick −0.12、snare +1.34、tom +1.35、hat −0.05、open_hat −0.01、crash −0.06、ride +0.09、clap 0.00 dB。
+  最初の値ではスネア +3.7・タム +3.9・金物 −2.9・ライド +2.0 dB だったので、胴の量と長さ・金物の音量をキットの側で直した。
+
+見送ったもの:
+
+- **ジャンルへの割り当て**: issue は breakbeat-hardcore・nu-disco・french-house・synthwave・trap・house 系のスネア / タムと、uplifting・prog-house・deep-house・tech-house・
+  happy-hardcore・j-core の金物を挙げている。計画は「既存のキットは不変」なので、聴いて決めてからジャンルごとに当てる。
+- **響き線の多帯域・金物の「高域共振バンドパスフィルターバンク」**: 帯域 1 つ + HPF のノイズと、今の HPF の後ろの FM で始めた。足りないと分かったら足す。
+- **キックの位相リセット**: 声ごとに位相 0 から始まるので、すでに揃っている。
+
+出典:
+
+- Sound On Sound「Synth Secrets: Synthesizing Drums: The Snare Drum」((0,1) のモードは約 180 / 330 Hz、(0,1) はほかの 2 倍以上速く減る、響き線は胴に動かされる帯域ノイズ) https://www.soundonsound.com/techniques/synthesizing-drums-snare-drum
+- Sound On Sound「Practical Snare Drum Synthesis」 https://www.soundonsound.com/techniques/practical-snare-drum-synthesis
+- Sound On Sound「Practical Cymbal Synthesis」(変調し合うオシレータの組で金属的な非整数の倍音を作る) https://www.soundonsound.com/techniques/practical-cymbal-synthesis
+- D. Russell「Vibrational Modes of a Circular Membrane」(比と、(0,1) が空気を押して速く減ること) https://www.acs.psu.edu/drussell/Demos/MembraneCircle/circle.html
+- Wikipedia「Vibrations of a circular membrane」 https://en.wikipedia.org/wiki/Vibration_of_a_circular_membrane

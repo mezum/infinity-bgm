@@ -1301,10 +1301,10 @@ presets:
 kits:
   example/basic/punchy:                       # base の値を種類ごとに部分上書き
     base: house
-    kick: {f: 52, decay: 0.14, punch: 4.0}    # f sweep pitch decay click click_t drive tri gain punch punch_t
-    snare: {gate: 0.25}                       # f sweep pitch decay body noise noise_t hp tri gate
-    cymbal: {filter: 1.1}                     # tom: f drop pitch decay noise tri / clap: bp q win gap tail level gain
-                                              # cymbal: filter mix ride_mix metal decay gain ride_gain
+    kick: {f: 52, decay: 0.14, punch: 4.0}    # f sweep pitch decay click click_t drive tri gain punch punch_t split
+    snare: {gate: 0.25}                       # f sweep pitch decay body noise noise_t hp tri gate modes wires
+    cymbal: {filter: 1.1}                     # tom: f drop pitch decay noise tri modes / clap: bp q win gap tail level gain
+                                              # cymbal: filter mix ride_mix metal decay gain ride_gain fm
 ```
 
 - データのプリセットの `preset:` に書けるのは組み込みだけ (データのプリセットどうしの継承はしない)。キットの `base` も組み込みだけ。
