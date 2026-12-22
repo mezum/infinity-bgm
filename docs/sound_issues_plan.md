@@ -970,7 +970,7 @@ drum のスイープ系の頭 (2026-12-19、#29):
 
 ### P8 ドラムの音色 (2026-12-22、#29-2・#29-3・#29-4 のキック)
 
-コミットは 2 つ: 下地 (音源とキットの項目 5 つ。既定 0) と、それを使う新しいキット `live`。**どのジャンルにも割り当てていないので、
+コミットは 2 つ: 下地 (音源とキットの項目 5 つ。既定 0) と、それを使う新しいキット `live`。**この段ではどのジャンルにも割り当てていないので (当てたのは P8b)、
 今ある曲の音は変わらない** (`scripts/baseline.sh compare` が P7 の後の main と 534 ファイル一致、`score_digest` も不変)。
 
 | 項目 (既定 0) | 中身 |
@@ -993,7 +993,7 @@ drum のスイープ系の頭 (2026-12-19、#29):
 
 見送ったもの:
 
-- **ジャンルへの割り当て**: issue は breakbeat-hardcore・nu-disco・french-house・synthwave・trap・house 系のスネア / タムと、uplifting・prog-house・deep-house・tech-house・
+- **ジャンルへの割り当て** (この後の P8b で当てた): issue は breakbeat-hardcore・nu-disco・french-house・synthwave・trap・house 系のスネア / タムと、uplifting・prog-house・deep-house・tech-house・
   happy-hardcore・j-core の金物を挙げている。計画は「既存のキットは不変」なので、聴いて決めてからジャンルごとに当てる。
 - **響き線の多帯域・金物の「高域共振バンドパスフィルターバンク」**: 帯域 1 つ + HPF のノイズと、今の HPF の後ろの FM で始めた。足りないと分かったら足す。
 - **キックの位相リセット**: 声ごとに位相 0 から始まるので、すでに揃っている。
@@ -1005,3 +1005,86 @@ drum のスイープ系の頭 (2026-12-19、#29):
 - Sound On Sound「Practical Cymbal Synthesis」(変調し合うオシレータの組で金属的な非整数の倍音を作る) https://www.soundonsound.com/techniques/practical-cymbal-synthesis
 - D. Russell「Vibrational Modes of a Circular Membrane」(比と、(0,1) が空気を押して速く減ること) https://www.acs.psu.edu/drussell/Demos/MembraneCircle/circle.html
 - Wikipedia「Vibrations of a circular membrane」 https://en.wikipedia.org/wiki/Vibration_of_a_circular_membrane
+
+### P8b 生ドラム寄りの部品をジャンルに当てる (2026-12-22、#29-2・#29-3)
+
+ユーザーの決定「issue の全ジャンルに当てる」に従い、issue #29 が挙げた 11 ジャンルと「house 系」のうちの piano-house、合わせて 12 ジャンルに当てた。
+どの部品を替えるかは「そのジャンルのドラムが、生ドラムの録音から来た音か、合成の音か」で決めた:
+
+- **金物**: TR-909 の金物は本物のシンバルの録音で、合成なのはほかの部品 [事実: Wikipedia「Roland TR-909」]。909 が型のジャンルのハット・クラッシュ・ライドは、
+  6 本の矩形波 (TR-808 の作り方) より FM の金物のほうが元に近い。808 が型の trap は矩形波のまま。
+- **スネア・タム**: ブレイクビーツ・ディスコ・707・LinnDrum・DrumTraks (どれも録音) が型なら替える。ビルドのロールが電子音のジャンル、Simmons・808 のタムは替えない。
+- **キックとクラップ**はどのジャンルでも替えない (4 つ打ちの電子キック・808 が型)。
+
+| ジャンル | スネア | タム | 金物 | 理由・前後の数・出典 |
+|---|---|---|---|---|
+| nu-disco |○|○|○| [nu-disco.md](genres/nu-disco.md) |
+| french-house |○|○|○| [french-house.md](genres/french-house.md) |
+| piano-house |○|○|○| [piano-house.md](genres/piano-house.md) |
+| deep-house |○|○|○| [deep-house.md](genres/deep-house.md) |
+| tech-house |○|○|○| [tech-house.md](genres/tech-house.md) |
+| prog-house |—|○|○| [prog-house.md](genres/prog-house.md) |
+| uplifting |—|—|○| [uplifting.md](genres/uplifting.md) |
+| synthwave |○|— (Simmons)|○| [synthwave.md](genres/synthwave.md) |
+| trap |○|— (808)|— (808)| [trap.md](genres/trap.md) |
+| happy-hardcore |`brk` だけ|—|○| [happy-hardcore.md](genres/happy-hardcore.md) |
+| breakbeat-hardcore |○|○|○| [breakbeat-hardcore.md](genres/breakbeat-hardcore.md) |
+| j-core |`brk` だけ|—|○| [j-core.md](genres/j-core.md) |
+
+作り: キット `live` をまるごと当てると、ジャンルごとのキットの性格 (スネアの高さ・ゲート・ハットの明るさと長さ) が消える。そこで譜面のドラムに `live: true` を足し
+(`DrumParams::live`)、キットの値はそのまま、作り方だけを `live` のもの (スネア 8 本・タム 6 本のモード、響き線、変調指数 3 の FM) に替えた (`synth.rs` の `live_def`)。
+ジャンルは替える種類を `SoundDef::live` に並べる。シェイカー (ハットの音源) は粒の擦れる音なので替えない。ドラムのプラグイン (`.wasm`) は変えていない。
+
+- ソロの RMS は、どのキット・種類でも替える前と ±1.5 dB (`live_parts_levels`)。金属音の割合が増えると HPF・BPF を通る量が変わるので、
+  前の割合から決まる直線で音量を直した。
+- 直した点:
+  - 最初の値 (スネアの音程 0.9 倍・HP のノイズ 0.54 倍・胴 0.86 倍) では、スネアの重心が半分近くまで下がった (trap 4796 → 2500 Hz、ブレイクのスネア 4285 → 2139 Hz)。
+    音程はキットのまま、ノイズ 0.68・胴 0.6・響き線 0.7 に直した (trap 4405 Hz、ブレイク 4035 Hz)。
+  - 検査 `drum_var_combos` (部品の変種の組み合わせで、ループの peak が標準の組の +1 dB 以内) に trap・happy-hardcore・breakbeat-hardcore が外れた。
+    trap は、小さくしすぎていたスネアの音程の掃引を 0.2 → 0.5 倍に戻すと、最悪の組が標準の 1.148 → 1.081 倍になって通った (0.2 倍でだけ外れる理由は、キックとの位相の重なりと見ているが確かめていない [推測])。
+    ほかの 2 つは、矩形波を硬くするために音程を上げる倍率 (`cymbal.metal`) が FM にも掛かっていた。FM では 1 にすると 1.131 → 1.081 倍、1.135 → 1.083 倍 (上限は 1.122)。
+  - 検査 `pianohouse_sound` (シェイカーはハットより暗い) に外れた。ハットのフィルタを開けて直した (piano-house 0.45 → 0.58。同じ理由で deep-house 0.45 → 0.56、tech-house 0.6 → 0.72)。
+  - 検査の基準は変えていない。
+- 当てていないジャンルと、譜面に `live` の無い保存済みの譜面の音は変わらない。
+
+曲全体 (seed 1〜3 の平均、当てる前 → 当てた後。S/M は seed 2):
+
+- nu-disco: -15.83 → -15.83 dBFS (曲ごとの差 +0.00〜+0.00 dB)、4〜22 kHz の割合 -15.3 → -15.2 dB、S/M -10.24 → -10.26 dB
+- french-house: -15.77 → -15.76 dBFS (曲ごとの差 +0.00〜+0.01 dB)、4〜22 kHz の割合 -16.2 → -16.0 dB、S/M -8.68 → -8.70 dB
+- piano-house: -15.16 → -15.15 dBFS (曲ごとの差 +0.00〜+0.01 dB)、4〜22 kHz の割合 -13.1 → -13.0 dB、S/M -9.25 → -9.26 dB
+- deep-house: -15.51 → -15.51 dBFS (曲ごとの差 +0.00〜+0.01 dB)、4〜22 kHz の割合 -14.3 → -13.9 dB、S/M -9.67 → -9.65 dB
+- tech-house: -15.75 → -15.74 dBFS (曲ごとの差 +0.00〜+0.01 dB)、4〜22 kHz の割合 -15.0 → -14.8 dB、S/M -8.90 → -8.94 dB
+- prog-house: -15.90 → -15.89 dBFS (曲ごとの差 +0.00〜+0.01 dB)、4〜22 kHz の割合 -14.2 → -14.2 dB、S/M -7.11 → -7.12 dB
+- uplifting: -15.87 → -15.87 dBFS (曲ごとの差 -0.01〜+0.00 dB)、4〜22 kHz の割合 -12.4 → -12.4 dB、S/M -6.96 → -6.98 dB
+- synthwave: -16.28 → -16.27 dBFS (曲ごとの差 +0.00〜+0.02 dB)、4〜22 kHz の割合 -13.0 → -12.5 dB、S/M -7.07 → -7.10 dB
+- trap: -16.37 → -16.37 dBFS (曲ごとの差 +0.00〜+0.00 dB)、4〜22 kHz の割合 -15.2 → -15.2 dB、S/M -8.40 → -8.40 dB
+- happy-hardcore: -15.79 → -15.79 dBFS (曲ごとの差 +0.00〜+0.00 dB)、4〜22 kHz の割合 -11.6 → -11.7 dB、S/M -9.36 → -9.38 dB
+- breakbeat-hardcore: -15.37 → -15.37 dBFS (曲ごとの差 +0.00〜+0.01 dB)、4〜22 kHz の割合 -13.6 → -13.7 dB、S/M -10.07 → -10.10 dB
+- j-core: -14.89 → -14.89 dBFS (曲ごとの差 -0.01〜+0.01 dB)、4〜22 kHz の割合 -12.6 → -12.6 dB、S/M -6.08 → -6.11 dB
+
+流した検査 (Mac): 当てた 12 ジャンルに絞った `-p ibgm-compose` の全部 (`tests::render` を含む)、`score_digest` (変わったのは 12 ジャンルのドラムのトラックだけ)、
+`-p ibgm-core` の `live_` (static-builtin でも)。
+
+当てなかったもの:
+
+- **electro-house・future-house**: 「house 系」に入るが、ドラムを生寄りにする根拠の資料が見つからなかった。
+- **acid-house**: キットは 808 (ユーザーの決定)。機械の合成の音が型。
+- **future-bass**: issue #29 には名前が無い (別の作業中でもある)。
+
+出典 (ジャンルごとの使い方は各文書):
+
+- Attack Magazine「Nu Disco Live Groove」(全部を生ドラムの録音で作り、丸い生のハットを使う) https://www.attackmagazine.com/technique/beat-dissected/nu-disco-live-groove/
+- Attack Magazine「Programming a Nu Disco Beat」(フィルのタムは生っぽいものか 80 年代のドラムマシン。検索の要約で読んだ) https://www.attackmagazine.com/technique/beat-dissected/programming-a-nu-disco-beat/
+- Wikipedia「Roland TR-909」(録音なのは金物だけで、本物のシンバルを 6 bit で録った。ほかの部品はアナログの合成) https://en.wikipedia.org/wiki/Roland_TR-909
+- Wikipedia「Roland TR-707」(全部の音が録音のサンプル。初期のハウスで使われた) https://en.wikipedia.org/wiki/Roland_TR-707
+- Attack Magazine「Raw French House」(スネアもハットも 909。スネアは合成の音という反対の材料) https://www.attackmagazine.com/technique/beat-dissected/raw-french-house/
+- Attack Magazine「Soulful Deep House」(スネアはスタジオ録音の 70 年代のディスコ・ソウルの音、クローズドハットも録音、間のハットはブレイクビーツから) https://www.attackmagazine.com/technique/beat-dissected/soulful-deep-house/
+- Attack Magazine「Deep Tech House」(スネアは 707 の録音を短く、ハットは生のハットにアナログの音を重ねる) https://www.attackmagazine.com/technique/beat-dissected/deep-tech-house/
+- MusicTech「House Percussion That Raises The Roof In Logic Pro X」(生っぽいコンガ・ボンゴのループを 4 つ打ちに重ねる。検索の要約で読んだ) https://musictech.com/tutorials/house-percussion-logic-pro-x/
+- KVR の投稿「What kind of drums used in trance?」(909 と 808 が定番。フォーラムの投稿、検索の要約で読んだ) https://www.kvraudio.com/forum/viewtopic.php?p=708839
+- Attack Magazine「Synthwave Drums」(スネアは DrumTraks の録音を低くしたもの、ハットも DrumTraks) https://www.attackmagazine.com/technique/beat-dissected/synthwave-drums/
+- Gearspace「Punchy synthwave toms」(Simmons は合成で、録音を使う Linn・DMX・Drumtraks とは違う。フォーラムの投稿、検索の要約で読んだ) https://gearspace.com/threads/punchy-synthwave-toms.1294871/
+- EDMProd「How To Make Trap Music」(スネアは短く、高くてはじける音。808 のスネアが伝統。ハットも 808) https://www.edmprod.com/how-to-make-trap-music/
+- Samplefocus「6 Snare Processing Techniques」(痩せたスネアには、低い生のスネアか 808 風の音を胴として重ねる。検索の要約で読んだ) https://samplefocus.com/blog/6-snare-processing-techniques-every-producer-should-know.md
+- MusicRadar「How to build a layered '90s-style rave breakbeat」(ブレイクの録音を 2 つ重ね、スネアをもう 1 層、808 の 4 つ打ちと 909 のハットを足す) https://www.musicradar.com/tuition/tech/how-to-build-a-layered-rave-breakbeat-636596
+- MusicRadar「24 happy hardcore tips」(裏のオープンハット、刻んだブレイクビーツをキックに合わせる) https://www.musicradar.com/tuition/tech/24-happy-hardcore-tips-33701
