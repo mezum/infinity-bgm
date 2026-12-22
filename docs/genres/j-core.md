@@ -346,3 +346,29 @@ J-core の制作の解説 (手順・音作り) は英語でも日本語でもほ
   付ける。型 2 (クラブ型) は 8 小節のまま。
 - 聴こえ方: 以前は 4 つ打ちのドラムだけの 8 小節のあとにリフが始まり、歌い出しまで 16〜24 小節だったが、曲頭からリフが走り、
   8〜16 小節 (60 曲の平均 13.2 小節) で A メロに入る。
+
+## 7. 生ドラム寄りの部品 (2026-12-22、issue #29)
+
+`live` の仕組みと全ジャンルの一覧は [sound_issues_plan.md](../sound_issues_plan.md) の「P8b」。譜面 (音符・配置) は変えていない。
+
+- 替えたもの: 金物 (ハット・オープンハット・クラッシュ・ライド)・ブレイクのスネアの層 `brk`。
+- 理由: 金物は 909 の型。`brk` はアーメン風のブレイクの役なので替えた。キック・クラップ・ビルドのスネア・`perc` のタムは電子音の型のまま。ドラムの録音の種類まで書いた J-core の資料は見つからず、happy hardcore の資料から当てた [推測]。
+- 聴こえ方: ブレイクのスネアに胴と響き線が付く。サビの後半の 16 分のライドは金属の「ジー」が減って少し暗い。
+- 曲全体 (seed 1〜3 の平均。S/M は seed 2): RMS -14.89 → -14.89 dBFS (曲ごとの差 -0.01〜+0.01 dB)、4〜22 kHz の割合 -12.6 → -12.6 dB、S/M -6.08 → -6.11 dB。
+
+1 発ずつのソロ (チェーン・トラックの音量込み、部品の変種は標準のもの。無ければ出た中の 1 つ。
+`IBGM_GENRES=j-core cargo test --release -p ibgm-compose --features reports -- --ignored live_drum_report --nocapture`):
+
+| トラック | ソロの RMS (dB) | peak の差 (dB) | 重心 (Hz) | 8 kHz より上 (dB) | −20 dB まで (ms) |
+|---|---|---|---|---|---|
+| hat (Hat) | -55.2 → -55.4 | -1.1 | 11124 → 10484 | -0.3 → -0.6 | 60 → 60 |
+| ohat (OpenHat) | -46.5 → -46.5 | -0.0 | 11220 → 10807 | -0.3 → -0.4 | 200 → 190 |
+| crash (Crash) | -33.7 → -33.6 | -0.4 | 10455 → 9630 | -0.6 → -1.0 | 1640 → 1615 |
+| brk (Snare) | -43.9 → -44.2 | +0.2 | 3783 → 3702 | -2.1 → -2.8 | 150 → 180 |
+| ride (Ride) | -53.0 → -53.3 | +0.3 | 8008 → 5963 | -1.9 → -4.2 | 875 → 820 |
+
+出典:
+
+- MusicRadar「24 happy hardcore tips」(裏のオープンハット、刻んだブレイクビーツをキックに合わせる) https://www.musicradar.com/tuition/tech/24-happy-hardcore-tips-33701
+- MusicRadar「How to build a layered '90s-style rave breakbeat」(ブレイクの録音を 2 つ重ね、スネアをもう 1 層、808 の 4 つ打ちと 909 のハットを足す) https://www.musicradar.com/tuition/tech/how-to-build-a-layered-rave-breakbeat-636596
+- Wikipedia「Roland TR-909」(録音なのは金物だけで、本物のシンバルを 6 bit で録った。ほかの部品はアナログの合成) https://en.wikipedia.org/wiki/Roland_TR-909

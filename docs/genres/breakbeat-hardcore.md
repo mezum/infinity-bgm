@@ -203,3 +203,29 @@ jcore を同じ指標で数え、分かれていることを確かめる。値�
 - 検査: `breakbeat_hardcore_shape` (セットアップ・イントロ・アウトロのキックがブレイクビーツ)、`lead_in_not_four_floor`。
   `setup_percussion_and_bass` の打楽器に `brk` を足した。
 - 指摘 2 (ブレイク明けのドラム・ビルド) は 13 章。
+
+## 15. 生ドラム寄りの部品 (2026-12-22、issue #29)
+
+`live` の仕組みと全ジャンルの一覧は [sound_issues_plan.md](../sound_issues_plan.md) の「P8b」。譜面 (音符・配置) は変えていない。
+
+- 替えたもの: スネア (`brk` とフィルの `snare`)・タム (`perc`)・金物 (ハット・オープンハット・クラッシュ)。
+- 理由: 主役のブレイクが生ドラムの録音なので、キックとクラップのほかは全部替えた。キックは 4 つ打ちの電子のキックの型 (キット `hardcore`)。
+- 聴こえ方: 全曲で鳴るブレイクのスネアが、ノイズの「シャッ」から胴と響き線のある生のスネアに。ゴーストノートも同じ音で小さく鳴る。
+- 曲全体 (seed 1〜3 の平均。S/M は seed 2): RMS -15.37 → -15.37 dBFS (曲ごとの差 +0.00〜+0.01 dB)、4〜22 kHz の割合 -13.6 → -13.7 dB、S/M -10.07 → -10.10 dB。
+
+1 発ずつのソロ (チェーン・トラックの音量込み、部品の変種は標準のもの。無ければ出た中の 1 つ。
+`IBGM_GENRES=breakbeat-hardcore cargo test --release -p ibgm-compose --features reports -- --ignored live_drum_report --nocapture`):
+
+| トラック | ソロの RMS (dB) | peak の差 (dB) | 重心 (Hz) | 8 kHz より上 (dB) | −20 dB まで (ms) |
+|---|---|---|---|---|---|
+| snare (Snare) | -40.0 → -39.8 | +1.6 | 5232 → 4478 | -1.9 → -2.8 | 250 → 260 |
+| hat (Hat) | -55.6 → -55.8 | -1.1 | 11238 → 10740 | -0.3 → -0.5 | 65 → 60 |
+| ohat (OpenHat) | -44.7 → -44.9 | -0.1 | 11211 → 10722 | -0.3 → -0.5 | 235 → 230 |
+| perc (Tom) | -45.5 → -45.0 | +2.7 | 291 → 414 | -33.4 → -32.9 | 135 → 130 |
+| crash (Crash) | -33.6 → -33.5 | -0.5 | 10450 → 9493 | -0.6 → -1.0 | 1990 → 1930 |
+| brk (Snare) | -45.7 → -45.9 | +1.2 | 4285 → 4035 | -2.0 → -2.6 | 160 → 175 |
+
+出典:
+
+- MusicRadar「How to build a layered '90s-style rave breakbeat」(ブレイクの録音を 2 つ重ね、スネアをもう 1 層、808 の 4 つ打ちと 909 のハットを足す) https://www.musicradar.com/tuition/tech/how-to-build-a-layered-rave-breakbeat-636596
+- Wikipedia「Roland TR-909」(録音なのは金物だけで、本物のシンバルを 6 bit で録った。ほかの部品はアナログの合成) https://en.wikipedia.org/wiki/Roland_TR-909
