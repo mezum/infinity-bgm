@@ -419,7 +419,8 @@ fn vel_cutoff(b: &mut Builder, g: &'static GenreDef) {
         let Instrument::Synth(s) = &mut t.inst else {
             continue;
         };
-        if s.filter.mode == FilterMode::Off
+        // フォルマントのフィルタはカットオフの値を使わない (変調だけが山をずらす) ので補えず、強い音ほど声が細くなる
+        if matches!(s.filter.mode, FilterMode::Off | FilterMode::Formant)
             || s.mods
                 .iter()
                 .any(|m| m.src == ModSrc::Velocity && m.dst == ModDst::Cutoff)

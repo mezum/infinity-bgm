@@ -17,6 +17,8 @@ use super::{
 };
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::parts::future_bass::{four_floor_part, half_time, hat_rolls_from};
+use crate::compose::parts::growl;
+use crate::compose::parts::vocal_chop::vocal_chop;
 use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
@@ -1419,42 +1421,56 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // リード (和音のトップノートのフック): 明るい saw のリード (ユニゾン 3) か、ベル寄りの FM のプラック (曲ごと)。
     // 頭で音程を下からしゃくる (ピッチの上がるフレーズ)。3 声 (ハモリ)
     let (lead_p, lead_g) = *alt.pick(&[(Preset::TranceLead, 1.0), (Preset::FmBell, 1.3)]);
-    b.track(
-        "lead",
-        synth(Some(lead_p), |s| {
-            s.voices = 3;
-            adsr(s, 0.004, 0.3, 0.55, 0.2);
-            s.env2 = EnvParams {
-                attack: 0.001,
-                decay: 0.07,
-                sustain: 0.0,
-                release: 0.05,
-            };
-            s.mods.push(ModRoute {
-                src: ModSrc::Env2,
-                dst: ModDst::Pitch,
-                depth: -1.5,
-            });
+    let mut lead_fx = vec![
+        fx!(Eq {
+            hp: 300.0,
+            mid: 2.0,
+            mid_freq: 2500.0
         }),
-        0.2 * lead_g,
-        0.0,
-        vec![
-            fx!(Eq {
-                hp: 300.0,
-                mid: 2.0,
-                mid_freq: 2500.0
+        sidechain(5.0, 4.0, 2.0, 150.0),
+        fx!(Delay {
+            time: 0.75,
+            feedback: 0.3,
+            mix: 0.2,
+            lowcut: 500.0
+        }),
+        hall(0.28),
+    ];
+    // 3 曲に 1 曲はボーカルチョップ風 (フォルマントのリード。22 章)。専用の乱数なので、ほかの曲とほかのパートは変わらない
+    let mut chop = Rng::new(p.seed, "preset:future-bass:chop");
+    if chop.below(3) == 0 {
+        // エ・イの第 2 フォルマント (1.7〜1.9 kHz の 1.2〜1.4 倍) を前に
+        lead_fx[0] = fx!(Eq {
+            hp: 300.0,
+            mid: 5.0,
+            mid_freq: 2200.0
+        });
+        lead_fx.insert(0, growl::ott(CHOP_OTT));
+        vocal_chop(b, "lead", &mut chop, CHOP_VOL, lead_fx, (Follow::None, lo));
+    } else {
+        b.track(
+            "lead",
+            synth(Some(lead_p), |s| {
+                s.voices = 3;
+                adsr(s, 0.004, 0.3, 0.55, 0.2);
+                s.env2 = EnvParams {
+                    attack: 0.001,
+                    decay: 0.07,
+                    sustain: 0.0,
+                    release: 0.05,
+                };
+                s.mods.push(ModRoute {
+                    src: ModSrc::Env2,
+                    dst: ModDst::Pitch,
+                    depth: -1.5,
+                });
             }),
-            sidechain(5.0, 4.0, 2.0, 150.0),
-            fx!(Delay {
-                time: 0.75,
-                feedback: 0.3,
-                mix: 0.2,
-                lowcut: 500.0
-            }),
-            hall(0.28),
-        ],
-        (Follow::None, lo),
-    );
+            0.2 * lead_g,
+            0.0,
+            lead_fx,
+            (Follow::None, lo),
+        );
+    }
 
     // オクターブ上の重ね (最後のドロップ): 細いプラックを薄く
     b.track(
@@ -1613,6 +1629,9 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 const BASS_HI_VOL: f32 = 0.05;
 const SPARKLE_VOL: f32 = 0.11;
 const DRIP_VOL: f32 = 0.07;
+/// ボーカルチョップ風のリードの音量と、頭に挿す OTT の深さ (母音ごとの音量の差をならし、息の高域を出す)
+const CHOP_VOL: f32 = 0.25;
+const CHOP_OTT: f32 = 0.3;
 
 /// きらきらの上物の型 (1 小節、follow: chord。曲ごとに 1 つ): 2 拍目の 16 分と 4 拍目の下りの粒 / 8 分の上下
 const SPARKLES: &[(&str, &str)] = &[
