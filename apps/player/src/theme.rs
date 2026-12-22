@@ -4,6 +4,7 @@
 use anti_webui::prelude::*;
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 /// テーマの選び方。既定はダーク (テーマを選べるようになる前の見た目。配信の切り抜きの色を変えないため)
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -30,6 +31,35 @@ impl ThemeMode {
             ThemeMode::Light => false,
             ThemeMode::Dark => true,
         }
+    }
+}
+
+/// 波形とメーターの更新の頻度 (開いていて動いている間)。配信と同時に使うときに GPU の負荷を下げる用
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub enum VizRate {
+    #[default]
+    #[serde(rename = "30hz")]
+    Hz30,
+    #[serde(rename = "20hz")]
+    Hz20,
+    #[serde(rename = "15hz")]
+    Hz15,
+}
+
+impl VizRate {
+    pub const ALL: [(VizRate, &'static str); 3] = [
+        (VizRate::Hz30, "30 Hz"),
+        (VizRate::Hz20, "20 Hz"),
+        (VizRate::Hz15, "15 Hz"),
+    ];
+
+    /// 取り込み・描画の周期 (60 Hz 表示の 2・3・4 回に 1 回)
+    pub const fn period(self) -> Duration {
+        Duration::from_millis(match self {
+            VizRate::Hz30 => 33,
+            VizRate::Hz20 => 50,
+            VizRate::Hz15 => 66,
+        })
     }
 }
 
@@ -165,11 +195,12 @@ pub fn system_dark() -> Option<bool> {
     }
 }
 
-/// 画面の設定の保存 (いまはテーマだけ)。項目の無い・壊れたファイルは既定値
+/// 画面の設定の保存 (テーマと波形の更新の頻度)。項目の無い・壊れたファイルは既定値
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
     pub theme: ThemeMode,
+    pub viz_rate: VizRate,
 }
 
 /// ファイルの名前 (.yaml にしないのは「譜面を開く」と再開の履歴に混ぜないため)
@@ -209,7 +240,11 @@ mod tests {
         // 無い → ダーク (テーマを選べるようになる前の見た目)
         assert_eq!(read(&p).theme, ThemeMode::Dark);
         for m in [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark] {
-            write(&p, &Settings { theme: m }).unwrap();
+            let s = Settings {
+                theme: m,
+                ..Default::default()
+            };
+            write(&p, &s).unwrap();
             assert_eq!(read(&p).theme, m);
         }
         assert!(std::fs::read_to_string(&p).unwrap().contains("theme: dark"));
@@ -219,6 +254,27 @@ mod tests {
             assert_eq!(read(&p).theme, ThemeMode::Dark, "{text:?}");
         }
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn viz_rate_period_and_round_trip() {
+        assert_eq!(
+            VizRate::ALL.map(|(r, _)| r.period().as_millis()),
+            [33, 50, 66]
+        );
+        let p = std::env::temp_dir().join(format!("infinity-bgm-rate-{}", std::process::id()));
+        for (viz_rate, _) in VizRate::ALL {
+            let s = Settings {
+                theme: ThemeMode::Light,
+                viz_rate,
+            };
+            write(&p, &s).unwrap();
+            assert_eq!(read(&p), s);
+        }
+        // 項目の無い (前の版が書いた) ファイルは 30 Hz
+        std::fs::write(&p, "theme: light\n").unwrap();
+        assert_eq!(read(&p).viz_rate, VizRate::Hz30);
+        let _ = std::fs::remove_file(&p);
     }
 
     /// ライトの波形のまわりの色の、地に対するコントラスト比の目標 (下限。値は docs/gui.md の表と同じ)
