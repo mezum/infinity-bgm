@@ -302,6 +302,15 @@ pub const DEF: GenreDef = GenreDef {
         // ストレート)
         swing: Some((&[35.0, 36.0], &["hat", "perc", "gtr"])),
         ghost: false,
+        // 生のドラム (70 年代のディスコの録音) が元なので、キックとクラップ以外の全部を生ドラム寄りに (docs/sound_issues_plan.md「P8b」)
+        live: &[
+            DrumKind::Snare,
+            DrumKind::Tom,
+            DrumKind::Hat,
+            DrumKind::OpenHat,
+            DrumKind::Crash,
+            DrumKind::Ride,
+        ],
         drum_clash: &[],
         lead_alt: &[],
         classic: None,

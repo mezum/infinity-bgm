@@ -225,6 +225,15 @@ pub const DEF: GenreDef = GenreDef {
         // docs/genres/french-house.md 11 章)。ループとベースはストレート
         swing: Some((&[35.5, 36.0, 37.0], &["hat", "perc"])),
         ghost: true,
+        // ディスコのレコードの生のスネア・タムと、909 の金物 (本物のシンバルの録音) の型 (docs/sound_issues_plan.md「P8b」)
+        live: &[
+            DrumKind::Snare,
+            DrumKind::Tom,
+            DrumKind::Hat,
+            DrumKind::OpenHat,
+            DrumKind::Crash,
+            DrumKind::Ride,
+        ],
         lead_harm: Some(&[-2, -5, -3, -4]),
         vary: VaryDef {
             keep_bass: false,

@@ -259,3 +259,29 @@ deep-house の列は main に入った deep-house の照合の後 (最後でな�
 - ダイジェストの変わったパート: snare・gtr (ロールとブレイクのギター)、kick・orch・chords (変わり目の FX・オーケストラヒットの判断が
   ドロップ前の小節のロールの有無を読む (transition.rs) ため、ロールが無くなった境界で選ばれ方が変わると見ている。1 つずつは確かめていない)、ohat (音量)。
 - 聴こえ方: ドラム & ベース・ブレイクが本当にドラムとベースだけになる。コーラスの前に 32 分へ加速するスネアの溜めが無くなる。
+
+## 15. 生ドラム寄りの部品 (2026-12-22、issue #29)
+
+`live` の仕組みと全ジャンルの一覧は [sound_issues_plan.md](../sound_issues_plan.md) の「P8b」。譜面 (音符・配置) は変えていない。
+
+- 替えたもの: スネア・タム (コンガ風の `perc`)・金物 (ハット・オープンハット・クラッシュ・タンバリン風の `perc`)。
+- 理由: 生のドラムの録音が元のジャンルなので、キックとクラップのほかは全部替えた。クラップは手拍子の層のまま、キックは低域の役なので `disco` のまま。
+- 聴こえ方: フィルとビルドのスネアが、ノイズだけの「シャッ」から、胴の鳴りと響き線の残る生のスネアに。ハットの高い所の硬さが少し取れる。コンガは皮の倍音が増えて硬く鳴る。
+- 曲全体 (seed 1〜3 の平均。S/M は seed 2): RMS -15.83 → -15.83 dBFS (曲ごとの差 +0.00〜+0.00 dB)、4〜22 kHz の割合 -15.3 → -15.2 dB、S/M -10.24 → -10.26 dB。
+
+1 発ずつのソロ (チェーン・トラックの音量込み、部品の変種は標準のもの。無ければ出た中の 1 つ。
+`IBGM_GENRES=nu-disco cargo test --release -p ibgm-compose --features reports -- --ignored live_drum_report --nocapture`):
+
+| トラック | ソロの RMS (dB) | peak の差 (dB) | 重心 (Hz) | 8 kHz より上 (dB) | −20 dB まで (ms) |
+|---|---|---|---|---|---|
+| snare (Snare) | -41.0 → -40.8 | +1.3 | 5664 → 4902 | -1.7 → -2.6 | 210 → 225 |
+| hat (Hat) | -49.9 → -49.9 | -0.9 | 11209 → 10801 | -0.3 → -0.4 | 55 → 55 |
+| ohat (OpenHat) | -41.6 → -41.6 | +0.1 | 11222 → 10873 | -0.3 → -0.4 | 230 → 225 |
+| crash (Crash) | -32.6 → -32.4 | -0.3 | 10463 → 9750 | -0.6 → -0.9 | 1880 → 1885 |
+| perc (Hat) | -51.5 → -51.5 | -0.1 | 11419 → 11146 | -0.2 → -0.3 | 85 → 80 |
+| perc (Tom) | -43.4 → -43.0 | +2.9 | 275 → 419 | -52.7 → -41.6 | 220 → 215 |
+
+出典:
+
+- Attack Magazine「Nu Disco Live Groove」(全部を生ドラムの録音で作り、丸い生のハットを使う) https://www.attackmagazine.com/technique/beat-dissected/nu-disco-live-groove/
+- Attack Magazine「Programming a Nu Disco Beat」(フィルのタムは生っぽいものか 80 年代のドラムマシン。検索の要約で読んだ) https://www.attackmagazine.com/technique/beat-dissected/programming-a-nu-disco-beat/
