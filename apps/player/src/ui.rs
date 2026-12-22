@@ -1,7 +1,7 @@
 //! GUI (AntiWebUI)。配信の横に置いておく小さな操作・表示ウィンドウ。
 //!
 //! - エンジンとは [`Command`] の送信と [`Engine::status`] (約 20 Hz で更新) の読み出しだけでやり取りする
-//! - 状態の取り込みは UI スレッドのタイマー 1 本 ([`poll`])。可視化 ON で [`VIZ_PERIOD`]、OFF で 4 Hz。
+//! - 状態の取り込みは UI スレッドのタイマー 1 本 ([`poll`])。可視化 ON で設定の周期 ([`VizRate`]、既定 30 Hz)、OFF で 4 Hz。
 //!   テキストは 4 Hz に間引き、値が変わった signal だけ set する (AntiWebUI は変化があったときだけ描く)
 //! - 可視化は L/R メーターと、CDJ 風の 2 デッキの拡大波形 + 全体波形 (SVG の path で可視範囲だけ描く)。
 //!   エンジンの位置は約 20 Hz なので、描くたびに「位置 + 経過時間 × 速度」で補間する
@@ -21,12 +21,10 @@ use std::sync::Arc;
 use std::sync::mpsc::Sender;
 use std::time::{Duration, Instant};
 
-/// 可視化 ON のときの取り込み・描画の周期 (30 Hz。60 Hz 表示の 2 回に 1 回で間隔が揃う)
-const VIZ_PERIOD: Duration = Duration::from_millis(33);
+/// 可視化 ON のときの既定の周期 (`--scrub-after` とテスト用。画面の周期は設定の [`VizRate`])
+const VIZ_PERIOD: Duration = VizRate::Hz30.period();
 /// 可視化 OFF のときの取り込み周期 (4 Hz)。テキストは常にこの頻度
 const TEXT_PERIOD: Duration = Duration::from_millis(250);
-/// 可視化 ON のとき、テキストを更新するのは何回に 1 回か
-const TEXT_EVERY: u32 = 8;
 /// 拡大波形の縮尺: 幅 790 px に 14 秒 (前の既定の窓 880×720 での幅) (128 BPM で約 7.5 小節)
 const PX_PER_SEC: f64 = 790.0 / 14.0;
 /// 拡大波形に入る実時間の範囲 (秒)。これを外れる幅では縮尺を変える
@@ -47,7 +45,7 @@ const SR: f64 = SAMPLE_RATE as f64;
 
 pub use crate::genre_prefs::GenreToggles;
 use crate::genre_prefs::{self, GenrePrefs};
-use crate::theme::{self, ThemeMode, pal};
+use crate::theme::{self, ThemeMode, VizRate, pal};
 
 // ---------------------------------------------------------------------------
 // 曲の供給
@@ -448,7 +446,7 @@ fn frames_per_px(d: &DeckView, g: Geo) -> f64 {
 }
 
 /// スペース + ドラッグで波形 A をつかんで動かす。右へ動かすと巻き戻し、左へ動かすと早送り (波形をつかむ向き)。
-/// 移動量は拡大波形の縮尺のまま曲のフレームにし、エンジンへは [`VIZ_PERIOD`] ごとにまとめて送る
+/// 移動量は拡大波形の縮尺のまま曲のフレームにし、エンジンへは波形の更新の周期ごとにまとめて送る
 fn scrub_grab(s: Sigs, send: Send) -> impl Fn(&GrabEvent) {
     let pending = Rc::new(Cell::new(0.0f64));
     let scheduled = Rc::new(Cell::new(false));
@@ -481,7 +479,7 @@ fn scrub_grab(s: Sigs, send: Send) -> impl Fn(&GrabEvent) {
             pending.set(pending.get() + to - off);
             if !scheduled.replace(true) {
                 let (pending, scheduled, send) = (pending.clone(), scheduled.clone(), send.clone());
-                set_timeout(VIZ_PERIOD, move || {
+                set_timeout(s.viz_rate.get_untracked().period(), move || {
                     scheduled.set(false);
                     let f = pending.take();
                     if f != 0.0 {
@@ -640,6 +638,8 @@ impl TrackSignals {
 /// エンジンの状態を映す signal 一式
 #[derive(Clone, Copy)]
 struct Sigs {
+    /// 波形の更新の頻度 (設定)
+    viz_rate: Signal<VizRate>,
     cur: TrackSignals,
     next: TrackSignals,
     /// 「次の曲」のカードの下端 ([`next_foot`])
@@ -689,8 +689,9 @@ struct Sigs {
 }
 
 impl Sigs {
-    fn new(viz: bool) -> Sigs {
+    fn new(viz: bool, viz_rate: VizRate) -> Sigs {
         Sigs {
+            viz_rate: signal(viz_rate),
             cur: TrackSignals::new("(準備中)"),
             next: TrackSignals::new("(未定)"),
             foot: signal((String::new(), 0.0, false)),
@@ -800,7 +801,7 @@ impl Sigs {
         if !same {
             self.waves.set(waves);
         }
-        // 位置が動かないとき (一時停止中・停止中) は set しない。set すると同じ絵を 30 Hz で描き直す
+        // 位置が動かないとき (一時停止中・停止中) は set しない。set すると同じ絵を更新のたびに描き直す
         let same = self.decks.with_untracked(|o| {
             o.iter().zip(&decks).all(|(a, b)| match (a, b) {
                 (Some(a), Some(b)) => {
@@ -824,10 +825,16 @@ fn poll(status: Rc<dyn Fn() -> Status>, s: Sigs, tick: u32) {
     if viz {
         s.update_viz(&st);
     }
-    if !viz || tick.is_multiple_of(TEXT_EVERY) {
+    let period = if viz {
+        s.viz_rate.get_untracked().period()
+    } else {
+        TEXT_PERIOD
+    };
+    // テキストはどの周期でも約 4 Hz
+    let text_every = (TEXT_PERIOD.as_millis() as f64 / period.as_millis() as f64).round() as u32;
+    if tick.is_multiple_of(text_every) {
         s.update_text(&st);
     }
-    let period = if viz { VIZ_PERIOD } else { TEXT_PERIOD };
     set_timeout(period, move || poll(status, s, tick.wrapping_add(1)));
 }
 
@@ -1512,6 +1519,8 @@ pub struct ViewOptions {
     pub state_file: Option<std::path::PathBuf>,
     /// テーマの選び方と、画面の設定の保存先 ([`crate::theme`])。None なら保存しない
     pub theme: ThemeMode,
+    /// 波形とメーターの更新の頻度 (保存先はテーマと同じ)
+    pub viz_rate: VizRate,
     pub settings_file: Option<std::path::PathBuf>,
 }
 
@@ -1555,7 +1564,7 @@ fn view(
     devices: fn() -> Result<Vec<String>, String>,
     opts: ViewOptions,
 ) -> Div {
-    let s = Sigs::new(opts.viz);
+    let s = Sigs::new(opts.viz, opts.viz_rate);
     let vol = Volume {
         level: signal(opts.volume),
         mute: signal(opts.mute),
@@ -2594,7 +2603,7 @@ fn system_card(s: Sigs, sys: SysSettings) -> Div {
     let open = sys.open;
     section_help(
         "システムの設定",
-        "出力デバイス・表示タイミング・テーマは「設定…」で変える",
+        "出力デバイス・表示タイミング・テーマ・波形の更新は「設定…」で変える",
     )
     .child(muted(move || format!("出力: {}", s.output.get())))
     .child(muted(move || {
@@ -2641,6 +2650,7 @@ fn settings_dialog(s: Sigs, send: &Send, sys: SysSettings) -> Show {
                 .child(device_row(s, &send, sys))
                 .child(offset_row(s, &send, sys.offset_ms))
                 .child(theme_row(s, sys))
+                .child(viz_rate_row(s, sys))
                 .child(muted(move || {
                     format!("出力 {} · {}", s.output.get(), s.load.get())
                 }))
@@ -2700,6 +2710,47 @@ fn device_row(s: Sigs, send: &Send, sys: SysSettings) -> View {
         .into_view()
 }
 
+/// 画面の設定 (テーマと波形の更新) を保存する。片方を変えてももう片方が残るように全部書く
+fn save_settings(s: Sigs, theme: Signal<ThemeMode>, file: Signal<Option<std::path::PathBuf>>) {
+    let settings = theme::Settings {
+        theme: theme.get_untracked(),
+        viz_rate: s.viz_rate.get_untracked(),
+    };
+    let r = file.with_untracked(|f| f.as_ref().map_or(Ok(()), |f| theme::write(f, &settings)));
+    if let Err(e) = r {
+        s.note.set(Some(format!(
+            "画面の設定を保存できません (保存せずに続けます): {e}"
+        )));
+    }
+}
+
+/// 波形の更新の頻度。選ぶとすぐ効き、保存する (次の起動でも使う)
+fn viz_rate_row(s: Sigs, sys: SysSettings) -> View {
+    let (theme, file) = (sys.theme, sys.settings_file);
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(6.0)
+        .child(system_label("波形の更新"))
+        .child(
+            select(
+                Binding::new(
+                    move || s.viz_rate.get(),
+                    move |r: VizRate| {
+                        s.viz_rate.set(r);
+                        save_settings(s, theme, file);
+                    },
+                ),
+                VizRate::ALL.map(|(r, l)| (r, l.to_string())).to_vec(),
+            )
+            .flex_1()
+            .min_w(0.0)
+            .max_w(300.0),
+        )
+        .into_view()
+}
+
 /// テーマ (システムに従う / ライト / ダーク)。選ぶとすぐ切り替えて保存する (次の起動でも使う)
 fn theme_row(s: Sigs, sys: SysSettings) -> View {
     let (mode, file) = (sys.theme, sys.settings_file);
@@ -2716,15 +2767,7 @@ fn theme_row(s: Sigs, sys: SysSettings) -> View {
                     move |m: ThemeMode| {
                         mode.set(m);
                         theme::apply(m.dark());
-                        let r = file.with_untracked(|f| {
-                            f.as_ref()
-                                .map_or(Ok(()), |f| theme::write(f, &theme::Settings { theme: m }))
-                        });
-                        if let Err(e) = r {
-                            s.note.set(Some(format!(
-                                "テーマを保存できません (保存せずに続けます): {e}"
-                            )));
-                        }
+                        save_settings(s, mode, file);
                     },
                 ),
                 ThemeMode::ALL.map(|(m, l)| (m, l.to_string())).to_vec(),
@@ -3029,6 +3072,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
         genre_file: Some(genre_file),
         state_file: Some(state_file),
         theme: settings.theme,
+        viz_rate: settings.viz_rate,
         settings_file: Some(settings_file),
     };
     let result = App::new()
@@ -3182,6 +3226,7 @@ mod tests {
             genre_file: None,
             state_file: None,
             theme: ThemeMode::Dark,
+            viz_rate: VizRate::Hz30,
             settings_file: None,
         }
     }
@@ -3631,6 +3676,7 @@ mod tests {
         click(&mut ui, "設定…");
         let _ = ui.paint(Instant::now());
         assert!(has_text("テーマ") && has_text("ダーク"));
+        assert!(has_text("波形の更新") && has_text("30 Hz"));
         assert_eq!(*pal(), theme::DARK);
         theme::apply(false);
         let _ = ui.paint(Instant::now());
@@ -4061,6 +4107,7 @@ mod tests {
                     genre_file: None,
                     state_file: None,
                     theme: ThemeMode::Dark,
+                    viz_rate: VizRate::Hz30,
                     settings_file: None,
                 },
             )
