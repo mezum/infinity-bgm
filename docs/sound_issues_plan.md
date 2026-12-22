@@ -622,10 +622,10 @@ drum のスイープ系の頭 (2026-12-19、#29):
   (単音、C4、ベロシティ 0.8、0.5 秒: 頭 32 サンプルの RMS は無音 → −11.0 / −13.6 dBFS)。`riser`・`uplifter` は頭の包絡がほぼ 0 なので聞こえは変わらない。
   単体テスト `sweep_from_voice_start` (`plugins-src/builtin/drum`。直す前は落ちる)。
 
-### P14 ウェーブテーブルを使う音色の提案 (2026-12-19、#26-1・#30。A は実装した。下の「実装の記録」)
+### P14 ウェーブテーブルを使う音色の提案 (2026-12-19、#26-1・#30。A と C は実装した。下の「実装の記録」)
 
 前提: 作曲の側からシンセの差し込み口にウェーブテーブルを差せるようになった (`Draft::oscs`・`Builder::osc`。docs/osc_plugin.md 7.1 の段 5)。
-表は 6 つ (basic・pwm・growl・vowel・sync・clip。中身と測った数は docs/sound_design.md の「ウェーブテーブル」)。使っているのは A (melodic-dubstep) だけ。
+表は 6 つ (basic・pwm・growl・vowel・sync・clip。中身と測った数は docs/sound_design.md の「ウェーブテーブル」)。使っているのは A (melodic-dubstep) だけ (C は調べた結果、表ではなくフォルマントのフィルタで作った。下の「実装の記録: C」)。
 **[事実]** = 資料・コードで確かめたこと、**[推測]** = 資料からの見込み (聴いて確かめていない)。
 
 #### 調べたこと
@@ -739,6 +739,66 @@ drum のスイープ系の頭 (2026-12-19、#29):
 - BassGorilla「Serum Tutorial: Snails Bass (Hybrid Trap Dubstep Bass)」 https://bassgorilla.com/serum-tutorial-snails-bass-hybrid-trap-dubstep-bass/
 - Unison「How To Make Dubstep」 https://unison.audio/how-to-make-dubstep/
 - MusicRadar「How to create a neurofunk bass sound in Serum」(上の「調べたこと」) https://www.musicradar.com/tuition/tech/how-to-create-a-neurofunk-bass-sound-in-xfer-records-serum-640465
+
+#### 実装の記録: C ボーカルチョップ風のリード (future-bass の `lead`、2026-12-22)
+
+曲の側の書き方と聴こえ方は docs/genres/future-bass.md の 22 章。部品は `crates/compose-std/src/compose/parts/vocal_chop.rs`
+(`vocal_chop`: トラックを作る。母音の並び `SYLLABLES`、高さに対するフォルマントの動き `TRACK`)。
+
+調べた作り方と実装の対応 (出典は下):
+
+| 資料 | 実装 |
+|---|---|
+| サンプルなしの声: のこぎり波 (ユニゾン 3、デチューン 0.08〜0.12) を並列のバンドパス 2 本 (300〜700 Hz と 900〜2300 Hz、レゾナンス高め) に通し、2 本をまとめて動かして「ウー → アー → イー」と移す [事実: V1] | `filter.mode: formant` (並列 5 本)。ユニゾン 3・デチューン 0.1。音源は細いパルス (幅 8 %。理由は下) |
+| 断片を並べ替えて弾く。くり返せる短い断片にする [事実: V2・V3] | 母音をステップ型 LFO (16 分 × 16 段) で切り替える。境目は主な型 4+4+3+3+2 の打点、毎小節同じ並び (4 種から曲ごとに 1 つ) |
+| ピッチのエンベロープ・グライド (28 ms ほどの短いグライド) [事実: V4・V5] | リードは 3 声 (ハモリ) なのでグライド (単音だけ) は使わず、頭を 1.5 半音下からしゃくる (前からのリードと同じ `env2` → 音程)。同じ `env2` で母音も隣から開く (ア ← エ・イ寄り、オ ← ウ寄り) |
+| ビブラートは 5〜6 Hz、浅く、遅れて [事実: V1] | 5.5 Hz・0.15 半音・0.25 秒遅れ |
+| 頭は速く、減衰 200〜400 ms [事実: V1] | A 6 ms・D 0.3 秒・S 0.6・R 60 ms |
+| 1 オクターブ下に静かなのこぎり波を重ねて太くする [事実: V1] | 1 オクターブ下のパルスを 0.5 で。高い音でもフォルマントの山に当たる倍音が増える |
+| 強いコンプ (7:1 ほど)・歪み → 控えめの残響とディレイ [事実: V4]。future bass では歪み・コーラス・ピッチを強めに [事実: V2] | OTT (深さ 0.3) → EQ → 今のリードのサイドチェイン・付点 8 分のディレイ・ホール。歪みは入れていない |
+| 低域は 100〜200 Hz ほどで切る [事実: V1・V2 (V2 はフィルタの種類の記載なし)] | HP 300 Hz (今のリードと同じ) |
+| 1 オクターブ上げた「チップマンク」の声 [事実: V3] | フォルマントを高さの 0.4 倍だけ動かす (C5 で表の 1.3 倍。C6 で 1.7 倍) |
+
+子音・息のノイズの作り方と、フォルマントの動かし方の具体の値を書いた資料は見つからなかった。頭のノイズ (40 ms) と母音の並びは [推測]。
+
+**表 `vowel` を使わなかった理由**: 表は 1 周期の波形なので、山が音の高さと同じ比で動く (基音 110 Hz のときに母音の位置)。リードの高さ
+(ドロップの中央値 494 Hz) では山が約 4.5 倍にずれ、アの第 1 フォルマント 650 Hz が 2.9 kHz になる。同じ部品のフィルタを表に替えて数えると、
+母音の差が出なかった (下の表)。母音の数ではなく「山が止まらない」のが足りない点で、表の形 (1 周期の波形) の限界なので表は直していない。
+基音が 110 Hz に近い低い音 (トーキングベース) では使える。
+
+照らした数 (`IBGM_GENRES=future-bass cargo test --release -p ibgm-compose -- --nocapture future_bass_vocal_chop`。使う曲の最初の 4 曲
+(seed 2・3・5・7)、ドロップの半拍以上の 898 音、中央値。帯は高さに連れて動く分を割り戻したもの):
+
+| 母音 | 開き (550〜900 / 200〜500 Hz) 表 `vowel` → フィルタ | 前寄り (1.5〜2.2 k / 700〜1300 Hz) 表 `vowel` → フィルタ |
+|---|---|---|
+| A (282 音) | −0.7 → +7.6 dB | +0.7 → −13.3 dB |
+| E (268 音) | −0.2 → −11.3 dB | −3.9 → −1.0 dB |
+| I (126 音) | +1.8 → −13.8 dB | −12.0 → +1.3 dB |
+| O (222 音) | +0.5 → −12.0 dB | −3.4 → −16.4 dB |
+| ア − ほか / エ・イ − ア・オ・ウ | −1.1 → **+19.6 dB** | −7.3 → **+14.0 dB** |
+
+決めるときに分かったこと:
+
+- **ベロシティ → カットオフ (`sound::expression` の `vel_cutoff`) がフォルマントを壊していた**: 主旋律・ベースなどには共通の処理が
+  「ベロシティ → カットオフ 0.6 オクターブ」を足し、カットオフを下げて補う。フォルマントのフィルタはカットオフの値を使わないので補えず、
+  山が全部 1.4 倍ほどずれて、前寄りの差が −5.5 dB と逆になっていた。フォルマントのトラックには足さないようにした
+  (ほかにフォルマントを使うジャンルは無く、ダイジェストは future-bass の `lead` だけ変わる)。
+- **音源は細いパルス**: フォルマントの表の音量は平らな音源が前提。のこぎり波 (−6 dB/oct) では第 2 フォルマントがさらに小さくなり、
+  エとイがこもる。幅 4 % は 8 % より明るいが 3〜5 dB 小さい。
+- **帯域幅は 1.5 倍** (`reso: 0`): 表のままだと、倍音が山を外れた音だけ小さくなる [推測。計算の見積もりだけ]。
+- OTT を挿すとドロップのリードが 5 dB 前後下がる (深さ 0.3)。音量は OTT 込みで決めた。
+
+出典:
+
+- V1 Monosounds「Serum 2 Vocal Chops」 https://monosounds.studio/serum-2-vocal-chops/
+- V2 EDMProd「Vocal Chops」 https://www.edmprod.com/vocal-chops/ 、Vocalfy「How to Make Vocal Chops」 https://vocalfy.com/blog/how-to-make-vocal-chops
+- V3 Native Instruments「Vocal chops」 https://www.native-instruments.com/blogs/blog/vocal-chops
+- V4 Venus Theory「Vocal Chops // Resynthesized Modern Vocals」(UVI Falcon) https://rosetta.to/u/venustheory/vocal-chops-resynthesized-modern-vocals-uvi-falcon-tutorial
+- V5 Loopmasters「How to Make Vocal Chop Leads」 https://loopmasters.com/articles/4062-How-to-Make-Vocal-Chop-Leads-like-Major-Lazer-DJ-Snake-Tutorial
+
+重さ: 差し込みのオシレータを使わない (今のシンセのまとめた形、4 倍なし) ので、分けた形で描くグロウルのような増え方はしない。測り方は
+`cargo run --release -p infinity-bgm-cli -- bench --genre future-bass --render-threads 1` と、`cargo xtask web` のあとの
+`node apps/web-player/check.mjs target/web-player/infinity-bgm.wasm future-bass`。どちらも実時間に対して余裕がある。
 
 ### P11 ディレイ (2026-12-20、#28-2)
 
