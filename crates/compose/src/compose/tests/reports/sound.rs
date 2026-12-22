@@ -2566,7 +2566,7 @@ fn chain_report() {
 
 /// 生ドラム寄り (`DrumParams::live`) にした部品の前後: `IBGM_GENRES` のジャンルの seed 1〜6 で `live` のトラック (部品の変種ごとに 1 回) を、
 /// live と前の作り方で 1 発ずつソロで描画し (チェーン・音量込み)、RMS・peak の差、重心、8 kHz より上の割合、-20 dB までの長さ。
-/// `IBGM_GENRES=nu-disco cargo test --release -p ibgm-compose -- --ignored live_drum_report --nocapture`
+/// `IBGM_GENRES=nu-disco cargo test --release -p ibgm-compose --features reports -- --ignored live_drum_report --nocapture`
 #[test]
 #[ignore]
 fn live_drum_report() {
@@ -2589,11 +2589,11 @@ fn live_drum_report() {
                 }
                 let hit = |live: bool| {
                     let mut s = s.clone();
-                    let t = s.tracks.iter_mut().find(|x| x.name == t.name).unwrap();
-                    if let Instrument::Drum(d) = &mut t.inst {
+                    let x = s.tracks.iter_mut().find(|x| x.name == t.name).unwrap();
+                    if let Instrument::Drum(d) = &mut x.inst {
                         d.live = live;
                     }
-                    let x = solo_pcm(&s, &t.name.clone(), "x:1 | .:1", Follow::None, 0).unwrap();
+                    let x = solo_pcm(&s, &t.name, "x:1 | .:1", Follow::None, 0).unwrap();
                     let pk = x.iter().fold(0f32, |m, v| m.max(v.abs())) as f64;
                     (hit_feats(&x), 20.0 * pk.log10())
                 };

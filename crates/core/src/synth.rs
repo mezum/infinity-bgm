@@ -2774,22 +2774,20 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
     }
 }
 
-/// キットのスネア・タム・金物を、キット live の作り方に替えた値 (`DrumParams::live`)。house をこれで替えるとほぼ live になる。
-/// もうその作り方の部品 (live・データのキット) は変えない。ソロの RMS は替える前と ±1.5 dB (render.rs の `live_parts_levels`)
+/// キットのスネア・タム・金物を、キット live の作り方に替えた値 (`DrumParams::live`)。音程はキットのまま。もうその作り方の部品 (live・データのキット) は変えない。ソロの RMS は替える前と ±1.5 dB (render.rs の `live_parts_levels`)
 fn live_def(def: &KitDef) -> KitDef {
     let mut d = def.clone();
     let s = &mut d.snare;
     if s.modes == 0.0 && !s.tri {
         // 胴は長く、掃引は小さく (打った直後の張力の増え分だけ)、HP のノイズを減らした分を響き線で埋める
-        (s.modes, s.wires) = (8.0, 0.54);
-        s.f *= 0.9;
-        s.sweep *= 0.2;
+        (s.modes, s.wires) = (8.0, 0.7);
+        s.sweep *= 0.5;
         s.decay = (s.decay * 2.5).min(0.13);
-        s.body *= 0.86;
+        s.body *= 0.6;
         s.hp *= 0.8;
         // ゲートリバーブのスネアはノイズの尾が残響の役なので減らさない
         if s.gate == 0.0 {
-            s.noise *= 0.54;
+            s.noise *= 0.68;
         }
     }
     let t = &mut d.tom;
@@ -2802,9 +2800,11 @@ fn live_def(def: &KitDef) -> KitDef {
     if c.fm == 0.0 && c.mix > 0.0 {
         // 金属音の割合は、キットごとの違いを半分残して増やす。大きさは前の割合で変わるので、ソロの RMS が揃う直線で直す
         c.fm = 3.0;
+        // 矩形波の音程を上げて硬くするための倍率。FM は元から 4 倍上なので掛けない
+        c.metal = 1.0;
         let (m, r) = (c.mix, c.ride_mix);
-        c.mix = 0.45 + 0.5 * m;
-        c.gain *= (1.93 - 1.13 * m) / c.metal.sqrt();
+        c.mix = 0.42 + 0.48 * m;
+        c.gain *= 1.84 - 1.08 * m;
         c.ride_mix = 0.5 + 0.5 * r;
         c.ride_gain *= 1.55 - 1.13 * r;
     }
