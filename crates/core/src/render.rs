@@ -1837,9 +1837,9 @@ mod tests {
     }
 
     /// 全キット (`DrumKit` の serde 名。キットを足したらここにも足す)
-    const KITS: [&str; 18] = [
+    const KITS: [&str; 19] = [
         "basic", "house", "trance", "bigroom", "euro", "chip", "techno", "deep", "dub", "retro",
-        "disco", "psy", "hard", "gabber", "break", "hardcore", "raw", "808",
+        "disco", "psy", "hard", "gabber", "break", "hardcore", "raw", "808", "live",
     ];
 
     /// どのキットでもクラップ・スネアの主アタックが拍から ±3 ms、キックから ±3 ms 以内。ブロックサイズで変わらない
@@ -1856,6 +1856,38 @@ mod tests {
                 if hit_timing(kind, kit, Some(77)) != t {
                     bad.push(format!("{kit} {kind}: ブロックサイズで変わった"));
                 }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
+    /// 1 小節目 2 拍目に 1 発置いた 2 小節の描画の RMS (dB、左右の平均)
+    fn hit_rms(kind: &str, kit: &str) -> f64 {
+        let y = format!(
+            "title: t\ngenre: pianohouse\nseed: 1\nbars: 2\ntempo: [{{ at: 1, bpm: 140 }}]\n\
+             key: [{{ at: 1, root: C, scale: minor }}]\nclips: {{ hit: {{ notes: \". x . .\" }} }}\n\
+             tracks:\n  - name: d\n    inst: {{ type: drum, kind: {kind}, kit: {kit} }}\n    volume: 0.3\n    clips: [{{ clip: hit, at: 1 }}]\n"
+        );
+        let mut r = renderer(&Draft::from_yaml(&y).unwrap()).unwrap();
+        let (mut pcm, mut buf) = (vec![], vec![0.0; 2 * CTRL * 64]);
+        while let n @ 1.. = r.render_block(&mut buf) {
+            pcm.extend_from_slice(&buf[..n * 2]);
+        }
+        let e = pcm.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / pcm.len() as f64;
+        10.0 * e.max(1e-20).log10()
+    }
+
+    /// キット live (膜のモード・響き線・FM の金物・キックの帯域分け) の部品は、house の同じ部品とソロの RMS が ±1.5 dB
+    #[test]
+    fn live_kit_levels() {
+        let mut bad = vec![];
+        for kind in [
+            "kick", "snare", "tom", "hat", "open_hat", "crash", "ride", "clap",
+        ] {
+            let d = hit_rms(kind, "live") - hit_rms(kind, "house");
+            println!("{kind}: live − house {d:+.2} dB");
+            if d.abs() > 1.5 {
+                bad.push(format!("{kind}: {d:+.2} dB"));
             }
         }
         assert!(bad.is_empty(), "{}", bad.join("\n"));
