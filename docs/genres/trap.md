@@ -619,3 +619,25 @@ peak −1.00 dBFS、モノラル化 −0.25〜−0.62 dB、ばらつき 1.32 dB 
   曲全体の RMS の下限は -18 dBFS (`rms_floor`)。
 - `bass_pattern_distribution` のアプローチノートの検査からトラップを外した (以前のアプローチは 4 つ打ちの導入のベースだけで、808 は
   スライドで次の根音へ渡す)。
+
+## 16. 生ドラム寄りの部品 (2026-12-22、issue #29)
+
+`live` の仕組みと全ジャンルの一覧は [sound_issues_plan.md](../sound_issues_plan.md) の「P8b」。譜面 (音符・配置) は変えていない。
+
+- 替えたもの: スネア (フィルの `snare` と `gap_snare`)。
+- 理由: ハット・タム・キックは 808 (合成) が型なので替えない。スネアも伝統は 808 だが、生のスネアを胴として重ねる作り方があるので、808 の高さと短さを保ったまま胴だけ生寄りにした。2・4 拍 (3 拍目) は `clap` のトラックなので変わらない。
+- 聴こえ方: フィルとロールのスネアに胴の鳴りが付く。3 拍目のクラップ・808・ハットは変わらない。
+- 曲全体 (seed 1〜3 の平均。S/M は seed 2): RMS -16.37 → -16.37 dBFS (曲ごとの差 +0.00〜+0.00 dB)、4〜22 kHz の割合 -15.2 → -15.2 dB、S/M -8.40 → -8.40 dB。
+
+1 発ずつのソロ (チェーン・トラックの音量込み、部品の変種は標準のもの。無ければ出た中の 1 つ。
+`IBGM_GENRES=trap cargo test --release -p ibgm-compose --features reports -- --ignored live_drum_report --nocapture`):
+
+| トラック | ソロの RMS (dB) | peak の差 (dB) | 重心 (Hz) | 8 kHz より上 (dB) | −20 dB まで (ms) |
+|---|---|---|---|---|---|
+| snare (Snare) | -41.2 → -41.0 | +0.5 | 4796 → 4405 | -1.9 → -2.8 | 180 → 215 |
+| gap_snare (Snare) | -41.7 → -41.6 | +0.6 | 4683 → 4479 | -2.0 → -2.8 | 170 → 195 |
+
+出典:
+
+- EDMProd「How To Make Trap Music」(スネアは短く、高くてはじける音。808 のスネアが伝統。ハットも 808) https://www.edmprod.com/how-to-make-trap-music/
+- Samplefocus「6 Snare Processing Techniques」(痩せたスネアには、低い生のスネアか 808 風の音を胴として重ねる。検索の要約で読んだ) https://samplefocus.com/blog/6-snare-processing-techniques-every-producer-should-know.md

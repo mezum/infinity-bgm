@@ -8,7 +8,7 @@ crash db612f35850c27e7
 downlift 0059006ad47810ae
 fall 246648022bf9a394
 gap_kick 298c52f58b48ca8b
-gap_snare 4913a1554486788e
+gap_snare dfdd313e83a85f50
 hat f52ced93ffaa300b
 impact 791beaf36b8143e1
 keys 7badbd50131b9432
@@ -26,7 +26,7 @@ rev_crash df10daa170bb4837
 rev_kick dbb2f687020b3545
 riser 85ce1ab312222e16
 riser_short 89a3990faf224f84
-snare 56d709b1f592bc8f
+snare 560e03bcf981ea7d
 subdrop 17782f86302e06fd
 uplift 76fe6eaf4ae715e6
 vox bccad707110f4e47
