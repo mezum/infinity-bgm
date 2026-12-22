@@ -57,6 +57,9 @@ pub struct SoundDef {
     pub swing: Option<(&'static [f64], &'static [&'static str])>,
     /// 無音のゴーストキック (`kick_sc`) を曲の半分で置き、キックが抜けるブレイクでもパッドをポンピングさせる
     pub ghost: bool,
+    /// 生ドラム寄りに鳴らす種類 (`DrumParams::live`)。シェイカーは金物ではないので含めない
+    #[serde(default, deserialize_with = "crate::compose::leak::de")]
+    pub live: &'static [DrumKind],
     /// ドラムの部品の相性の悪い変種の組 ((部品, 変種), (部品, 変種))。部品は `drum_vars` の並び (0 kick・1 clap・2 snare・
     /// 3 hat・4 ohat)。後ろの部品を次の変種へずらす。全通りの検査 `drum_var_combos` で見つかったもの: タイト / 短いキックと
     /// 高いスネア・短いハットは頭が重なってピークが標準の組より +1 dB を超える
@@ -100,6 +103,7 @@ impl SoundDef {
         drum_mix: DrumMix::DEFAULT,
         swing: None,
         ghost: false,
+        live: &[],
         drum_clash: &[],
         vary: vary::VaryDef::DEFAULT,
         detune_cap: &[],
@@ -2296,6 +2300,17 @@ pub fn instruments(b: &mut Builder, p: &Plan) {
     }
     lead_alt(b, p);
     lead_layers::apply(b, p);
+}
+
+/// `SoundDef::live` の種類のドラムを生ドラム寄りに (シェイカーは粒の擦れる音なので替えない)
+pub fn live_drums(b: &mut Builder, p: &Plan) {
+    for t in b.tracks.iter_mut().filter(|t| t.name != "shaker") {
+        if let Instrument::Drum(d) = &mut t.inst
+            && p.genre.sound.live.contains(&d.kind)
+        {
+            d.live = true;
+        }
+    }
 }
 
 /// 楽器系の音源 (`Hooks::instruments`) の部品: ローカットだけの EQ

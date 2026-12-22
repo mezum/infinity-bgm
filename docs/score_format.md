@@ -759,6 +759,7 @@ inst: {type: synth, preset: warm_pad, step: {glide: 0.15, values: [0, -1, 0, -1]
 | `kind` | `kick` | | 下表 |
 | `kit` | `basic` | | ジャンル別キット (下表)。種類ごとの合成パラメータをまとめて切り替える。`basic` は従来の音 |
 | `var` | 0 | 0〜2 | キットの中の部品の変種 (kick・snare・clap・hat・open_hat。音程・長さ・明るさを少しずらす。0 が従来の音。作曲は部品ごとに曲ごとに選ぶ。[docs/sound_design.md](sound_design.md)「ドラムの部品の変種」) |
+| `live` | false | | 生ドラム寄りに鳴らす。キットの音程・長さ・ゲートの性格は残し、スネア・タム・金物 (`hat`・`open_hat`・`crash`・`ride`) の作り方だけをキット `live` のもの (膜のモードの胴・響き線・FM の金物) に替える。ほかの種類・4 bit の三角波の胴・ノイズだけの金物 (`chip`)・もうその作り方のキットには効かない。大きさ (RMS) は替える前と ±1.5 dB |
 | `tune` | 0 | 半音 | 音程 |
 | `decay` | 1.0 | 倍率 | 減衰時間の倍率 |
 | `tone` | 0.5 | 0〜1 | 明るさ・ノイズ成分。kick ではクリックの量、uplifter / downlifter ではトーンの割合 |

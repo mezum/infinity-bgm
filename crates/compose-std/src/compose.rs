@@ -542,6 +542,7 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     // 雛形の `plays` に無い役を抜く (雛形のジャンルだけ)
     form::apply_plays(&mut b, &plan);
     sound::instruments(&mut b, &plan);
+    sound::live_drums(&mut b, &plan);
     sound::vary::apply(&mut b, &plan);
     // エフェクトのチェーンの型 (役割ごとの専用の乱数)。値の揺らぎの後に掛けて、型で替えない段の値 (揺らぎ込み) を今のまま保つ
     sound::chains::apply(&mut b, &plan);
