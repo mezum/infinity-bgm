@@ -346,6 +346,18 @@ fn drop_growth(s: &crate::score::Score) -> Option<[bool; 3]> {
         let v = |a: u32, e| param_peak(s, "arp", param, a - 1, e).unwrap_or(base);
         v(a1, e1) > v(a0, e0) + 1e-6
     };
+    // 主題のディレイの帰還の伸びは共有のバス (段 7) に移る: 配置の終わりの値の最大
+    let echo = s.buses.iter().find(|b| b.name == "echo").is_none_or(|b| {
+        let v = |a: u32, e: u32| {
+            b.clips
+                .iter()
+                .filter(|c| c.param.as_deref() == Some("fx.delay.feedback"))
+                .filter(|c| (a - 1..e).contains(&c.at.bar))
+                .filter_map(|c| s.clips[&c.clip].env.as_ref()?.0.last().map(|p| p.1))
+                .fold(0.0, f32::max)
+        };
+        v(a1, e1) > v(a0, e0) + 1e-6
+    });
     let oct = stats::expand(s, "lead2");
     let n = |a: u32, e: u32| {
         let (a, e) = ((a - 1) as f64 * 4.0, (e - 1) as f64 * 4.0);
@@ -353,7 +365,7 @@ fn drop_growth(s: &crate::score::Score) -> Option<[bool; 3]> {
     };
     Some([
         up("filter.cutoff", 0.0),
-        up("fx.delay.feedback", 0.4),
+        up("fx.delay.feedback", 0.4) && echo,
         n(a1, e1) > n(a0, e0),
     ])
 }
