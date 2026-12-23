@@ -12,5 +12,6 @@ pub mod hard_techno;
 pub mod house_ride;
 pub mod peaktime;
 pub mod rawstyle;
+pub mod sync_pluck;
 pub mod talking;
 pub mod vocal_chop;

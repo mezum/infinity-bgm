@@ -29,7 +29,7 @@ shaker 5c551af20a02a860
 snare ab734cc2e1e91fda
 stab_growl 8b8ec4387a301254
 stab_loop f0bfcc08452212ee
-stab_pluck 46abd5a3e5fd252f
+stab_pluck dc4a3e150dbdf609
 subdrop 6248a99bb3bdada7
 uplift d019a11e7184fc0b
 vox f063413bfbe80695
