@@ -236,6 +236,17 @@ pub const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        // 残響の共有 (docs/node_graph.md 段 7)。部屋の返りと送りの倍率は、残響の比を前のトラックごとのリバーブに揃えた値
+        share: Some(&crate::compose::sound::space::ShareDef {
+            ret: (0.58, 0.7),
+            scale: &[
+                ("lead", 0.68, 1.0),
+                ("pad", 0.8, 1.0),
+                ("keys", 0.85, 1.0),
+                ("vox", 1.0, 1.4),
+            ],
+            ..crate::compose::sound::space::ShareDef::STD
+        }),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
