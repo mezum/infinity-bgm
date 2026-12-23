@@ -1128,7 +1128,49 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
     - 替えないもの: バスへ全部送っているトラック (オケヒの層)、変わり目の FX のトラック (ライザー・チャイム・インパクト・ダウンリフトなど
       `transition::is_fx_track`。1 拍のエコーやチャイムの 1 小節の残響はユーザーの感想で決めた音作りの一部)、元の音を減らすリバーブ (dry < 1)、
       同じ種類を 2 つ以上挿したトラック、バスに挿したエフェクト (eurobeat のオケヒの残響 `orch_verb`・ディレイ)。
-  - **適用したジャンル**: eurobeat・uplifting・euphoric・rawstyle (`share: Some(&ShareDef::STD)`)。残り 26 ジャンルはまだ (次の作業で系統ごとに)。
+  - **適用したジャンル**: chiptune を除く 29 ジャンル (最初に eurobeat・uplifting・euphoric・rawstyle、2026-12-23・24 に残りの 25 ジャンル)。
+  - `ShareDef::own` は、(トラック名, `reverb` か `delay`) の組で指したエフェクトを共有のバスへ替えず、トラックに自前のまま残す表
+    (時間・大きさのオートメーションがジャンルの音作りになっているものなど)。下の表の「自前で残したもの」はこの `own` で、
+    ほかに上の「替えないもの」と、`arp`・`pizz` のディレイ (下の追記) はどのジャンルでも残る。
+  - 値の欄: `STD`・`HOUSE` は `space.rs` の定数そのまま。「ジャンル用」は括弧の定数を土台にジャンルで変えたもの
+    (返り = `ret`、ホール = `hall`、倍率 = `scale`)。数は各 `docs/genres/<ジャンル>.md` の残響の共有の章にある
+    (eurobeat・uplifting・euphoric・rawstyle には章が無く、値は `STD`、前後は docs/sound_baseline.md 11 章)。
+
+    | ジャンル | 使う値 | 自前で残したもの (`own`) |
+    |---|---|---|
+    | eurobeat | STD | なし |
+    | uplifting | STD | なし |
+    | euphoric | STD | なし |
+    | rawstyle | STD | なし |
+    | french-house | HOUSE | なし |
+    | acid-house | ジャンル用 (HOUSE) | delay: acid_echo / reverb: pad |
+    | deep-house | ジャンル用 (HOUSE) | delay: chords / reverb: pad |
+    | nu-disco | ジャンル用 (HOUSE) | delay: stab_loop / reverb: pad |
+    | piano-house | ジャンル用 (HOUSE、倍率) | delay: stab_loop・bass / reverb: pad |
+    | tech-house | ジャンル用 (HOUSE) | reverb: pad |
+    | acid-techno | ジャンル用 (STD、返り・倍率) | delay: acid_main・chords / reverb: pad |
+    | big-room | ジャンル用 (STD、倍率) | reverb: pad・clap・vox |
+    | breakbeat-hardcore | ジャンル用 (STD、倍率) | reverb: pad |
+    | detroit-techno | ジャンル用 (STD、返り・倍率) | delay: chords / reverb: pad |
+    | electro-house | ジャンル用 (STD、ホール・倍率) | なし |
+    | future-bass | ジャンル用 (STD、返り・倍率) | なし |
+    | future-house | ジャンル用 (STD、ホール・倍率) | delay: lead・perc / reverb: pad |
+    | gabber | ジャンル用 (STD、倍率) | reverb: pad |
+    | happy-hardcore | ジャンル用 (STD、倍率) | reverb: pad |
+    | hard-techno | ジャンル用 (STD、倍率) | delay: stab_loop / reverb: pad |
+    | j-core | ジャンル用 (STD、倍率) | delay: keys_arp / reverb: pad |
+    | melodic-dubstep | ジャンル用 (STD、返り・倍率) | delay: chords・siren / reverb: pad・wall |
+    | minimal-techno | ジャンル用 (STD、返り・倍率) | delay: stab_loop・chords |
+    | peak-time | ジャンル用 (STD、返り・倍率) | delay: stab_loop・chords・bass / reverb: pad |
+    | prog-house | ジャンル用 (STD、倍率) | reverb: pad |
+    | psytrance | ジャンル用 (STD、倍率) | delay: chords・tex・zap・perc / reverb: pad |
+    | synthwave | ジャンル用 (STD、返り・倍率) | delay: stab_loop / reverb: pad |
+    | trap | ジャンル用 (STD、返り・倍率) | なし |
+    | uk-hardcore | ジャンル用 (STD、倍率) | reverb: pad |
+    | chiptune | 当てない (`share` は None) | — |
+
+    chiptune に当てない理由: リバーブが 1 本も無く (2A03 に残響の回路が無い)、ディレイは `lead`・`lead_alt` の 2 本だけで共有しても減るのは 1 本。
+    共有のディレイは帰還路で高域を落とし低域を切るので、こもらせないというこのジャンルのエコーの決まりに合わない (docs/genres/chiptune.md 15 章)。
   - 送りの表 (4 ジャンル × seed 1・2・3・42・20261210 の譜面から。量は曲による幅):
 
     | ジャンル | 部屋 (`verb_room`) | ホール (`verb_hall`) | ディレイ (`echo`) |
