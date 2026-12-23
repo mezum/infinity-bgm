@@ -404,7 +404,7 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
 const DROP1: &str = "ドロップ 1 (暴れるベース)";
 const DROP2: &str = "ドロップ 2 (バリエーション)";
 
-/// 音色の切り替えの型 (4 区切り。0 = ミッドベースのソー波 `stab_loop`、1 = FM のグロウル `stab_growl`、2 = プラック `stab_pluck`)。
+/// 音色の切り替えの型 (4 区切り。0 = ミッドベースのソー波 `stab_loop`、1 = FM のグロウル `stab_growl`、2 = シンクのプラック `stab_pluck`)。
 /// A-B-A-C などの掛け合い
 const SWITCH: &[[usize; 4]] = &[
     [0, 1, 0, 2],
@@ -478,7 +478,7 @@ fn complextro(
 }
 
 /// コンプレクストロの音色のトラック (トラックの並びの最後。描画の乱数の番号をずらさない)。いまのミッドベース `stab_loop` に、
-/// melodic-dubstep の応答のベース (FM のグロウル) と、big room のプラックを足す。低域はサブ (`bass`) 1 本のまま。少し左右に振る
+/// melodic-dubstep の応答のベース (FM のグロウル) と、ハードシンクのプラックを足す。低域はサブ (`bass`) 1 本のまま。少し左右に振る
 fn complextro_tracks(b: &mut Builder, lo: i32) {
     b.track(
         "stab_growl",
@@ -524,17 +524,15 @@ fn complextro_tracks(b: &mut Builder, lo: i32) {
         ],
         (Follow::None, lo),
     );
-    b.track(
+    crate::compose::parts::sync_pluck::sync_pluck(
+        b,
         "stab_pluck",
-        synth(Some(Preset::BigroomPluck), |s| {
-            adsr(s, 0.001, 0.25, 0.0, 0.1);
-            (s.unison, s.detune, s.spread) = (2, 0.06, 1.0);
-        }),
-        0.25,
+        0.32,
         0.35,
         vec![
             fx!(Eq {
                 hp: 150.0,
+                lp: 7000.0,
                 mid2: 2.0,
                 mid2_freq: 1500.0
             }),

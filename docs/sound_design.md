@@ -3192,7 +3192,8 @@ house・nu-disco・synthwave の seed 1 と 2 のドロップで、コードと�
 
 シンセの差し込み口 (`osc`・`osc2`・`sub`) に差す組み込みのオシレータ (docs/osc_plugin.md 5 章、書き方は docs/score_format.md の「オシレータの差し込み」)。
 表は 6 つ、どれも 64 枚の波形 (フレーム) を数式で作り、位置 (`position`、0〜1。変調の `osc1` とオートメーションで動く) で隣どうしを混ぜて読む。
-作曲から使っているのは melodic-dubstep のグロウルベース (表 growl、docs/genres/melodic-dubstep.md の 7 章) だけ。
+作曲から使っているのは melodic-dubstep のグロウルベース (表 growl、docs/genres/melodic-dubstep.md の 7 章) と、
+electro-house のシンクのプラック (表 sync、docs/genres/electro-house.md の 15 章)。
 
 | 表 | 何の音か | 位置 0 → 1 で聞こえ方がどう変わるか | 作り方 |
 |---|---|---|---|

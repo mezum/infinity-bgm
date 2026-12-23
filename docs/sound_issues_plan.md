@@ -622,10 +622,10 @@ drum のスイープ系の頭 (2026-12-19、#29):
   (単音、C4、ベロシティ 0.8、0.5 秒: 頭 32 サンプルの RMS は無音 → −11.0 / −13.6 dBFS)。`riser`・`uplifter` は頭の包絡がほぼ 0 なので聞こえは変わらない。
   単体テスト `sweep_from_voice_start` (`plugins-src/builtin/drum`。直す前は落ちる)。
 
-### P14 ウェーブテーブルを使う音色の提案 (2026-12-19、#26-1・#30。A・B・C は実装した。下の「実装の記録」)
+### P14 ウェーブテーブルを使う音色の提案 (2026-12-19、#26-1・#30。A・B・C・D は実装した。下の「実装の記録」)
 
 前提: 作曲の側からシンセの差し込み口にウェーブテーブルを差せるようになった (`Draft::oscs`・`Builder::osc`。docs/osc_plugin.md 7.1 の段 5)。
-表は 6 つ (basic・pwm・growl・vowel・sync・clip。中身と測った数は docs/sound_design.md の「ウェーブテーブル」)。使っているのは A (melodic-dubstep) だけ (B と C は調べた結果、表ではなくフォルマントのフィルタで作った。下の「実装の記録: B」「実装の記録: C」)。
+表は 6 つ (basic・pwm・growl・vowel・sync・clip。中身と測った数は docs/sound_design.md の「ウェーブテーブル」)。使っているのは A (melodic-dubstep) と D (electro-house) (B と C は調べた結果、表ではなくフォルマントのフィルタで作った。下の「実装の記録: B」「実装の記録: C」)。
 **[事実]** = 資料・コードで確かめたこと、**[推測]** = 資料からの見込み (聴いて確かめていない)。
 
 #### 調べたこと
@@ -862,6 +862,63 @@ Web 版の `.wasm` は 1,912,863 → 1,913,741 バイト (+878)。
 重さ: 差し込みのオシレータを使わない (今のシンセのまとめた形、4 倍なし) ので、分けた形で描くグロウルのような増え方はしない。測り方は
 `cargo run --release -p infinity-bgm-cli -- bench --genre future-bass --render-threads 1` と、`cargo xtask web` のあとの
 `node apps/web-player/check.mjs target/web-player/infinity-bgm.wasm future-bass`。どちらも実時間に対して余裕がある。
+
+#### 実装の記録: D シンクのプラック (electro-house のドロップのリフ、2026-12-23)
+
+曲の側の書き方と聴こえ方は docs/genres/electro-house.md の 15 章。部品は `crates/compose-std/src/compose/parts/sync_pluck.rs`
+(`sync_pluck`: `Builder::track` と `Builder::osc` を両方呼ぶ)、曲の側は `electro_house::complextro_tracks` の `stab_pluck`。
+
+対象のジャンル: 上の表の候補は future-house のベースと electro-house のドロップのスタブ。プラックとして使えるのは electro-house
+(ドロップのリフを 3 つの音色で掛け合う形に、もともと「プラック」の役がある。今は big room のプラックの流用だった)。future-house のベースは
+金属的な FM が決め手で、資料もそちらに合っている (docs/genres/future-house.md) ので触らない。
+**ハードシンクを electro house・complextro の定番と書いた資料は見つからなかった**。根拠は、シンクが撥弦の音に向くこと (D1)、攻撃的な音で
+リードと硬いベースに向くこと (D2)、complextro が音色を鋭く切り替えること (D4) の組み合わせで、ジャンルとの結び付きは [推測]。
+
+調べた作り方と実装の対応 (出典は下):
+
+| 資料 | 実装 |
+|---|---|
+| ハードシンクは「叩いた弦・弾いた弦をまねる最も簡単な方法の 1 つ」。チェンバロ・クラビネットの音に使われた [事実: D1] | 主のオシレータに表 `sync` (従は鋸歯) |
+| 従だけをエンベロープで動かす。A 0・D 1・S 6 (0〜99) で、頭で速く下りる。主の高さは動かさない [事実: D1] | `env2` (A 1 ms・D 0.12 秒・S 0) → `osc1`。主の音の高さは動かない |
+| 下りた後の従は主の 14 半音 10 セント上 (「ワイヤーのような」音) [事実: D1] | 位置の基準 0.18 = 1 + 7 × 0.18 = 2.26 倍 |
+| 動かす深さは最大 (半音の値は書かれていない) [事実: D1] | 深さ 0.6 = 頭は 6.5 倍 (約 32 半音上)。値は [推測] |
+| シンクしない主の音を 25 % ほど混ぜる [事実: D1] | osc2 の鋸歯を 0.25 |
+| プラックは速い立ち上がりと短い減衰、ローパス。発音の頭だけの短いエンベロープ (約 20 ms) を別に持つ [事実: D3] | A 1 ms・D 0.25 秒・S 0 (前の音色と同じ)。LP はシンクの山より上から閉じる (1.5 kHz + 2 オクターブ)。頭の 20 ms のクリックは足していない |
+
+`env2` の 0.12 秒、LP の値、キートラック (0.4)、EQ の LP 7 kHz は [推測]。元の D の案の `voices: 4`・`unison: 3`・`ott` は使わなかった:
+単音のリフなので声 2、ユニゾンは前と同じ 2、歪みは今の後段の `drive` で足りた。
+
+照らした数 (`IBGM_GENRES=electro-house cargo test --release -p ibgm-compose -- --nocapture electro_house_sync_pluck`。使う曲の最初の 4 曲。
+単音、後段込み。「前」は同じ後段で前の big room のプラックを鳴らした値。いちばん強い成分が基音の何倍か、発音から 3・30・60・120 ms):
+
+| 音 | 前 | シンク | −20 dB までの減衰 前 → 後 |
+|---|---|---|---|
+| seed 1・2 の主音 (349 Hz) | 1・1・1〜2・2 | **5・4・3・2** | 105 → 135〜140 ms |
+| seed 3 の主音 (466 Hz) | 1・1・2・1 | **5・3・2・1** | 95 → 145 ms |
+| seed 4 の主音 (622 Hz) | 1・1・2・1 | **5・1・2・1** | 125 → 175 ms |
+| seed 1 のオクターブ上 (698 Hz) | 1・1・2・1 | **5・3・1・1** | 85 → 170 ms |
+| seed 2〜4 のオクターブ上 (698〜1245 Hz) | 1〜2 | 1〜2 (シンクの山は最強にならない) | 110〜145 → 155〜175 ms |
+
+- 曲の中の `stab_pluck` の RMS (鳴っている間): −29.1・−31.2・−29.9・−29.9 → −29.4・−30.4・−30.5・−31.3 dB。
+- 曲全体の RMS (`electro_house_loudness` の 14 曲): 前後の差は曲ごとに 0.01 dB 以内 (−15.1〜−16.5 dBFS、ばらつき 1.36 dB で同じ)。
+- 決めるときに外した値: 音量 0.25 のままでは曲の中で 2〜5 dB 小さく、高い音ほど痩せた。キートラックを足して音の高さによる差を縮め、音量を 0.32 にした
+  (0.38 は平均で 1.2 dB 大きい)。
+- 限界: 高い音 (およそ 700 Hz より上) では「キュッ」が弱い。主音が高いキーの曲ほど、オクターブ上の音は明るい短いプラックに近く聞こえる見込み [推測]。
+
+表・プラグインは変えていない。`score_digest` で変わったのは electro-house の `stab_pluck` だけ (`master` も同じ。トラックは増えていない)。
+
+重さ: 差したシンセは分けた形で描く。置き場は 2 × (3 × 2 + 28) + 1 × 2 × 8 + 2 = 86 本で、目安の 200 本以下。測り方は
+`cargo run --release -p infinity-bgm-cli -- bench --genre electro-house --songs 4 --render-threads 1` と、`cargo xtask web` のあとの
+`node apps/web-player/check.mjs target/web-player/infinity-bgm.wasm electro-house`。どちらも実時間に対して余裕がある (check は通る)。
+Web 版の `.wasm` は 1,913,741 → 1,914,321 バイト (+580)。
+
+出典:
+
+- D1 Sound On Sound「Synthesizing Acoustic Pianos On The Roland JX10 [Part 1]」(2002 年 11 月) https://www.soundonsound.com/node/4917701
+- D2 Apple「Logic Pro User Guide for iPad」のシンクの説明 (検索の要約だけで読んだ) https://support.apple.com/guide/logicpro-ipad/lpip1aff3a13/ipados
+- D3 Cymatics「The Step By Step Guide To Creating Plucks in Xfer Serum」 https://cymatics.fm/blogs/production/creating-plucks-xfer-serum
+- D4 Wikipedia「Complextro」 https://en.wikipedia.org/wiki/Complextro
+- 読めなかったもの: Harmony Central「All About Synthesizer "Hard Sync"」(403)、ADSR Sounds の FM8 の complextro の記事 (手順の本文が取れない)
 
 ### P11 ディレイ (2026-12-20、#28-2)
 
