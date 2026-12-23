@@ -570,6 +570,9 @@ cargo web --port 8080 --interval 5 --upstream origin/main
 4,290,407 → **1,868,351 バイト** (brotli 603,906) にした (速さ・音は同じ)。手は 4 つ: profile web (19.2 の段 2)、作曲が YAML を読まない (段 3)、
 nightly の build-std と immediate-abort (段 4)、ibgm-core の描画でない関数を大きさ優先 (段 5)。ジャンルを全部外しても 1.5 MB 前後が残る。
 
+`cargo xtask web` は、wasm-opt のあとの `.wasm` が 2,000,000 バイト (`crates/xtask/src/main.rs` の `WASM_SIZE_LIMIT`) を超えると警告を出す
+(ビルドは失敗させない。wasm-opt が無いときは出さない)。出たら 19.5 の測り方で何が増えたかを見る。
+
 ### 19.1 内訳
 
 `twiggy top` (wasm-opt の前の `.wasm` は関数名が残る) の関数を名前で振り分けた。単位 KB、wasm-opt の前の大きさ (`-Oz` の後はおおむね 9 割)。

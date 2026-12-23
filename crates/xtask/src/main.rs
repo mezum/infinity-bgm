@@ -206,6 +206,9 @@ fn genre_size_flags(root: &Path) -> Result<Vec<String>, String> {
     Ok(v)
 }
 
+/// Web 版の .wasm がこのバイト数を超えたら警告する (気づかずに増えるのを捕まえる。docs/web_player.md の 19 章)
+const WASM_SIZE_LIMIT: u64 = 2_000_000;
+
 /// Web 版: target/web-player/ に index.html・style.css・player.js・worker.js・worklet.js・wave.js・infinity-bgm.wasm・LICENSES.txt。
 /// RUSTFLAGS (simd128) がプラグインの wasm32 のビルドと違うので、作り直しを繰り返さないよう target/web-build で組む。
 /// ファイル名は固定で、読み込みに `?v=<中身のハッシュ>` を付ける (`__VERSION__` を置き換える。サイトのキャッシュの設定に頼らない)
@@ -273,6 +276,13 @@ fn web() -> Result<(), String> {
     if !opt {
         println!("wasm-opt を使わずに写します");
         std::fs::copy(&built, &wasm).map_err(io)?;
+    }
+    // wasm-opt を使えなかったときは大きくて当たり前なので見ない
+    let size = std::fs::metadata(&wasm).map_err(io)?.len();
+    if opt && size > WASM_SIZE_LIMIT {
+        eprintln!(
+            "警告: infinity-bgm.wasm が {size} バイトで、上限 {WASM_SIZE_LIMIT} バイトを超えています (docs/web_player.md の 19 章を見てください)"
+        );
     }
     let web = root.join("apps/web-player/web");
     let src = [
