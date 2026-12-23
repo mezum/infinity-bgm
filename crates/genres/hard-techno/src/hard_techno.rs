@@ -255,6 +255,8 @@ pub const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7、docs/genres/hard-techno.md の末尾の章)
+        share: Some(&SHARE),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -1199,6 +1201,21 @@ fn industrial_drops(b: &mut Builder, p: &Plan) {
         }
     }
 }
+
+/// 残響の共有で自前に残すもの: スタブのピンポンのディレイ (曲ごとの専用の時間と、ブレイク・ドロップの後半で上げる帰還・返しがジャンルの音作り)
+/// `scale` は前のトラックのリバーブと残響の大きさを揃える倍率 (クラップ・スネアのような短い打音と、速いテンポのリード・鍵盤は、同じ量だと共有の方が 2〜5 dB 大きい)
+/// パッドのリバーブは後ろのダッキングで残響ごと沈むので、`own` で自前に残す (共有すると尾が沈まない)
+const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::space::ShareDef {
+    scale: &[
+        ("clap", 0.58, 1.0),
+        ("snare", 0.71, 1.0),
+        ("lead", 0.7, 1.0),
+        ("keys", 0.66, 1.0),
+        ("chords", 1.0, 1.6),
+    ],
+    own: &[("pad", "reverb"), ("stab_loop", "delay")],
+    ..crate::compose::sound::space::ShareDef::STD
+};
 
 /// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 10 章)。型の表は 多めの土台 (`SPACE_BUSY`)
 const SPACE: SpaceDef = SpaceDef {

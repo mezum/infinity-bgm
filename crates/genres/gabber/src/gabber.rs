@@ -240,6 +240,8 @@ pub const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7、docs/genres/gabber.md の末尾の章)
+        share: Some(&SHARE),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -965,6 +967,20 @@ pub static GABBER: Style = Style {
         (melody::Motion::Guide, 0.3),
     ],
     motion: melody::Motion::Chord,
+};
+
+/// 残響の共有の値。`scale` は前のトラックのリバーブと残響の大きさを揃える倍率 (クラップ・スネアのような短い打音と、速いテンポのリード・鍵盤は、同じ量だと共有の方が 2〜5 dB 大きい)
+/// パッドのリバーブは後ろのダッキングで残響ごと沈むので、`own` で自前に残す (共有すると尾が沈まない)
+const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::space::ShareDef {
+    scale: &[
+        ("clap", 0.58, 1.0),
+        ("snare", 0.68, 1.0),
+        ("lead", 0.71, 1.0),
+        ("keys", 0.68, 1.0),
+        ("chords", 1.0, 1.35),
+    ],
+    own: &[("pad", "reverb")],
+    ..crate::compose::sound::space::ShareDef::STD
 };
 
 /// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 11 章)。型の表は多めの土台 (`SPACE_BUSY`)。
