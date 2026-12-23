@@ -580,9 +580,10 @@ fn synthwave_spec() {
             .mods
             .iter()
             .any(|m| m.src == ModSrc::Lfo1 && m.dst == ModDst::Pitch && m.depth >= 0.3);
-        let hall =
-            t.fx.iter()
-                .any(|f| matches!(f, FxSpec::Reverb(r) if r.mix >= 0.3));
+        // ホールは共有のバスへの送り (残響の共有)
+        let hall = s.buses.iter().any(|b| {
+            b.name == "verb_hall" && b.sends.iter().any(|x| x.track == "sax" && x.amount >= 0.3)
+        });
         if x.osc != Wave::Saw || x.filter.reso < 0.3 || !scoop || !vib || !hall {
             bad.push(format!("{seed}: サックスの音色"));
         }

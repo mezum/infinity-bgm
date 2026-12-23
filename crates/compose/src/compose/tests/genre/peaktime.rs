@@ -207,7 +207,8 @@ fn peaktime_source() {
         } else if drops.len() >= 2 {
             many += 1;
             let ((a0, e0), (a1, e1)) = (drops[0], drops[drops.len() - 1]);
-            for (i, param) in ["filter.cutoff", "fx.drive.amount", "fx.reverb.mix"]
+            // 響きは共有のホールへの送る量 (残響の共有)
+            for (i, param) in ["filter.cutoff", "fx.drive.amount", "send.verb_hall"]
                 .iter()
                 .enumerate()
             {
