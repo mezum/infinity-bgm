@@ -240,6 +240,18 @@ pub const DEF: GenreDef = GenreDef {
             hall: &[],
         },
         step: STEP,
+        // 残響の共有 (docs/node_graph.md 段 7)。部屋の返りと送りの倍率は、残響の比を前のトラックごとのリバーブに揃えた値
+        // ループとスタブのエコー (帰還 0.5) はリズムそのものなので自前
+        share: Some(&crate::compose::sound::space::ShareDef {
+            ret: (0.58, 0.7),
+            scale: &[
+                ("lead", 0.72, 1.0),
+                ("lead2", 1.0, 0.85),
+                ("perc", 1.0, 0.87),
+            ],
+            own: &[("stab_loop", "delay"), ("chords", "delay")],
+            ..crate::compose::sound::space::ShareDef::STD
+        }),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {

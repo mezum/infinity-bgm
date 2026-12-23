@@ -266,6 +266,18 @@ pub const DEF: GenreDef = GenreDef {
             hall: &[],
         },
         step: STEP,
+        // 残響の共有 (docs/node_graph.md 段 7)。部屋の返りと送りの倍率は、残響の比を前のトラックごとのリバーブに揃えた値
+        // 主役のリフ・ダブのスタブ・ベースのエコーはフレーズの一部なので自前
+        share: Some(&crate::compose::sound::space::ShareDef {
+            ret: (0.58, 0.7),
+            scale: &[("lead", 0.85, 1.0)],
+            own: &[
+                ("stab_loop", "delay"),
+                ("chords", "delay"),
+                ("bass", "delay"),
+            ],
+            ..crate::compose::sound::space::ShareDef::STD
+        }),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
