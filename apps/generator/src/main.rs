@@ -456,7 +456,7 @@ fn cmd_mix(args: &[String]) -> Result<(), String> {
     let (sa, sb) = (load(fa)?, load(fb)?);
     let a = Arc::new(Song::render(&sa).map_err(|e| format!("{fa}: {e}"))?);
     let b = Arc::new(Song::render(&sb).map_err(|e| format!("{fb}: {e}"))?);
-    let src_click = dj::pcm_stats(&a.pcm).click.max(dj::pcm_stats(&b.pcm).click);
+    let src_click = dj::source_click(&a.pcm).max(dj::source_click(&b.pcm));
     println!(
         "A: {} ({:.1} 秒)  B: {} ({:.1} 秒)  元の曲のクリック指標 {src_click:.1}",
         a.title,
