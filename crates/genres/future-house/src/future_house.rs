@@ -256,6 +256,20 @@ pub const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)。主旋律の 3/8 拍の薄いディレイは自前のまま。
+        // 打楽器も外し、ディレイのバスの時間は和音 (無ければ鍵盤) から取る。
+        // パッドのリバーブは、後ろのダッキングで残響ごと沈むポンピングを保つため自前のまま
+        share: Some(&crate::compose::sound::space::ShareDef {
+            hall: 0.42,
+            scale: &[
+                ("lead", 0.6, 1.0),
+                ("clap", 0.6, 1.0),
+                ("snare", 0.7, 1.0),
+                ("chords", 1.0, 1.5),
+            ],
+            own: &[("lead", "delay"), ("perc", "delay"), ("pad", "reverb")],
+            ..crate::compose::sound::space::ShareDef::STD
+        }),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {

@@ -240,6 +240,19 @@ pub const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)。ホールは前の主旋律・鍵盤の長さ (2.5 秒前後) に
+        share: Some(&crate::compose::sound::space::ShareDef {
+            hall: 0.5,
+            scale: &[
+                ("lead", 0.6, 1.0),
+                ("keys", 0.8, 1.0),
+                ("clap", 0.6, 1.0),
+                ("snare", 0.7, 1.0),
+                ("vox", 0.75, 1.0),
+                ("chords", 1.0, 1.5),
+            ],
+            ..crate::compose::sound::space::ShareDef::STD
+        }),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
