@@ -230,6 +230,13 @@ pub const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)。
+        // ブレイクの 303 の返し (`acid_echo`) は音作りの一部なので自前のまま。
+        // パッドのリバーブは、後ろのダッキングで残響ごと沈むポンピングを保つため自前のまま
+        share: Some(&crate::compose::sound::space::ShareDef {
+            own: &[("acid_echo", "delay"), ("pad", "reverb")],
+            ..crate::compose::sound::space::ShareDef::HOUSE
+        }),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
