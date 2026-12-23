@@ -9,7 +9,7 @@
 //!   トラックのものだけを移す
 //! - 替えないもの: バスへ全部送っているトラック (オケヒの層)、変わり目の FX のトラック (ライザー・チャイム・インパクト
 //!   など。1 拍のエコーやチャイムの 1 小節の残響は音作りの一部)、元の音を減らすリバーブ (dry < 1)、同じ種類を 2 つ以上
-//!   挿したトラック、バスに挿したエフェクト。アルペジオ ([`OWN_ECHO`]) のディレイ
+//!   挿したトラック、バスに挿したエフェクト。アルペジオ ([`OWN_ECHO`]) のディレイ。ジャンルの表 ([`ShareDef::own`])
 //! - ジャンルの `SoundDef::share` が None なら何もしない (出力不変)
 
 use crate::compose::Plan;
@@ -39,6 +39,9 @@ pub struct ShareDef {
     /// 送りの量の倍率 (トラック名, リバーブ, ディレイ)。無いトラックは 1 倍
     #[serde(default, deserialize_with = "crate::compose::leak::de")]
     pub scale: &'static [(&'static str, f32, f32)],
+    /// 自前のまま残すトラックのエフェクト (トラック名, `reverb` か `delay`)。時間・大きさのオートメーションがジャンルの音作りのもの
+    #[serde(default, deserialize_with = "crate::compose::leak::de")]
+    pub own: &'static [(&'static str, &'static str)],
 }
 
 impl ShareDef {
@@ -50,6 +53,23 @@ impl ShareDef {
         split: 0.6,
         ret: (0.89, 0.7),
         scale: &[],
+        own: &[],
+    };
+    /// ハウス: ホールを 1.8 秒に縮め (トラックの Freeverb は 1.2〜2.4 秒)、size 0.5 以上 (主旋律・鍵盤・パッド) をホールへ。
+    /// 送る量は、曲の中の残響の比が前と揃うように: 同じ mix だと主旋律・鍵盤は 2 dB、クラップは 5 dB、スネア・歌メロは 3 dB ほど湿る。
+    /// 和音のこだまは、前はトラックの width が後ろで広げていた分 3〜6 dB 小さくなるので足す
+    pub const HOUSE: ShareDef = ShareDef {
+        hall: 0.37,
+        split: 0.5,
+        scale: &[
+            ("lead", 0.8, 1.0),
+            ("keys", 0.8, 1.0),
+            ("clap", 0.6, 1.0),
+            ("snare", 0.7, 1.0),
+            ("vox", 0.75, 1.0),
+            ("chords", 1.0, 1.5),
+        ],
+        ..ShareDef::STD
     };
 }
 
@@ -191,8 +211,10 @@ fn share(s: &mut Draft, d: &ShareDef) {
                 .map(|t| t.name.clone()),
         )
         .collect();
-    let one =
-        |t: &crate::score::Track, name: &str| t.fx.iter().filter(|f| f.name() == name).count() == 1;
+    let one = |t: &crate::score::Track, name: &str| {
+        t.fx.iter().filter(|f| f.name() == name).count() == 1
+            && !d.own.contains(&(t.name.as_str(), name))
+    };
     let echo_ok = |t: &crate::score::Track| {
         !skip.contains(&t.name) && !OWN_ECHO.contains(&t.name.as_str()) && one(t, "delay")
     };
