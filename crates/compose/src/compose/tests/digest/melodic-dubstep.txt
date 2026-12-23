@@ -1,7 +1,7 @@
 (head) c151179f0c78afd9
 arp 6ff80204c0e28b2f
 bass f60670feea833f8d
-bass2 6ed21614f5175f42
+bass2 f46a1f7b8cdd5a72
 bongo b171b4a35e534297
 brk db68a5b693eaff3c
 chime_down 8c3bf15cafb1c3ef
@@ -21,7 +21,7 @@ lead_click 32dc1fcca2f85c33
 lead_dbl d8f2c3ca6c503ed0
 lead_oct fea20ba9855bdac4
 lead_pluck cd809ef4773ebdf3
-master d946ed90e70d44ba
+master ed0e87f51780b558
 ohat 4469e3dcf3cda72f
 pad a33e531c3a03994a
 pad2 a8bafb1914e9b485
@@ -35,5 +35,6 @@ siren f0fb1b9506ad8fa5
 snare 768b450a6edd6a23
 sub 993223f3257ec225
 subdrop 2231f8c588f62683
+talk 6798d736efa70023
 vox 09a57a701cd34f14
 wall bebb52a4fcb460db
