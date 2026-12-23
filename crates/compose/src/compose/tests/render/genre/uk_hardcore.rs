@@ -43,6 +43,7 @@ fn uk_hardcore_loudness() {
 fn kick_bite(g: Genre, seed: u64) -> f64 {
     let mut s = generate(g, seed, &Options::default());
     s.tracks.retain(|t| t.name == "kick");
+    s.prune_buses();
     // マスターを 12 dB 下げてコンプ・リミッタを効かせない (ジャンルの master_volume の差が帯域の割合に出ないように)
     s.master.volume *= 0.25;
     measure(&crate::render(&s).unwrap().pcm).bands[3]

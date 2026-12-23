@@ -273,6 +273,8 @@ pub const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7、docs/genres/big-room.md の末尾の章)
+        share: Some(&SHARE),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -921,6 +923,16 @@ pub static EDM: Style = Style {
         (melody::Motion::Tension, 0.15),
     ],
     motion: melody::Motion::Chord,
+};
+
+/// 残響の共有で自前に残すもの: ビルドの最後のクラップ ([`build_clap`]) とビルドの旋律 ([`build_vox`]) のリバーブ。大きさ・返り・
+/// プリディレイをその 1 か所だけ大きく動かすので、バスに移すと部屋を使うほかのトラックの残響まで動く。`stab_hall` (dry 0) は共通の決まりで残る
+/// `scale` は前のトラックのリバーブと残響の大きさを揃える倍率 (クラップ・スネアのような短い打音と、速いテンポのリード・鍵盤は、同じ量だと共有の方が 2〜5 dB 大きい)
+/// パッドのリバーブは後ろのダッキングで残響ごと沈むので、`own` で自前に残す (共有すると尾が沈まない)
+const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::space::ShareDef {
+    scale: &[("snare", 0.72, 1.0), ("chords", 1.0, 1.45)],
+    own: &[("pad", "reverb"), ("clap", "reverb"), ("vox", "reverb")],
+    ..crate::compose::sound::space::ShareDef::STD
 };
 
 /// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 10 章)。型の表は 多めの土台 (`SPACE_BUSY`)

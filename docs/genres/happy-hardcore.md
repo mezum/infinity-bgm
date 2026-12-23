@@ -417,3 +417,47 @@ crate に置いたので breakbeat-hardcore の出力は変わらない (ダイ�
 - MusicRadar「24 happy hardcore tips」(裏のオープンハット、刻んだブレイクビーツをキックに合わせる) https://www.musicradar.com/tuition/tech/24-happy-hardcore-tips-33701
 - MusicRadar「How to build a layered '90s-style rave breakbeat」(ブレイクの録音を 2 つ重ね、スネアをもう 1 層、808 の 4 つ打ちと 909 のハットを足す) https://www.musicradar.com/tuition/tech/how-to-build-a-layered-rave-breakbeat-636596
 - Wikipedia「Roland TR-909」(録音なのは金物だけで、本物のシンバルを 6 bit で録った。ほかの部品はアナログの合成) https://en.wikipedia.org/wiki/Roland_TR-909
+
+## 16. 残響の共有 (2026-12-24)
+
+トラックごとのリバーブ・ディレイを、3 つの共有のバス (部屋 = プレート、ホール = FDN、ディレイ) への送りに替えた (`SoundDef::share`。仕組みは
+[docs/node_graph.md](../node_graph.md) の段 7)。標準の `ShareDef` に倍率を足した (`parts/happy_hardcore.rs`)。
+
+送る量 (seed 1・2・3・42・20261210 の譜面から。返りの音量を掛ける前):
+
+| バス | 送っているトラックと量 |
+|---|---|
+| 部屋 (`verb_room`) | clap 0.10〜0.12、snare 0.09〜0.12、vox 0.23〜0.29 |
+| ホール (`verb_hall`) | keys 0.16〜0.24、lead 0.10〜0.14、vox 0.25〜0.29 |
+| ディレイ (`echo`) | keys 0.14〜0.17、lead 0.13〜0.14、perc 0.12〜0.16、rave 0.15 |
+
+自前のまま残したもの:
+
+- `pad` のリバーブ: 後ろにキックのダッキングがあり、残響ごと沈んで戻る。共有すると尾がダッキングの外に出て沈みが浅くなる。
+- 変わり目の FX (riser・fall・impact・downlift・chime など) と `arp` のディレイは共通の決まりで自前のまま。
+
+倍率は、前のトラックのリバーブと残響の大きさを揃えるため (同じ量だと、クラップは 4.8 dB、スネアは 3 dB 前後、速いジャンルのリード・鍵盤は 2〜4 dB 大きかった)。
+
+前後 (同じ 5 曲の平均。残響の比は、残響だけの大きさ / 残響を抜いた音の大きさ):
+
+| 指標 | 前 | 後 |
+|---|---|---|
+| RMS (dBFS) | −15.8 | −15.8 |
+| peak (dBFS) | −1.0 | −1.0 |
+| LUFS | −13.4 | −13.5 |
+| S − M (dB) | −8.8 | −7.9 |
+| 傾き (dB/oct) | −4.51 | −4.54 |
+| 120 Hz 未満 (dB) | −5.5 | −5.3 |
+| 300〜600 Hz (dB) | −10.5 | −10.5 |
+| 4 kHz より上 (dB) | −11.8 | −11.8 |
+| 残響の比 `clap` (dB) | −7.5 | −7.5 |
+| 残響の比 `snare` (dB) | −9.0 | −9.3 |
+| 残響の比 `lead` (dB) | −5.5 | −5.1 |
+| 残響の比 `keys` (dB) | 0.7 | 0.6 |
+| 残響の比 `pad` (dB) | 1.8 | 1.8 |
+| 残響の比 `vox` (dB) | −1.2 | −1.3 |
+| ドロップのリードと伴奏の差 (dB、平均・最小) | 7.5・5.5 | 7.2・5.3 |
+| リバーブの本数 (曲ごと) | 7〜8 | 4〜5 |
+| ディレイの本数 (曲ごと) | 8〜9 | 5〜6 |
+
+聴こえ方: 残響の量は前とほぼ同じで、鍵盤・リード・vox が同じ 1 つのホールで鳴る。

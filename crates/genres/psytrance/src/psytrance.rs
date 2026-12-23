@@ -277,6 +277,8 @@ pub const DEF: GenreDef = GenreDef {
             hall: &[],
         },
         step: STEP,
+        // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7、docs/genres/psytrance.md の末尾の章)
+        share: Some(&SHARE),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -1141,6 +1143,22 @@ const FORMS: &[FormTemplate] = &[
         secs: journey!(LAYER_C),
     },
 ];
+
+/// 残響の共有で自前に残すもの: 16 分のシーケンス (副のシーケンス・細かい刻み。`arp` と同じ扱い) と効果音のディレイ。perc は、無音の後に帰還を
+/// 元へ戻す配置がバスで主題の配置 (山ごとに上げた帰還へ戻す `gap_feedback`) より先に採られて、山の帰還の伸びが消えるため
+/// `scale` は前のトラックのリバーブと残響の大きさを揃える倍率 (クラップ・スネアのような短い打音と、速いテンポのリード・鍵盤は、同じ量だと共有の方が 2〜5 dB 大きい)
+/// パッドのリバーブは後ろのダッキングで残響ごと沈むので、`own` で自前に残す (共有すると尾が沈まない)
+const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::space::ShareDef {
+    scale: &[("clap", 0.58, 1.0), ("snare", 0.72, 1.0)],
+    own: &[
+        ("pad", "reverb"),
+        ("chords", "delay"),
+        ("tex", "delay"),
+        ("zap", "delay"),
+        ("perc", "delay"),
+    ],
+    ..crate::compose::sound::space::ShareDef::STD
+};
 
 /// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 11 章)。型の表は多めの土台 (`SPACE_BUSY`) の `down` と、
 /// 吸い込みはリバースクラップ・リバースキック・リバースシンバルだけ (アップリフター・短いライザーを使うと、それまで空だった FX の

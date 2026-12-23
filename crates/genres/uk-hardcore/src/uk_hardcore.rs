@@ -255,6 +255,8 @@ pub const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7、docs/genres/uk-hardcore.md の末尾の章)
+        share: Some(&SHARE),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -434,9 +436,9 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
 /// (docs/genres/uk-hardcore.md 11 章)
 const LEADS: &[(Preset, f64, f32)] = &[
     // 雛形の型 2 (イントロの直後にリフのメイン) で 1k–5k の主役の差が基準ちょうど (-4.51 dB) になった曲があり、1 % 上げた
-    // (lead_stands_out。docs/genres/uk-hardcore.md 14 章)
-    (Preset::Supersaw, 0.5, 0.202),
-    (Preset::TranceLead, 0.35, 0.192),
+    // (lead_stands_out。docs/genres/uk-hardcore.md 14 章)。残響の共有で同じ曲が -4.82 dB になり、さらに 5 % (0.4 dB) 上げた (15 章)
+    (Preset::Supersaw, 0.5, 0.212),
+    (Preset::TranceLead, 0.35, 0.202),
 ];
 
 const PATTERNS: &[(&str, &str)] = &[
@@ -629,6 +631,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
     // 鍵盤 (ブレイクの主題の提示): 4 曲に 1 曲は FM のピアノ (エレピ / ベル。パッドの面と重ねる。12 章の仕様)、ほかは
     // 柔らかいスーパーソー / ストリングスのレガート。ピアノは専用の系列 (前の `uk-keys` の引き方は変えない)
+    // 音量は残響の共有で返りを絞った分 0.6 dB 上げた (melody_parts_per_genre。docs/genres/uk-hardcore.md 15 章)
     let mut pr = Rng::new(p.seed, "uk-piano");
     let (keys, keys_vol) = if !pr.chance(PIANO) {
         let keys = if Rng::new(p.seed, "uk-keys").chance(0.55) {
@@ -643,15 +646,15 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 s.voices = 4;
             })
         };
-        (keys, 0.22)
+        (keys, 0.236)
     } else if pr.chance(0.5) {
-        (crate::compose::sound::fm_epiano_keys(), 0.24)
+        (crate::compose::sound::fm_epiano_keys(), 0.258)
     } else {
         let bell = synth(Some(Preset::FmBell), |s| {
             adsr(s, 0.002, 1.2, 0.15, 0.6);
             s.voices = 6;
         });
-        (bell, 0.18)
+        (bell, 0.194)
     };
     b.track(
         "keys",
@@ -695,6 +698,19 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         b.notes(name, text);
     }
 }
+
+/// 残響の共有の値。`scale` は前のトラックのリバーブと残響の大きさを揃える倍率 (クラップ・スネアのような短い打音と、速いテンポのリード・鍵盤は、同じ量だと共有の方が 2〜5 dB 大きい)
+/// パッドのリバーブは後ろのダッキングで残響ごと沈むので、`own` で自前に残す (共有すると尾が沈まない)
+const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::space::ShareDef {
+    scale: &[
+        ("clap", 0.58, 1.0),
+        ("snare", 0.74, 1.0),
+        ("lead", 0.75, 1.0),
+        ("keys", 0.65, 1.0),
+    ],
+    own: &[("pad", "reverb")],
+    ..crate::compose::sound::space::ShareDef::STD
+};
 
 /// 空いている境界の FX (transition.rs の `space`。docs/space_fx_plan.md 11 章)。型の表は多めの土台 (`SPACE_BUSY`)
 const SPACE: SpaceDef = SpaceDef {

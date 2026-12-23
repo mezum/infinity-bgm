@@ -70,6 +70,7 @@ pub const DEF: GenreDef = GenreDef {
             DrumKind::Crash,
             DrumKind::Ride,
         ],
+        share: Some(&SHARE),
         ..hh::BASE.sound
     },
     space: Some(&SPACE),
@@ -77,6 +78,15 @@ pub const DEF: GenreDef = GenreDef {
     // 無音は 2 拍まで (表に 1 小節の無音は無い)
     form_templates: FORMS,
     ..hh::BASE
+};
+
+/// 残響の共有の値 (docs/genres/breakbeat-hardcore.md 16 章)。クラップ・スネアは前のトラックのリバーブと残響の大きさを揃え、リード・鍵盤は
+/// 標準の量のまま (happy-hardcore のように絞ると、静かな曲がさらに下がって曲ごとの音量のばらつきが 2 dB を超えた)。
+/// パッドのリバーブは後ろのダッキングで残響ごと沈むので、`own` で自前に残す
+const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::space::ShareDef {
+    scale: &[("clap", 0.58, 1.0), ("snare", 0.68, 1.0)],
+    own: &[("pad", "reverb")],
+    ..crate::compose::sound::space::ShareDef::STD
 };
 
 /// ブレイクビーツの層の型 (happy-hardcore の型。専用の系列) とヴァースのキックの型 (16 分。jcore と同じ形: アーメン風 /

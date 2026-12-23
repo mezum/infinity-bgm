@@ -441,4 +441,27 @@ mod tests {
         assert!((0.15..0.25).contains(&e[1].1), "{e:?}");
         s.validate().unwrap();
     }
+
+    /// `own` のトラックは、書いた種類だけ自前のまま残る
+    #[test]
+    fn own_stays() {
+        let mut s = Draft::from_yaml(
+            "title: t\ngenre: pianohouse\nbars: 8\ntempo: [{ at: 1, bpm: 120 }]\nkey: [{ at: 1, root: C, scale: major }]\n\
+             clips: { n: { notes: \"1\" }, g: { env: 0=0.8 4=0 } }\ntracks:\n\
+             - { name: vox, inst: { type: synth }, fx: [{ type: delay, time: 0.75, mix: 0.2 }, { type: reverb, size: 0.4, mix: 0.1 }], clips: [{ clip: n, at: 1 }, { clip: g, at: 3, param: fx.reverb.size }] }\n",
+        )
+        .unwrap();
+        let d = ShareDef {
+            own: &[("vox", "reverb")],
+            ..ShareDef::STD
+        };
+        share(&mut s, &d);
+        let v = &s.tracks[0];
+        assert_eq!(v.fx.len(), 1);
+        assert_eq!(v.fx[0].name(), "reverb");
+        assert_eq!(v.clips[1].param.as_deref(), Some("fx.reverb.size"));
+        let buses: Vec<&str> = s.buses.iter().map(|b| b.name.as_str()).collect();
+        assert_eq!(buses, [ECHO]);
+        s.validate().unwrap();
+    }
 }
