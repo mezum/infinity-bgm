@@ -1940,6 +1940,22 @@ pub fn pcm_stats(pcm: &[f32]) -> PcmStats {
     }
 }
 
+/// 元の曲のクリックの値 ([`PcmStats::click`]): プレイヤーと同じ補間で、読み出し位置を 1/16 サンプルずつずらして読んだときの最大。
+/// 伸縮・可変速の間は端数の位置を読むので、同じ立ち上がりでも 2 サンプルに分かれていた段差が 1 サンプルにまとまり、
+/// 元の PCM をそのまま測った値を超える (継ぎ目が無くても。docs/dj_engine.md)
+pub fn source_click(pcm: &[f32]) -> f32 {
+    (0..16)
+        .map(|k| {
+            let shifted: Vec<f32> = (0..pcm.len() / 2)
+                .flat_map(|i| {
+                    <[f32; 2]>::from(crate::stretch::read(pcm, i as f64 + k as f64 / 16.0))
+                })
+                .collect();
+            pcm_stats(&shifted).click
+        })
+        .fold(0.0, f32::max)
+}
+
 /// 拍位置の検証結果
 #[derive(Debug, Clone, Copy)]
 pub struct Alignment {
@@ -2235,10 +2251,29 @@ mod tests {
         }
     }
 
+    /// クリックの検査の目: 読み出し位置をずらしただけの元の曲は通り、段差 0.5 を足すとほとんどの位置で落ちる
+    #[test]
+    fn click_check_catches_a_step() {
+        let (a, _) = songs();
+        let src = source_click(&a.pcm);
+        let half: Vec<f32> = (0..a.pcm.len() / 2)
+            .flat_map(|i| <[f32; 2]>::from(a.read(i as f64 + 0.4)))
+            .collect();
+        assert!(pcm_stats(&half).click <= src);
+        let (mut caught, mut all) = (0, 0);
+        for w in half.as_chunks::<{ 2 * 9973 }>().0 {
+            let mut w = w[..400].to_vec();
+            w[200..].iter_mut().for_each(|x| *x += 0.5);
+            all += 1;
+            caught += (pcm_stats(&w).click > src) as usize;
+        }
+        assert!(all > 100 && caught * 100 >= all * 80, "{caught} / {all}");
+    }
+
     #[test]
     fn every_transition_is_clean() {
         let (a, b) = songs();
-        let src = pcm_stats(&a.pcm).click.max(pcm_stats(&b.pcm).click);
+        let src = source_click(&a.pcm).max(source_click(&b.pcm));
         for (kind, lb) in variants() {
             let (pcm, rec) = mix(kind, lb);
             assert_eq!(rec.kind, kind);
@@ -2610,7 +2645,7 @@ mod tests {
         }
         let rec = dj.last_transition().unwrap();
         assert!(rec.waited && rec.loop_bars == 4, "{rec:?}");
-        let src = pcm_stats(&a.pcm).click;
+        let src = source_click(&a.pcm);
         let s = pcm_stats(&pcm);
         assert!(
             s.click <= src && s.longest_quiet < 0.1 && s.peak <= CEILING,
@@ -2911,7 +2946,7 @@ mod tests {
     fn skip_keeps_forced_kind() {
         use TransitionKind as K;
         let (a, b) = songs();
-        let src = pcm_stats(&a.pcm).click.max(pcm_stats(&b.pcm).click);
+        let src = source_click(&a.pcm).max(source_click(&b.pcm));
         let bar = |i: usize| a.meta.bars[i] as f64;
         let bar_len = bar(1) - bar(0);
         for kind in K::ALL {
@@ -2956,15 +2991,8 @@ mod tests {
                     "{what}: 無音 {}",
                     near.longest_quiet
                 );
-                // 重ねる種類では A が伸縮で数サンプル (公称位置から 0.1 ms 程度) ずれて B と重なるので、元の曲の立ち上がりの
-                // 段差の比がわずかに変わる (継ぎ目のクリックは数倍になる)。2% の余裕を見る。
-                // B も伸縮して入る重ねる種類 (A・B とも公称位置から最大 10 ms ずれて読む) は 8%: 曲頭付近からの long_mix
-                // (半々の歩み寄りを入れる前の A 0.98 倍・B 1.025 倍) で 8.81 (元 8.40、1.05 倍) になる所は、繋ぎの 88% の位置の A の立ち上がり
-                // (元の曲で段差 0.099・比 7.1) で、出力の段差は 0.058 と元より小さく、前後 3000 フレームに A・B どちらの
-                // 継ぎ目も無い (周りの B の波形が伸縮の分だけずれて、比の分母が変わったもの)。B を伸縮しないと 7.06
-                let tol = if rec.kind.overlaps() { 1.08 } else { 1.02 };
                 assert!(
-                    near.click <= src * tol,
+                    near.click <= src,
                     "{what}: クリック {} (元 {src})",
                     near.click
                 );
@@ -3218,7 +3246,7 @@ mod tests {
         let lag = target + 16.0 * 1600.0 - dj.pos;
         assert!((0.0..0.1 * SR).contains(&lag), "{lag}");
         let s = pcm_stats(&pcm);
-        let src = pcm_stats(&a.pcm).click;
+        let src = source_click(&a.pcm);
         assert_eq!(s.non_finite, 0);
         assert!(s.peak <= CEILING);
         assert!(s.click <= src, "クリック {} (元の曲 {src})", s.click);
@@ -3229,7 +3257,7 @@ mod tests {
     #[test]
     fn quick_release_resumes_at_target() {
         let (a, _) = songs();
-        let src = pcm_stats(&a.pcm).click;
+        let src = source_click(&a.pcm);
         for ms in [50.0, 100.0, 200.0] {
             for dir in [1.0, -1.0] {
                 let (mut dj, mut pcm) = grabbed();
@@ -3303,8 +3331,7 @@ mod tests {
             pcm.extend_from_slice(&buf);
         }
         let s = pcm_stats(&pcm);
-        // A は次の曲へゆっくり寄せて伸縮している (skip_keeps_forced_kind と同じ 2% の余裕)
-        assert!(s.click <= pcm_stats(&a.pcm).click * 1.02, "{}", s.click);
+        assert!(s.click <= source_click(&a.pcm), "{}", s.click);
     }
 
     /// 一気に飛ぶ (Shift + クリック): 前後どちらへも、飛んだ先から 1 倍速で続く。上限より先は上限に収める。
@@ -3312,7 +3339,6 @@ mod tests {
     #[test]
     fn seek_to_jumps_with_crossfade() {
         let (a, b) = songs();
-        let src = pcm_stats(&a.pcm).click;
         for to in [2.0 * SR, 20.0 * SR, 1e12] {
             let mut dj = Dj::new(5);
             dj.set_transition(Some(TransitionKind::LongMix));
@@ -3345,6 +3371,12 @@ mod tests {
             assert!((dj.pos - p - 160.0 * dj.stretch).abs() < 0.05);
             let s = pcm_stats(&pcm);
             assert_eq!(s.non_finite, 0);
+            // 元の曲の値は鳴らした範囲 (飛ぶ前・飛んだ先) だけで測る (曲全体の最大だと飛びの段差を見逃す)
+            let played = |from: f64, n: f64| {
+                let lo = (from as usize).saturating_sub(480);
+                source_click(&a.pcm[lo * 2..(lo + n as usize + 960) * 2])
+            };
+            let src = played(a.meta.bars[4] as f64, 24_000.0 + after).max(played(want, after));
             assert!(s.click <= src, "{to}: クリック {} (元の曲 {src})", s.click);
         }
         // スキップの予定があると飛ばない
