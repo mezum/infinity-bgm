@@ -1030,6 +1030,7 @@ drum のスイープ系の頭 (2026-12-19、#29):
 | happy-hardcore |`brk` だけ|—|○| [happy-hardcore.md](genres/happy-hardcore.md) |
 | breakbeat-hardcore |○|○|○| [breakbeat-hardcore.md](genres/breakbeat-hardcore.md) |
 | j-core |`brk` だけ|—|○| [j-core.md](genres/j-core.md) |
+| future-bass (2026-12-23 に追加) |○|— (トラックが無い)|— (808)| [future-bass.md](genres/future-bass.md) |
 
 作り: キット `live` をまるごと当てると、ジャンルごとのキットの性格 (スネアの高さ・ゲート・ハットの明るさと長さ) が消える。そこで譜面のドラムに `live: true` を足し
 (`DrumParams::live`)、キットの値はそのまま、作り方だけを `live` のもの (スネア 8 本・タム 6 本のモード、響き線、変調指数 3 の FM) に替えた (`synth.rs` の `live_def`)。
@@ -1069,7 +1070,14 @@ drum のスイープ系の頭 (2026-12-19、#29):
 
 - **electro-house・future-house**: 「house 系」に入るが、ドラムを生寄りにする根拠の資料が見つからなかった。
 - **acid-house**: キットは 808 (ユーザーの決定)。機械の合成の音が型。
-- **future-bass**: issue #29 には名前が無い (別の作業中でもある)。
+
+追記 (2026-12-23、future-bass): issue #29 には名前が無く、P8b のときは別の作業中だったので外していた。調べ直して **スネアだけ** 当てた。
+ユーザーの仕様が 3 拍目にアコースティック系のスネアを重ねるとしていて、ドラムは電子音とアコースティックの混ぜ合わせとする資料もある。
+ハット・クラッシュは 808 (合成) が型で、替える根拠が無い。理由・1 発ずつの数・出典は [future-bass.md](genres/future-bass.md) の 23 章。
+
+- future-bass: -16.49 → -16.49 dBFS (曲ごとの差 +0.00〜+0.00 dB)、4〜22 kHz の割合 -12.9 → -12.9 dB、S/M -7.50 → -7.50 dB (測り方は上の 12 ジャンルと同じ)
+
+流した検査 (Mac): future-bass に絞った `-p ibgm-compose --lib` の全部 (`tests::render` を含む)。`score_digest` で変わったのは future-bass の `snare`・`gap_snare` だけ。検査の基準は変えていない。
 
 出典 (ジャンルごとの使い方は各文書):
 

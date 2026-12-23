@@ -785,3 +785,40 @@ future-bass 2) で underrun 0・xrun 0。
 - 検査 `future_bass_vocal_chop` (足した): 母音ごとの 2 つの帯の差が 6 dB 以上 (ア − ほか +19.6 dB、エ・イ − ア・オ・ウ +14.0 dB)、
   使う曲の最初の 4 曲のドロップで `lead_stands_out` と同じ基準。
 - 聴きどころ: seed 2・3・5・7・13・15〜17・25〜27 の曲が使う。
+
+## 23. 生ドラム寄りの部品 (2026-12-23、issue #29)
+
+`live` の仕組みと全ジャンルの一覧は [sound_issues_plan.md](../sound_issues_plan.md) の「P8b」。譜面 (音符・配置) は変えていない。
+
+- 替えたもの: スネアだけ (ドロップの 3 拍目にクラップへ重ねる `snare`、フィルとビルドのロール、`gap_snare`)。
+- 理由:
+  - ユーザーの仕様 (12 章) が、3 拍目にクラップ・ノイズ系のスネア・**アコースティック系のスネア** を重ねるとしている。13.3 では
+    「キットに無い音」としてキットのスネアで代用していた。その代用をやめて、仕様の音に近づけた。
+  - 資料も同じ向き: future bass のドラムは電子音とアコースティックの音の混ぜ合わせで、音程感のあるスネアが特徴 (Soundation)。
+    このジャンル向けのドラムの素材集も、Flume 風の「アコースティックに影響された音」を売りにしている (ADSR)。
+- 替えなかったもの:
+  - **ハット・クラッシュ**: キット 808 (ユーザーの決定) の金物は合成。ハットはトラップ風の刻みとする資料があり (Loopmasters)、
+    生のシンバルの録音を使うと書いた資料は見つからなかった。
+  - **クラップ・キック**: P8b の方針どおり。`perc` (短いクラップ・リム・カウベル) も `live` の対象の種類ではない。
+  - **タム**: 強くつぶしたアコースティックのタムをフィルに使うという資料がある (Soundation) が、このジャンルにはタムのトラックが無い。
+    足すと譜面が変わるので、今回はしていない。
+- 聴こえ方: 変化は小さい。ドロップの 3 拍目でクラップの下に胴の鳴りが付き、フィルとビルドのロールのスネアは「シャッ」というノイズが少し減って、
+  太鼓らしい音程感が出て、わずかに長く残る。クラップ・ハット・キックは変わらない。
+- 曲全体 (seed 1〜3 の平均。S/M は seed 2): RMS -16.49 → -16.49 dBFS (曲ごとの差 +0.00〜+0.00 dB)、4〜22 kHz の割合 -12.9 → -12.9 dB、S/M -7.50 → -7.50 dB。
+
+1 発ずつのソロ (チェーン・トラックの音量込み。変種は曲ごとに選ばれるスネアの部品で、0 が標準。
+`IBGM_GENRES=future-bass cargo test --release -p ibgm-compose --features reports -- --ignored live_drum_report --nocapture`):
+
+| トラック | 変種 | ソロの RMS (dB) | peak の差 (dB) | 重心 (Hz) | 8 kHz より上 (dB) | −20 dB まで (ms) |
+|---|---|---|---|---|---|---|
+| snare (Snare) | 0 | -41.2 → -41.0 | +0.5 | 4796 → 4405 | -1.9 → -2.8 | 180 → 215 |
+| snare (Snare) | 1 | -40.8 → -40.7 | +0.7 | 4665 → 4237 | -2.0 → -3.0 | 225 → 250 |
+| snare (Snare) | 2 | -41.9 → -41.7 | +2.5 | 4820 → 4846 | -1.9 → -2.6 | 165 → 190 |
+| gap_snare (Snare) | 0 | -42.1 → -42.0 | +0.7 | 4640 → 4452 | -2.0 → -2.8 | 155 → 180 |
+
+出典 (2026-12-23 に読んだ):
+
+- Soundation「How to make future bass」(ドラムは電子音とアコースティックの組み合わせ。音程感のあるスネア、フィルに強く圧縮したアコースティックのタム。スネアは 2・4 拍目としており、このジャンルの 3 拍目とは違う) https://soundation.com/make-music/music-genres/how-to-make-future-bass
+- ADSR「Echo Sound Works Future Bass Drums」(素材集の販売ページ。Flume 風のアコースティックに影響された音、重ねたスネア・音程のあるスネア) https://www.adsrsounds.com/product/presets/echo-sound-works-future-bass-drums/
+- EDMProd「How to make future bass」[S6] (スネアとクラップを重ねる。生か合成かは書いていない) https://www.edmprod.com/how-to-make-future-bass/
+- Loopmasters「How to make a future bass drop」[S7] (トラップ風のハット。生か合成かは書いていない) https://www.loopmasters.com/articles/4372-How-To-Make-A-Future-Bass-Drop-A-Future-Bass-Production-Tutorial
