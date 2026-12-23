@@ -23,13 +23,14 @@ fn sound_chains() {
             crate::render::Renderer::new(&s).unwrap_or_else(|e| panic!("{g:?} {seed}: {e}"));
             // テクノのランブルのリバーブ (100% wet でキックを伸ばす音作り。空間ではない) と、変わり目に 1 回鳴るだけの
             // ウインドチャイムのリバーブは数えない
-            // 共有の空間のバス (段 7) とオケヒのバスのリバーブも数える
-            let reverbs = s
+            // 共有の空間 (段 7) は送るトラックごとに 1 本と数え (インサートの頃と同じ数え方)、オケヒのバスのリバーブも数える
+            let flat = inline_space(&s);
+            let reverbs = flat
                 .tracks
                 .iter()
                 .filter(|t| t.name != "rumble" && !t.name.starts_with("chime_"))
                 .flat_map(|t| &t.fx)
-                .chain(s.buses.iter().flat_map(|b| &b.fx))
+                .chain(flat.buses.iter().flat_map(|b| &b.fx))
                 .filter(|f| matches!(f, FxSpec::Reverb(_)))
                 .count();
             let haas = s
