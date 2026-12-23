@@ -299,6 +299,21 @@ pub const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[("pad", 0.0, 0.75), ("lead", 0.0, 0.75)],
         },
+        // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)。
+        // リフの付点 8 分 (主旋律が 8 分・付点 4 分の曲で崩れる) と
+        // ベースの薄いディレイ (低域を左右に振らない) は自前のまま。
+        // 主旋律は 0.8 倍だと芯が小さくなり、層を重ねた組の音量が揃わないので mix のまま。
+        // パッドのリバーブは、後ろのダッキングで残響ごと沈むポンピングを保つため自前のまま
+        share: Some(&crate::compose::sound::space::ShareDef {
+            scale: &[
+                ("clap", 0.6, 1.0),
+                ("snare", 0.7, 1.0),
+                ("vox", 0.75, 1.0),
+                ("chords", 1.0, 1.5),
+            ],
+            own: &[("stab_loop", "delay"), ("bass", "delay"), ("pad", "reverb")],
+            ..crate::compose::sound::space::ShareDef::HOUSE
+        }),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
