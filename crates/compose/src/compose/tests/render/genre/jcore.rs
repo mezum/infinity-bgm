@@ -57,6 +57,7 @@ pub(super) fn low_overlap(s: &crate::score::Score) -> (f64, f64) {
     let only = |name: &str, mute_kick: bool| {
         let mut x = s.clone();
         x.tracks.retain(|t| t.name == "kick" || t.name == name);
+        x.prune_buses();
         for t in x.tracks.iter_mut() {
             if t.name == "kick" && mute_kick {
                 t.volume = 0.0;
