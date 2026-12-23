@@ -261,6 +261,8 @@ pub const DEF: GenreDef = GenreDef {
         },
         swing: None,
         ghost: true,
+        // 3 拍目に重ねるアコースティック系のスネア (ユーザーの仕様)。ハット・クラッシュ・キックは 808 (合成) のまま (docs/sound_issues_plan.md「P8b」)
+        live: &[DrumKind::Snare],
         // キットの変種の相性 (bigroom のキットのときに決めた組。808 でもそのまま): キック 2 とスネア 2・クラップ 2 とスネア 2 は peak が上がる
         drum_clash: &[((0, 2), (2, 2)), ((1, 2), (2, 2))],
         // リードは 3 声 (和音のトップノートのフックに 3 度・6 度下を重ねる)
