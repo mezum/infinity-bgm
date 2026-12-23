@@ -285,10 +285,16 @@ pub const DEF: GenreDef = GenreDef {
         },
         // 残響の共有 (docs/node_graph.md 段 7)。部屋の返りと送りの倍率は、残響の比を前のトラックごとのリバーブに揃えた値
         // 残響ごと拍で引く壁のホールと、ダブの飛ばし・サイレンのディレイは自前
+        // パッドのホールも自前 (後ろのダッキングで残響ごと拍で沈む。共有すると返りが沈まない)
         share: Some(&crate::compose::sound::space::ShareDef {
             ret: (0.58, 0.7),
-            scale: &[("lead", 0.75, 1.0), ("keys", 0.65, 1.0), ("vox", 1.0, 1.4)],
-            own: &[("wall", "reverb"), ("chords", "delay"), ("siren", "delay")],
+            scale: &[("lead", 0.85, 1.0), ("keys", 0.75, 1.0), ("vox", 1.0, 1.4)],
+            own: &[
+                ("pad", "reverb"),
+                ("wall", "reverb"),
+                ("chords", "delay"),
+                ("siren", "delay"),
+            ],
             ..crate::compose::sound::space::ShareDef::STD
         }),
         ..SoundDef::DEFAULT

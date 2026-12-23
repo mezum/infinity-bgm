@@ -21,7 +21,7 @@ lead_oct bb243260292adaea
 lead_pluck 81e18b713c24792d
 master 2432b840e5e14f9e
 ohat 84fa501611cf97d3
-pad a6e65d00c5dc3db7
+pad 97582c7318a55b32
 perc 404892cae9af054d
 rev_clap b301171fb61c9456
 rev_crash a84a5b0811614c9a
@@ -34,6 +34,6 @@ shaker 37a687c71055ac9f
 snare f6d12d8b29197ba1
 stab_loop d3ed40048391ceaf
 subdrop c6dfb16027779204
-verb_hall ee43bf8695fe12f4
+verb_hall c77e8dbcd349ff96
 verb_room c3dda5445f843561
 vox 886a179737f0e6ef

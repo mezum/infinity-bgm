@@ -345,6 +345,7 @@ const SONG: GenreDef = GenreDef {
         },
         // 残響の共有 (docs/node_graph.md 段 7)。部屋の返りと送りの倍率は、残響の比を前のトラックごとのリバーブに揃えた値
         // リフのエコーは自前
+        // パッドのホールも自前 (後ろのダッキングで残響ごと拍で沈む。共有すると返りが沈まない)
         share: Some(&crate::compose::sound::space::ShareDef {
             ret: (0.58, 0.7),
             scale: &[
@@ -353,7 +354,7 @@ const SONG: GenreDef = GenreDef {
                 ("vox", 1.0, 1.4),
                 ("chords", 1.0, 1.55),
             ],
-            own: &[("stab_loop", "delay")],
+            own: &[("pad", "reverb"), ("stab_loop", "delay")],
             ..crate::compose::sound::space::ShareDef::STD
         }),
         ..SoundDef::DEFAULT
