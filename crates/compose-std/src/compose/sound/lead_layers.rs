@@ -386,7 +386,7 @@ static TE_UP: Layer = layer("lead_oct", 1, -10.0, 1.0, techno_up);
 static TE_5TH: Layer = layer("lead_5th", 0, -9.0, 1.82, techno_5th);
 static TE_PLUCK: Layer = layer("lead_pluck", 1, -9.0, 1.64, techno_pluck);
 static TE_TICK: Layer = layer("lead_click", 0, -10.0, 2.93, noise_tick);
-static DH_DBL: Layer = layer("lead_dbl", 0, -11.0, 2.08, deep_wurli);
+static DH_DBL: Layer = layer("lead_dbl", 0, -12.5, 2.08, deep_wurli);
 static DH_UP: Layer = layer("lead_oct", 1, -15.0, 1.12, deep_vibes);
 static DH_PLUCK: Layer = layer("lead_pluck", 1, -15.0, 5.08, deep_ks);
 // ディープハウスは芯 (deep_keys) が暗いので、どの層も小さめ (2〜8 kHz が芯 + 3 dB を超えない)

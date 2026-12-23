@@ -50,6 +50,14 @@ fn pianohouse_sound() {
                 }
             }
         }
+        // 共有のホール (FDN。docs/node_graph.md 段 7) は size 0.45 = RT60 2.25 秒が Freeverb の 0.75 と同じ長さ
+        for f in s.buses.iter().flat_map(|b| &b.fx) {
+            if let FxSpec::Reverb(r) = f
+                && r.size > 0.45
+            {
+                bad.push(format!("{seed} 共有のリバーブ {}", r.size));
+            }
+        }
         if seed != seeds[0] {
             continue;
         }

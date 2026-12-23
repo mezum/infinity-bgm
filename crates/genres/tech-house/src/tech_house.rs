@@ -254,6 +254,12 @@ pub const DEF: GenreDef = GenreDef {
             keep_env: &[],
             hall: &[],
         },
+        // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)。
+        // パッドのリバーブは、後ろのダッキングで残響ごと沈むポンピングを保つため自前のまま
+        share: Some(&crate::compose::sound::space::ShareDef {
+            own: &[("pad", "reverb")],
+            ..crate::compose::sound::space::ShareDef::HOUSE
+        }),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
