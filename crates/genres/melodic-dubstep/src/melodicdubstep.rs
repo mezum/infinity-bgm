@@ -15,7 +15,7 @@ use super::{
     ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::parts::growl;
+use crate::compose::parts::{growl, talking};
 use crate::compose::sound::{AIR_PAD_GAIN, BELL_KEYS_GAIN, drum, duck, fx, sidechain};
 use crate::compose::transition::{Fx, SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
@@ -957,6 +957,29 @@ fn put_mutes(b: &mut Builder, m: Mutes) {
     }
 }
 
+/// トーキングベースの曲の割合 (推測)
+const TALK_SONGS: f64 = 0.5;
+/// トーキングベースの音量 (OTT 込みで、応答の間の RMS を FM のグロウルと揃える)
+const TALK_VOLUME: f32 = 0.45;
+
+/// トーキングベースの曲 (専用の系列 `dub-talk`) なら、応答のベース `bass2` を写したトラック `talk` を足す
+/// (docs/sound_issues_plan.md P14 の B、docs/genres/melodic-dubstep.md 8 章)。ギャップの入力ゲインの配置も写す。
+/// 音源の種は譜面の中の順番で決まるので、ほかのトラックの音が変わらないよう最後に足す
+fn add_talk(b: &mut Builder, p: &Plan) -> bool {
+    let mut rng = Rng::new(p.seed, "dub-talk");
+    if !rng.chance(TALK_SONGS) {
+        return false;
+    }
+    let t = b.tracks.iter().find(|t| t.name == "bass2").unwrap();
+    let (mut fx, clips) = (t.fx.clone(), t.clips.clone());
+    // 歪み (フィルタの後) → OTT → EQ → サイドチェイン
+    fx.insert(1, growl::ott(GROWL_OTT));
+    let inst = Instrument::Synth(talking::talking_bass(&mut rng));
+    b.track("talk", inst, TALK_VOLUME, 0.0, fx, (Follow::Root, -2));
+    b.tracks.last_mut().unwrap().clips = clips;
+    true
+}
+
 /// ドロップでベースを主役にする (docs/sound_design.md「ダブステップ」のベースを主役に)。全トラックが揃い、ギャップの
 /// 入力ゲインを付けた後 (`form::gaps` の後) に呼ぶ。乱数は専用の系列 (`dub-call`・`dub-solo`)。
 /// - ミックス: ドロップの間だけ上物 (パッド・コード・鍵盤・重ね) を −3 dB、主旋律を −1.5 dB、ウォブルを +1.5 dB。
@@ -964,6 +987,7 @@ fn put_mutes(b: &mut Builder, m: Mutes) {
 /// - 掛け合い: ウォブル (呼びかけ) と FM のグロウル `bass2` (応答) が交互に鳴る。応答の間はウォブルの入力を閉じる
 ///   (サブは鳴り続ける)。型 ([`Call`]) はドロップごとに選び、2 回目以降は前のドロップと違う型。最後のドロップは毎小節に
 ///   応答がある型 (最も厚くする)。1 回目の 16 小節のドロップは 5 小節目から (頭の 4 小節はウォブルだけで主題を示す)。
+///   トーキングベースの曲の 2 回目以降のドロップは `bass2` の代わりに `talk` が応答する ([`add_talk`])。
 ///   グロウルの LFO の速さもドロップごとに変える。応答の clip は 4 小節の格子ごとに 1 つ (`dub_resp_*`)
 /// - ベースだけの場面: ドロップごとに 4 小節のまとまりの終わりの 1〜2 小節で上物を抜き、ドラム + ベースだけにする。
 ///   半分の曲はその最後の 2 拍で打楽器も抜いてベース (+ サブ・応答) だけにする (ベースとサブは閉じないので、全部の
@@ -988,8 +1012,11 @@ pub fn bass_lead(b: &mut Builder, p: &Plan) {
         .iter()
         .filter(|s| matches!(s.part, Part::Drop | Part::Riff))
         .collect();
+    // ドロップが 1 回だけの曲では出番が無いので足さない
+    let talk = peaks.len() > 1 && add_talk(b, p);
     let mut mutes = Mutes::new();
-    let mut resp: BTreeMap<u32, [char; 4]> = BTreeMap::new();
+    // (4 小節の格子の頭, トラック) → 小節ごとの応答
+    let mut resp: BTreeMap<(u32, &str), [char; 4]> = BTreeMap::new();
     let mut prev: Option<Call> = None;
     for (i, s) in peaks.iter().enumerate() {
         let (a, n, e) = (s.at, s.bars, s.end());
@@ -1036,7 +1063,11 @@ pub fn bass_lead(b: &mut Builder, p: &Plan) {
         };
         prev = Some(call);
         let sync = *crng.pick(&[0.25, 1.0 / 6.0, 0.125]);
-        b.hold("bass2", "lfo1.sync", a, sync);
+        // トーキングベースの曲の 2 回目以降のドロップは、FM のグロウルの代わりに `talk` が応答する
+        let answer = if talk && !first { "talk" } else { "bass2" };
+        if answer == "bass2" {
+            b.hold(answer, "lfo1.sync", a, sync);
+        }
         let from = if first && n >= 16 { a + 4 } else { a };
         let mut half = 0;
         for bar in from..e - 1 {
@@ -1053,7 +1084,7 @@ pub fn bass_lead(b: &mut Builder, p: &Plan) {
             if skip.contains(&bar) || p.kime == Some(bar) {
                 continue;
             }
-            resp.entry(block(bar)).or_insert(['-'; 4])[((bar - 1) % 4) as usize] = code;
+            resp.entry((block(bar), answer)).or_insert(['-'; 4])[((bar - 1) % 4) as usize] = code;
             mute(&mut mutes, "bass", bar, response(code).0, 4.0);
         }
         // ベースだけの場面 (4 小節のまとまりの終わり。ドロップの最後の小節は除く)
@@ -1078,11 +1109,11 @@ pub fn bass_lead(b: &mut Builder, p: &Plan) {
         }
     }
     // 応答の clip (4 小節の格子ごと)
-    for (blk, codes) in resp {
+    for ((blk, answer), codes) in resp {
         let name = format!("dub_resp_{}", codes.iter().collect::<String>());
         let text: Vec<&str> = codes.iter().map(|&c| response(c).1).collect();
         b.notes(&name, &text.join(" | "));
-        b.put("bass2", &name, blk, 4);
+        b.put(answer, &name, blk, 4);
     }
     put_mutes(b, mutes);
 }

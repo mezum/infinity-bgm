@@ -622,10 +622,10 @@ drum のスイープ系の頭 (2026-12-19、#29):
   (単音、C4、ベロシティ 0.8、0.5 秒: 頭 32 サンプルの RMS は無音 → −11.0 / −13.6 dBFS)。`riser`・`uplifter` は頭の包絡がほぼ 0 なので聞こえは変わらない。
   単体テスト `sweep_from_voice_start` (`plugins-src/builtin/drum`。直す前は落ちる)。
 
-### P14 ウェーブテーブルを使う音色の提案 (2026-12-19、#26-1・#30。A と C は実装した。下の「実装の記録」)
+### P14 ウェーブテーブルを使う音色の提案 (2026-12-19、#26-1・#30。A・B・C は実装した。下の「実装の記録」)
 
 前提: 作曲の側からシンセの差し込み口にウェーブテーブルを差せるようになった (`Draft::oscs`・`Builder::osc`。docs/osc_plugin.md 7.1 の段 5)。
-表は 6 つ (basic・pwm・growl・vowel・sync・clip。中身と測った数は docs/sound_design.md の「ウェーブテーブル」)。使っているのは A (melodic-dubstep) だけ (C は調べた結果、表ではなくフォルマントのフィルタで作った。下の「実装の記録: C」)。
+表は 6 つ (basic・pwm・growl・vowel・sync・clip。中身と測った数は docs/sound_design.md の「ウェーブテーブル」)。使っているのは A (melodic-dubstep) だけ (B と C は調べた結果、表ではなくフォルマントのフィルタで作った。下の「実装の記録: B」「実装の記録: C」)。
 **[事実]** = 資料・コードで確かめたこと、**[推測]** = 資料からの見込み (聴いて確かめていない)。
 
 #### 調べたこと
@@ -740,6 +740,69 @@ drum のスイープ系の頭 (2026-12-19、#29):
 - Unison「How To Make Dubstep」 https://unison.audio/how-to-make-dubstep/
 - MusicRadar「How to create a neurofunk bass sound in Serum」(上の「調べたこと」) https://www.musicradar.com/tuition/tech/how-to-create-a-neurofunk-bass-sound-in-xfer-records-serum-640465
 
+#### 実装の記録: B トーキングベース (melodic-dubstep の応答のベース、2026-12-23)
+
+曲の側の書き方と聴こえ方は docs/genres/melodic-dubstep.md の 8 章。部品は `crates/compose-std/src/compose/parts/talking.rs`
+(`talking_bass`: シンセの値を返す。母音の並び `VOWELS`)、曲の側は `melodicdubstep::add_talk`。
+
+対象のジャンル: 上の表の候補は melodic-dubstep と future-bass。melodic-dubstep だけを扱う制作の記事 (B1) が「中域のベースをフォルマントのフィルタに通す」
+「2 回目のドロップで新しいベースの音作り」をどちらも書いているので、melodic-dubstep の 2 回目以降のドロップにした。
+表の「ビルド前半」には入れていない (応答のベースはドロップだけで鳴る。ビルドに置くと音符が増える)。
+
+調べた作り方と実装の対応 (出典は下):
+
+| 資料 | 実装 |
+|---|---|
+| 中域のベースの層をフォルマントのフィルタに通し、oo・ah・ee を 4 分か 8 分のリズムで切り替える [事実: B1] | `filter.mode: formant`、ステップ型 LFO で 8 分ごと。母音は A・I・O (U の代わりに O。U は第 2 の山が −20 dB で弱い) |
+| のこぎり波にフォルマントのフィルタを掛けると話すような母音になる [事実: B2]。倍音の多い音源を [事実: B3] | のこぎり波 (理由は下) |
+| 母音 2 つを決めて、その間を行き来する [事実: B3] | 並び 3 種 (アイアイ・オイアイ・イアイア) から曲ごとに 1 つ。どれも母音の表で近いものどうし |
+| 「ya-ya-ya」「wow-ow-ow」が定番。鳴っている間に山を動かす [事実: B4] | 発音の頭を `env2` (70 ms) で母音の表の 2 つ先から開く (ア ← イ = 「ヤ」)。長さは [推測] |
+| 歪みはフィルタの後、その後に OTT、最後に LP で尖りを取る [事実: B5] | 歪み (今の応答のベースと同じ) → OTT (深さ 0.25) → EQ (HP 150 Hz・LP 4.5 kHz、同じ) → サイドチェイン |
+| サブは別の層で、歪みも変調も掛けない [事実: B1] | 今の `sub` のまま |
+| 2 回目のドロップは新しいベースの音作りか、強い加工で [事実: B1] | 2 回目以降のドロップの応答だけ。1 回目は FM のグロウルのまま |
+
+母音の並び、ユニゾン 3・デチューン 0.1 (A と同じ)、使う曲の割合 (5 割)、音量は [推測]。動画・有料の解説は読めていない。
+ask.audio と Computer Music の「talking bass」の記事は取得できなかった (403)。
+
+照らした数 (`IBGM_GENRES=melodic-dubstep cargo test --release -p ibgm-compose -- --nocapture melodicdubstep_talking_bass`。使う曲の最初の 4 曲
+(seed 1・2・4・5) の応答の音の 16 分ごと 504 個、中央値、後段込み。「前」は同じ音符を `bass2` の FM のグロウルで鳴らした値):
+
+| 母音 | 開き (550〜900 / 200〜500 Hz) 前 → 後 | 前寄り (1.5〜2.2 k / 700〜1300 Hz) 前 → 後 |
+|---|---|---|
+| A (186 個) | −18.2 → +8.9 dB | −13.6 → −18.3 dB |
+| I (268 個) | −18.6 → −19.5 dB | −9.8 → −3.8 dB |
+| O (50 個) | −18.6 → −13.9 dB | −7.5 → −15.2 dB |
+| ア − イ・オ / イ − ア・オ | +0.4 → **+28.1 dB** | +0.2 → **+13.9 dB** |
+
+応答の間の RMS は前と平均で −0.1 dB (曲ごとに −0.4〜+0.2 dB)。曲全体の RMS は 10 曲で −16.4〜−17.9 dBFS、ばらつき 1.50 dB (基準の 1.5 dB ちょうど。A の記録と同じ)。
+
+音源と母音の作り方の比べ (同じ検査で、部品のその値だけを替えた。音の高さの中央は 110 Hz):
+
+| 作り方 | 開きの差 | 前寄りの差 |
+|---|---|---|
+| **のこぎり波 + フォルマントのフィルタ** (採用) | +28.1 dB | +13.9 dB |
+| 細いパルス (幅 8 %) + フィルタ | +27.5 dB | +8.1 dB |
+| 同、帯域幅 1.5 倍 (`reso: 0`) | +24.7 dB | +4.2 dB |
+| 同、ユニゾン 1 | +28.4 dB | +2.9 dB |
+| 表 `vowel` (フィルタなし) | +25.3 dB | +3.3 dB |
+
+- 表 `vowel` は、この高さなら開きは出るが、応答の音は 55〜330 Hz を動くので山も一緒に動き、前寄りの差が縮む。フィルタにした。
+- **C と違い、細いパルスはベースでは向かない**: 幅 8 % のパルスは 12.5 倍音ごとに谷があり、110 Hz では約 1.4 kHz で第 2 フォルマントの帯に入る [推測。計算から]。
+- 音源の種は譜面の中の順番で決まるので、`talk` は最後に足す (途中に足すと、後ろのトラックのノイズ・位相が変わる)。
+- 作曲の途中でトラックを足すときは `Builder::track` を通す。`tracks` に直接足すと既定の follow・オクターブが付かず、2 オクターブ上で鳴った。
+  検査で `bass2` と高さを比べている。
+
+出典:
+
+- B1 Music Production Wiki「How to Make Melodic Dubstep」 https://musicproductionwiki.com/articles/how-to-make-melodic-dubstep
+- B2 Unison「Formant Filters」 https://unison.audio/formant-filters/
+- B3 EDMProd「Serum 2 Filters」 https://www.edmprod.com/serum-2-filters/
+- B4 Reason Studios「Thor demystified 17: formant filters」 https://reasonstudios.com/news/post/thor-demystified-17-filters-pt-5-formant-filters
+- B5 Music Production Wiki「Growl Bass Designer」 https://musicproductionwiki.com/tools/growl-bass-designer
+
+重さ: 差し込みのオシレータを使わない (今のシンセのまとめた形) ので、グロウルのような増え方はしない。プラグイン・表は変えていない。
+Web 版の `.wasm` は 1,912,863 → 1,913,741 バイト (+878)。
+
 #### 実装の記録: C ボーカルチョップ風のリード (future-bass の `lead`、2026-12-22)
 
 曲の側の書き方と聴こえ方は docs/genres/future-bass.md の 22 章。部品は `crates/compose-std/src/compose/parts/vocal_chop.rs`
@@ -764,7 +827,7 @@ drum のスイープ系の頭 (2026-12-19、#29):
 **表 `vowel` を使わなかった理由**: 表は 1 周期の波形なので、山が音の高さと同じ比で動く (基音 110 Hz のときに母音の位置)。リードの高さ
 (ドロップの中央値 494 Hz) では山が約 4.5 倍にずれ、アの第 1 フォルマント 650 Hz が 2.9 kHz になる。同じ部品のフィルタを表に替えて数えると、
 母音の差が出なかった (下の表)。母音の数ではなく「山が止まらない」のが足りない点で、表の形 (1 周期の波形) の限界なので表は直していない。
-基音が 110 Hz に近い低い音 (トーキングベース) では使える。
+基音が 110 Hz に近い低い音 (トーキングベース) では使えるが、フィルタの方が差が大きい (下の「実装の記録: B」)。
 
 照らした数 (`IBGM_GENRES=future-bass cargo test --release -p ibgm-compose -- --nocapture future_bass_vocal_chop`。使う曲の最初の 4 曲
 (seed 2・3・5・7)、ドロップの半拍以上の 898 音、中央値。帯は高さに連れて動く分を割り戻したもの):

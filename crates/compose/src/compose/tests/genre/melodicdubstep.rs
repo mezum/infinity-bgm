@@ -409,7 +409,7 @@ fn melodicdubstep_shape() {
 }
 
 /// ダブステップのベースを主役に (docs/sound_design.md「ダブステップ」の「ベースを主役に」、12 曲): ドロップのウォブルの
-/// 深さは 3 oct 以上。どのドロップにも応答のベース (`bass2`) の音があり、応答の音がある拍ではウォブルの入力ゲインを
+/// 深さは 3 oct 以上。どのドロップにも応答のベース (`bass2` か、トーキングベースの `talk`) の音があり、応答の音がある拍ではウォブルの入力ゲインを
 /// 閉じている。2 回目以降のドロップの応答の型 (小節の中の応答の頭の拍の組) は直前のドロップと違う。どのドロップにも
 /// ベースだけの場面 (主旋律 lead の入力ゲインを 1 小節以上閉じる) があり、ドロップの頭からの位置は曲によって 3 通り以上。
 /// ドロップの中で入力ゲインを閉じる演出 (`dub_mute_*`) はサブに掛けず、サブはドロップのどの小節でも鳴っている
@@ -448,7 +448,11 @@ fn melodicdubstep_bass_lead() {
                     .collect()
             })
         };
-        let resp = stats::expand(&s, "bass2");
+        let resp: Vec<stats::Ev> = ["bass2", "talk"]
+            .iter()
+            .filter(|n| track(n).is_some())
+            .flat_map(|n| stats::expand(&s, n))
+            .collect();
         let sub = stats::expand(&s, "sub");
         let bass_closed = closed("bass");
         let lead_closed = closed("lead");

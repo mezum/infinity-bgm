@@ -199,3 +199,164 @@ fn melodicdubstep_growl() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// トーキングベース (docs/sound_issues_plan.md P14 の B、docs/genres/melodic-dubstep.md 8 章): 使う曲の最初の 4 曲で、`talk` の
+/// 音の 16 分ごとに母音の山の偏りを数える (後段・サイドチェイン込みのトラックの音、頭の 50 ms から 43 ms)。
+/// 開き = 550〜900 / 200〜500 Hz (アで大きい)、前寄り = 1.5〜2.2 k / 700〜1300 Hz (イで大きい)。
+/// 同じ音符を前の応答の音色 (`bass2` の FM のグロウル) で鳴らした値と並べる。母音の差と、音量が前と揃うことを確かめる
+#[test]
+fn melodicdubstep_talking_bass() {
+    use super::super::super::sound::by_input;
+    use crate::score::{Instrument, Score};
+    if skip_genre(Genre::MelodicDubstep) {
+        return;
+    }
+    const N: usize = 2048;
+    let make = |seed| generate(Genre::MelodicDubstep, seed, &Options::default());
+    let has = |s: &Score| s.tracks.iter().any(|t| t.name == "talk");
+    let all: Vec<u64> = (1..=30).filter(|&x| has(&make(x))).collect();
+    println!("使う曲 (seed 1〜30): {all:?}");
+    // 音の高さは前の応答 (`bass2`。1 回目のドロップ) と同じベースの範囲
+    let top = |n: &str| {
+        let mut v: Vec<i64> = all
+            .iter()
+            .flat_map(|&x| stats::expand(&make(x), n))
+            .map(|e| e.midi as i64)
+            .collect();
+        v.sort();
+        println!(
+            "{n}: MIDI {}〜{} (中央 {})",
+            v[0],
+            v[v.len() - 1],
+            v[v.len() / 2]
+        );
+        v[v.len() / 2]
+    };
+    assert!((top("talk") - top("bass2")).abs() <= 3);
+    // 1 曲の (母音, 開き dB, 前寄り dB) の列と、音の間の RMS (dB)
+    let measure = |s: &Score| -> (Vec<(u8, f64, f64)>, f64) {
+        let vowels: Vec<u8> = {
+            let s = make(s.seed);
+            let t = s.tracks.iter().find(|t| t.name == "talk").unwrap();
+            let Instrument::Synth(p) = &t.inst else {
+                unreachable!()
+            };
+            p.step
+                .values
+                .iter()
+                .map(|v| (v * 4.0).round() as u8)
+                .collect()
+        };
+        let group: Vec<usize> = s
+            .tracks
+            .iter()
+            .map(|t| if t.name == "talk" { 0 } else { usize::MAX })
+            .collect();
+        let group = by_input(s, &group);
+        let mut r = crate::render::Renderer::new(s).unwrap();
+        let meta = r.meta().clone();
+        let mut out = vec![0.0; N * 2];
+        let mut st = vec![vec![0.0; N * 2]];
+        let mut x: Vec<f64> = vec![];
+        loop {
+            st[0].fill(0.0);
+            let k = r.render_stems(&mut out, &group, &mut st);
+            if k == 0 {
+                break;
+            }
+            x.extend(st[0][..k * 2].chunks(2).map(|f| 0.5 * (f[0] + f[1]) as f64));
+        }
+        let hz = 48_000.0 / N as f64;
+        let db = |a: f64, b: f64| 10.0 * (a.max(1e-20) / b.max(1e-20)).log10();
+        let (mut v, mut e, mut n) = (vec![], 0.0, 0usize);
+        for ev in stats::expand(s, "talk") {
+            for q in 0..(ev.dur * 4.0).round() as usize {
+                let beat = ev.beat + q as f64 * 0.25;
+                let bar = (beat / 4.0).floor() as usize;
+                let len = (meta.bars[bar + 1] - meta.bars[bar]) as f64 / 4.0;
+                let a = meta.bars[bar] as usize + ((beat % 4.0) * len) as usize + 2400;
+                let w = &x[a..a + N];
+                e += w.iter().map(|v| v * v).sum::<f64>();
+                n += N;
+                let mut re: Vec<f64> = w
+                    .iter()
+                    .enumerate()
+                    .map(|(i, v)| {
+                        v * (0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / N as f64).cos())
+                    })
+                    .collect();
+                let mut im = vec![0.0; N];
+                fft(&mut re, &mut im);
+                let band = |lo: f64, hi: f64| -> f64 {
+                    ((lo / hz) as usize..(hi / hz) as usize)
+                        .map(|k| re[k] * re[k] + im[k] * im[k])
+                        .sum()
+                };
+                v.push((
+                    vowels[((beat % 4.0) * 2.0 + 0.01) as usize],
+                    db(band(550.0, 900.0), band(200.0, 500.0)),
+                    db(band(1500.0, 2200.0), band(700.0, 1300.0)),
+                ));
+            }
+        }
+        (v, db(e / n as f64, 1.0))
+    };
+    let med = |v: &[(u8, f64, f64)], vs: &[u8], g: fn(&(u8, f64, f64)) -> f64| -> f64 {
+        let mut v: Vec<f64> = v.iter().filter(|n| vs.contains(&n.0)).map(g).collect();
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(f64::NAN)
+    };
+    let mut bad = vec![];
+    let (mut old, mut new, mut gain) = (vec![], vec![], 0.0);
+    for &seed in all.iter().take(4) {
+        let s = make(seed);
+        let mut fm = s.clone();
+        let b2 = fm
+            .tracks
+            .iter()
+            .find(|t| t.name == "bass2")
+            .unwrap()
+            .clone();
+        let t = fm.tracks.iter_mut().find(|t| t.name == "talk").unwrap();
+        (t.inst, t.fx, t.volume) = (b2.inst, b2.fx, b2.volume);
+        let ((a, la), (b, lb)) = std::thread::scope(|sc| {
+            let h = sc.spawn(|| measure(&fm));
+            let b = measure(&s);
+            (h.join().unwrap(), b)
+        });
+        println!("seed {seed}: 応答の RMS {la:.1} → {lb:.1} dB");
+        if (lb - la).abs() > 3.0 {
+            bad.push(format!("seed {seed}: 応答の RMS {la:.1} → {lb:.1} dB"));
+        }
+        gain += (lb - la) / 4.0;
+        old.extend(a);
+        new.extend(b);
+    }
+    println!("応答の RMS の差の平均 {gain:+.1} dB");
+    if gain.abs() > 1.5 {
+        bad.push(format!("応答の RMS の差の平均 {gain:+.1} dB"));
+    }
+    let mut diff = (0.0, 0.0);
+    for (name, v) in [("FM のグロウル", &old), ("トーキング", &new)] {
+        for (k, w) in [(0, "A"), (2, "I"), (3, "O")] {
+            println!(
+                "{name} {w}: {} 個、開き {:+.1} dB、前寄り {:+.1} dB",
+                v.iter().filter(|n| n.0 == k).count(),
+                med(v, &[k], |n| n.1),
+                med(v, &[k], |n| n.2)
+            );
+        }
+        diff = (
+            med(v, &[0], |n| n.1) - med(v, &[2, 3], |n| n.1),
+            med(v, &[2], |n| n.2) - med(v, &[0, 3], |n| n.2),
+        );
+        println!(
+            "{name}: ア − イ・オ (開き) {:+.1} dB、イ − ア・オ (前寄り) {:+.1} dB",
+            diff.0, diff.1
+        );
+    }
+    if diff.0.is_nan() || diff.1.is_nan() || diff.0 < 6.0 || diff.1 < 6.0 {
+        bad.push(format!("母音の差 {diff:?}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
