@@ -975,7 +975,8 @@ const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::spa
     scale: &[
         ("clap", 0.58, 1.0),
         ("snare", 0.68, 1.0),
-        ("lead", 0.71, 1.0),
+        // 残響を揃える倍率 0.71 の 0.7 倍 (ユーザーの決定 2026-12-24: 残響が元の音より大きく、キックの隙間を埋めていた)
+        ("lead", 0.5, 1.0),
         ("keys", 0.68, 1.0),
         ("chords", 1.0, 1.35),
     ],
