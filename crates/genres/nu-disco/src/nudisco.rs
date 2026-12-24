@@ -16,6 +16,7 @@ use super::{
     Lift, Mo, Motion, OFF, OutroKind, Part, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex,
     TransitionDef, Valley, VaryDef, lead_layers,
 };
+use crate::compose::backing::turn_riff;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{SYNTH_STAB_GAIN, duck, fx, sidechain, tail};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
@@ -806,6 +807,9 @@ const PATTERNS: &[(&str, &str)] = &[
     ),
 ];
 
+/// リフの出だしの度数の重み ([`turn_riff`]。型の中の度数だけ。配分は推測)
+const RIFF_START: &[(i32, f64)] = &[(1, 0.3), (5, 0.3), (8, 0.4)];
+
 /// ドロップのリフの型 (2 小節、16 分 32 個。度数は主音から 1・5・8 だけ: 7 度の和音が 1 小節ずつ動いても半音でぶつからない。
 /// 低い主音と上のオクターブを跳ねるディスコのリフ。2 小節に 5〜7 音、16 分の短い音)
 const RIFF: &[(&str, &str)] = &[
@@ -832,6 +836,7 @@ const RIFF: &[(&str, &str)] = &[
 /// ストリングスのループ。主題が頭から鳴るのは最後のドロップ)。tech-house の `drop_hook` と同じ形。docs/genres/nu-disco.md 10 章
 fn drop_riff(b: &mut Builder, p: &Plan) {
     let (name, text) = *Rng::new(p.seed, "nudisco-riff").pick(RIFF);
+    let (name, text) = &turn_riff(p, name, text, RIFF_START);
     let riff = b.notes(name, text);
     let drops: Vec<&Sec> = p
         .secs

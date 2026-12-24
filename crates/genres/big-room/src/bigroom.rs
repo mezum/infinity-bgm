@@ -626,6 +626,12 @@ fn drop_motif(b: &mut Builder, p: &Plan) {
         _ => "7",
     };
     let a = a.replace('Y', if p.scale == Phrygian { "2" } else { y });
+    // 半分の曲は 1 オクターブ上の主音から始める (割合は推測。型を選ぶ乱数とは別の系列)
+    let a = if Rng::new(p.seed, "riff-start").chance(0.5) {
+        a.replacen('1', "8", 1)
+    } else {
+        a
+    };
     let text = format!("{a} | {a} | {a} | {}", bb.replace('X', x));
     // 型 1 のドロップ 1 の行はまるごと、最後のドロップ (ドロップ 2) の行は前半がモチーフ (docs/genres/big-room.md 2.5・4 章)
     let rows = crate::compose::form::drop_rows(p);

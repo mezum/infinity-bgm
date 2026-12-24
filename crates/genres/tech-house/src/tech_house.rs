@@ -11,6 +11,7 @@ use super::{
     Motion, OFF, OutroKind, Part, Perc, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex,
     TransitionDef, Valley, VaryDef,
 };
+use crate::compose::backing::turn_riff;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{duck, fx, sidechain};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
@@ -731,6 +732,9 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     }
 }
 
+/// リフの出だしの度数の重み ([`turn_riff`]。型の中の度数だけ。配分は推測)
+const HOOK_START: &[(i32, f64)] = &[(1, 0.4), (5, 0.2), (7, 0.1), (8, 0.3)];
+
 /// ドロップのフックの型 (2 小節、16 分 32 個。度数は主音から: 1・5・7・8 だけ (どの和音の上でも半音でぶつからない)、
 /// 1 つの型の音程は 2〜3 種、短い音で 2 小節に 4〜6 音。拍の裏・16 分の食いで「拍の周りを動く」スタブ)
 const HOOK: &[(&str, &str)] = &[
@@ -764,6 +768,7 @@ const HOOK: &[(&str, &str)] = &[
 /// hard-techno の `drop_riff` と同じ形。ドロップには拍の頭のライド (`ride`) も足す。docs/genres/tech-house.md 10 章
 fn drop_hook(b: &mut Builder, p: &Plan) {
     let (name, text) = *Rng::new(p.seed, "tech-house-hook").pick(HOOK);
+    let (name, text) = &turn_riff(p, name, text, HOOK_START);
     let hook = b.notes(name, text);
     let drops: Vec<&Sec> = p
         .secs

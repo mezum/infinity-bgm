@@ -567,6 +567,7 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     transition::throws(&mut score, &plan);
     // 残響の共有 (トラックのリバーブ・ディレイを 3 系統のバスへの送りに。ジャンルの `SoundDef::share`)
     sound::space::apply(&mut score, &plan);
+    backing::turn_arps(&mut score, seed);
     scale_safe_arps(&mut score);
     quiet_pulse2_rubs(&mut score);
     score.mood = Some(crate::score::MoodInfo {

@@ -28,9 +28,9 @@ riser 0951ac5143db65c3
 riser_short 8a16e63ac94d5463
 shaker 5c551af20a02a860
 snare 2b4600438853b673
-stab_growl 8b8ec4387a301254
-stab_loop 40f8e5e4c4724572
-stab_pluck dc4a3e150dbdf609
+stab_growl dd634f7bddab5118
+stab_loop dfda9f2dd9972246
+stab_pluck 641d31c570e9065f
 subdrop 6248a99bb3bdada7
 uplift d019a11e7184fc0b
 verb_hall b6a141ad64b5de5f

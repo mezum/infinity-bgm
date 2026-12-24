@@ -1,5 +1,5 @@
 (head) 5395cfef76f42a17
-arp 8eec6775d1ad5958
+arp 233d7b07015a4f46
 bass 878700be5d46748a
 chime_down d12467562b3833c1
 chime_up b45db9ec71f2daa2
@@ -27,7 +27,7 @@ orch 65c1698c4d554655
 pad 486e9174a425adaa
 pad2 d2d065e9585f3dd1
 perc 5a1a50df31588f1f
-pizz 4ff454084e970c14
+pizz fa0a8fff8376b43c
 rev_clap 8444f10b86b04bb9
 rev_crash 7e7a6f35d38ccbbd
 rev_kick 58b2e36140f3235f

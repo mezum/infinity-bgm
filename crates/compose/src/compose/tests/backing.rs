@@ -336,3 +336,36 @@ fn backing_swing8() {
     }
     assert!(n > 0);
 }
+
+/// アルペジオがいつも 1 度から始まる偏りが戻らないこと: 全ジャンル × 4 曲で、曲の最初のアルペジオの clip が 1 度から
+/// 始まる曲は半分まで (docs/backing.md 9 章。直す前はほぼ全曲)
+#[test]
+fn arp_starts_vary() {
+    use crate::score::Pitch;
+    let (mut n, mut root) = (0, 0);
+    for g in GENRES {
+        for seed in 1..=4 {
+            let s = generate(g, seed, &Options::default());
+            let first = s
+                .tracks
+                .iter()
+                .filter(|t| t.name == "arp")
+                .flat_map(|t| &t.clips)
+                .filter(|c| c.param.is_none())
+                .min_by_key(|c| c.at.bar)
+                .and_then(|c| s.clips[&c.clip].notes.as_ref())
+                .and_then(|q| {
+                    q.0.iter().find_map(|t| match t {
+                        Token::Note { pitches, .. } => Some(pitches[0]),
+                        _ => None,
+                    })
+                });
+            if let Some(p) = first {
+                n += 1;
+                root += matches!(p, Pitch::Degree { deg: 1, .. }) as usize;
+            }
+        }
+    }
+    println!("1 度から始まるアルペジオ {root}/{n}");
+    assert!(n >= 40 && root * 2 <= n, "{root}/{n}");
+}

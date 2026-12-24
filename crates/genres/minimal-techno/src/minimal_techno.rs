@@ -13,6 +13,7 @@ use super::{
     OutroKind, Part, Perc, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley,
     VaryDef,
 };
+use crate::compose::backing::turn_riff;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::step::{StepDef, StepPart};
 use crate::compose::sound::{duck, fx, sidechain};
@@ -896,6 +897,9 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// リフの出だしの度数の重み ([`turn_riff`]。型の中の度数だけ。配分は推測)
+const LOOP_START: &[(i32, f64)] = &[(1, 0.5), (8, 0.5)];
+
 /// ドロップのループの型 (1 小節、16 分 16 個。度数は主音とオクターブだけ (どの和音の上でも半音でぶつからない)、1 小節に 3〜4 音の
 /// 短い音。拍の頭を避けてキックの間に置く)。tech-house のフック (2 小節に 4〜6 音、1・5・7・8 度) より短く少ない
 const LOOP: &[(&str, &str)] = &[
@@ -915,6 +919,7 @@ const LOOP: &[(&str, &str)] = &[
 /// 外すと 2 山の曲で主旋律が足りない (`melody_quality`))。tech-house の `drop_hook` と同じ形。docs/genres/minimal-techno.md 10 章
 fn drop_loop(b: &mut Builder, p: &Plan) {
     let (name, text) = *Rng::new(p.seed, "minimal-techno-loop").pick(LOOP);
+    let (name, text) = &turn_riff(p, name, text, LOOP_START);
     let lp = b.notes(name, text);
     let drops: Vec<&Sec> = p
         .secs

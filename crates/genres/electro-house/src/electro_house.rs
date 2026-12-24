@@ -11,6 +11,7 @@ use super::{
     Motion, OFF2, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley,
     VaryDef,
 };
+use crate::compose::backing::turn_riff;
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
@@ -317,6 +318,9 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
     b.hold("chords", "filter.cutoff", s.at, 1400.0);
 }
 
+/// リフの出だしの度数の重み ([`turn_riff`]。型の中の度数だけ。配分は推測)
+const RIFF_START: &[(i32, f64)] = &[(1, 0.5), (8, 0.5)];
+
 /// ドロップのリフ (1 小節、16 分 16 個)。度数は曲の主音・オクターブと、つなぎの 7 度だけ (和音が動いても同じ音のまま繰り返す。
 /// 5 度は VI・♭II の和音と半音でぶつかるので使わない)。3+3+2 のシンコペーション・裏の食い・オクターブの跳ね・止め。
 /// 1 小節に 4〜6 音。docs/genres/electro-house.md 11 章
@@ -346,11 +350,17 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
     let (name, text) = *Rng::new(p.seed, "electro-house-riff").pick(RIFF);
     // フリギアの曲はつなぎを 7 度でなく ♭2 に (スケール内。この時代のエレクトロハウスの半音上の動き。仕様 3 の
     // 「フラット 7 度、フラット 2 度など」)
-    let riff = if p.scale == Scale::Phrygian {
-        b.notes(&format!("{name}_b2"), &text.replace("7:", "2:"))
+    let (name, text) = &if p.scale == Scale::Phrygian {
+        turn_riff(
+            p,
+            &format!("{name}_b2"),
+            &text.replace("7:", "2:"),
+            RIFF_START,
+        )
     } else {
-        b.notes(name, text)
+        turn_riff(p, name, text, RIFF_START)
     };
+    let riff = b.notes(name, text);
     b.notes(STAB_HITS.0, STAB_HITS.1);
     // 最後でないドロップの行の頭 8 小節 (32 小節の行も頭 8 小節だけ。docs/genres/electro-house.md 13 章)。型 1 のドロップ 2
     // (最後の行) も 32 小節なら頭 8 小節はリフ (音色の切り替えの型を変える。14 章)。16 小節のドロップ 2 は頭から主題のまま
@@ -369,12 +379,7 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
         .filter(|&(i, r)| i + 1 < rows.len() || (name_at(r.0) == Some(DROP2) && r.2 - r.0 >= 32))
         .map(|(_, &(a, _, e))| (a, e.min(a + 8)))
         .collect();
-    let cx_text = if p.scale == Scale::Phrygian {
-        text.replace("7:", "2:")
-    } else {
-        text.to_string()
-    };
-    let cx = complextro(b, p, &cx_text);
+    let cx = complextro(b, p, text);
     for t in b
         .tracks
         .iter_mut()

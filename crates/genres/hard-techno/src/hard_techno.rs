@@ -13,6 +13,7 @@ use super::{
     Motion, OFF, OutroKind, Part, Perc, ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex,
     TransitionDef, Valley, VaryDef,
 };
+use crate::compose::backing::turn_riff;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::parts::hard_techno::clear_notes;
 use crate::compose::sound::{duck, fx, sidechain, step};
@@ -920,6 +921,9 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     }
 }
 
+/// リフの出だしの度数の重み ([`turn_riff`]。型の中の度数だけ。配分は推測)
+const RIFF_START: &[(i32, f64)] = &[(1, 0.4), (5, 0.3), (8, 0.3)];
+
 /// ドロップのリフ (曲の主音とそのオクターブが主。和音が動いても主音のまま)。本場は旋律が少なく、短いスタブを句読点のように
 /// 1〜2 小節で繰り返す (docs/genres/hard-techno.md 10 章、ユーザーの仕様 2026-12-16 の 1)。(名前, 譜面, 小節数)。
 /// 1 小節の型: 16 分の 3+3 / 裏の 8 分 / 3+3+4 / 頭の 2 連 / 16 分の裏の食い (4 音) / 拍の裏の 2 発。
@@ -1002,6 +1006,7 @@ fn no_theme(p: &Plan) -> bool {
 /// (要素を後まで取っておく)。主題はビルド・ブレイクなどドロップ以外にも残る。ベースはドロップごとに [`DropBass`] で緩急を付ける
 fn drop_riff(b: &mut Builder, p: &Plan) {
     let (name, text, len) = *Rng::new(p.seed, "hard-techno-riff").pick(RIFF);
+    let (name, text) = &turn_riff(p, name, text, RIFF_START);
     let riff = b.notes(name, text);
     let drops: Vec<&Sec> = p
         .secs
