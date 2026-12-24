@@ -303,7 +303,6 @@ pub const DEF: GenreDef = GenreDef {
         // リフの付点 8 分 (主旋律が 8 分・付点 4 分の曲で崩れる) と
         // ベースの薄いディレイ (低域を左右に振らない) は自前のまま。
         // 主旋律は 0.8 倍だと芯が小さくなり、層を重ねた組の音量が揃わないので mix のまま。
-        // パッドのリバーブは、後ろのダッキングで残響ごと沈むポンピングを保つため自前のまま
         share: Some(&crate::compose::sound::space::ShareDef {
             scale: &[
                 ("clap", 0.6, 1.0),
@@ -311,7 +310,9 @@ pub const DEF: GenreDef = GenreDef {
                 ("vox", 0.75, 1.0),
                 ("chords", 1.0, 1.5),
             ],
-            own: &[("stab_loop", "delay"), ("bass", "delay"), ("pad", "reverb")],
+            own: &[("stab_loop", "delay"), ("bass", "delay")],
+            // 残響ごと沈むパッドも共有に (返りのダッキング)
+            pump: 1.35,
             ..crate::compose::sound::space::ShareDef::HOUSE
         }),
         ..SoundDef::DEFAULT

@@ -281,7 +281,6 @@ pub const DEF: GenreDef = GenreDef {
         },
         step: STEP,
         // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)。鍵盤は標準の量だと前より 3 dB ほど湿る。
-        // パッドのリバーブは、後ろのダッキングで残響ごと沈むポンピングを保つため自前のまま
         share: Some(&crate::compose::sound::space::ShareDef {
             scale: &[
                 ("keys", 0.75, 1.0),
@@ -290,7 +289,8 @@ pub const DEF: GenreDef = GenreDef {
                 ("vox", 0.75, 1.0),
                 ("chords", 1.0, 1.5),
             ],
-            own: &[("pad", "reverb")],
+            // 残響ごと沈むパッドも共有に (返りのダッキング)
+            pump: 1.5,
             ..crate::compose::sound::space::ShareDef::STD
         }),
         ..SoundDef::DEFAULT

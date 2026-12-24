@@ -320,9 +320,10 @@ pub const DEF: GenreDef = GenreDef {
         step: STEP,
         // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)。
         // スタブの付点 8 分のディレイ (ユーザーの決定) は自前のまま。
-        // パッドのリバーブは、後ろのダッキングで残響ごと沈むポンピングを保つため自前のまま
         share: Some(&crate::compose::sound::space::ShareDef {
-            own: &[("chords", "delay"), ("pad", "reverb")],
+            own: &[("chords", "delay")],
+            // 残響ごと沈むパッドも共有に (返りのダッキング)
+            pump: 1.5,
             ..crate::compose::sound::space::ShareDef::HOUSE
         }),
         ..SoundDef::DEFAULT
