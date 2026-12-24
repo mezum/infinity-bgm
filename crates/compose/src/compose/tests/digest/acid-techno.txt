@@ -15,8 +15,8 @@ impact 336da6c578206172
 keys e66d83252d11fd14
 kick 89c2935e1701218c
 kick_sc 33798a8d27f1ade0
-lead c8d4dc89b2a7eb58
-lead2 b861b42017dc9f6a
+lead 17e92e4f8e166d91
+lead2 dad2e9e5ade6eb03
 master 9f39b7d008415bac
 ohat 16a0ec816a25383b
 pad 5639110e601f8db7
@@ -30,4 +30,4 @@ shaker 8fa196665e6bf1da
 snare e015dc2cb99d5620
 verb_hall a093e626f9274e25
 verb_room 1a018f36913b4c5c
-vox e5c13bd800fb5be4
+vox 4da16ae6ebe3f565

@@ -2115,6 +2115,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                     ..*st
                 };
                 limit_runs(&short, h, &mut v);
+                melody::start(&r, h, &mut v, s.t(), form, &th);
                 shift(&v, -s.t(), 0)
             });
             // 2 回目以降のドロップの変奏 (docs/melody_issues_plan.md M5)。フェイクドロップは数えず、変えない。
@@ -2337,6 +2338,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             if let Some(pl) = plan_pickup(rng, &a_st, false) {
                 pickups(&a_st, h, &mut amelo, a_sec.t(), 8, &pl);
             }
+            melody::start(rng, h, &mut amelo, a_sec.t(), form, &th);
             let amelo = shift(&amelo, -a_sec.t(), 0);
             let sabi_sec = first(Drop).unwrap();
             let (sabi, _) = theme(rng, &sabi_st, h, sabi_sec.t(), (th.mid, th.end), &th);

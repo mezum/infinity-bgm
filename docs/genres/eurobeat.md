@@ -940,3 +940,7 @@ B メロを挟みたい。
 出典:
 - [S1] 音楽用語の和英比較:『落ちサビ』や『サビ』の英語表現 https://www.tetsu7017.com/?p=1269
 - [S2] Subdued Section (TV Tropes) https://tvtropes.org/pmwiki/pmwiki.php/Main/SubDuedSection
+
+## 13. 主題の出だし (2026-12-24)
+
+サビと A メロの頭の音を散らした (サビの頭がキーの主音の曲 77 → 25 %)。「サビ固定」の決定を出だしの音だけ上書き (ユーザーの決定)。リズムと、曲の中で同じサビを繰り返す作りは同じ。決まりと数は ../melody.md 6.23。

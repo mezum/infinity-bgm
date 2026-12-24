@@ -42,6 +42,9 @@ pub const DEF: GenreDef = GenreDef {
     ],
     feel_energy: 0.5,
     theme: crate::compose::melody::ThemeDef {
+        // 頭がいつもキーの主音にならないよう散らす (docs/melody.md 6.23)
+        off_root: 0.9,
+        off_tonic: true,
         style: &EURO_SABI,
         mid: crate::compose::melody::CAD_TONIC,
         end: crate::compose::melody::CAD_TONIC,

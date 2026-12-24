@@ -355,6 +355,12 @@ pub struct ThemeDef {
     /// スケール外の装飾音 ([`chroma`]。docs/melody_issues_plan.md M6-1) を置く確率 (拍の頭のコードトーンごと。系列 `melody-chroma`)。
     /// 0 は掛けない
     pub chroma: f64,
+    /// 頭のルートを 3 度か 5 度に置き換える確率 ([`turn_start`]。素材ごと。系列 `melody-start`)。0 は掛けない
+    pub off_root: f64,
+    /// 頭の置き換えを、キーの主音から始まるときにも掛けるか (コードは動くのに頭がいつも主音になるジャンル: eurobeat)
+    pub off_tonic: bool,
+    /// 頭の音を抜いて休符のあとから入る確率 ([`rest_in`]。素材ごと。系列 `melody-enter`)。0 は掛けない
+    pub rest_in: f64,
 }
 
 impl ThemeDef {
@@ -379,6 +385,9 @@ impl ThemeDef {
         color: 0.0,
         color_sus: true,
         chroma: 0.0,
+        off_root: 0.65,
+        off_tonic: false,
+        rest_in: 0.0,
     };
 }
 
@@ -2699,6 +2708,7 @@ pub fn theme(
             th.respond_long,
         );
     }
+    start(rng, h, &mut line, at, form, th);
     if th.color > 0.0 {
         color_tones(
             &mut Rng::new(rng.0, "melody-color"),
@@ -2720,6 +2730,110 @@ pub fn theme(
     }
     probe(3, (8 / form.len() as i32).max(1), &line);
     (shift(&line, -at, 0), base)
+}
+
+/// 素材 (`at` からの、反復の構造 `form` の線。絶対位置) の出だしを変える ([`rest_in`]・[`turn_start`]。docs/melody.md 6.23)。
+/// 乱数は専用の系列
+pub fn start(rng: &Rng, h: &Harm, line: &mut Vec<Note>, at: i32, form: &[Op], th: &ThemeDef) {
+    if th.rest_in > 0.0 {
+        rest_in(
+            &mut Rng::new(rng.0, "melody-enter"),
+            h,
+            line,
+            at,
+            form,
+            th.rest_in,
+        );
+    }
+    if th.off_root > 0.0 {
+        turn_start(&mut Rng::new(rng.0, "melody-start"), h, line, at, th);
+    }
+}
+
+/// 頭の音を抜いて、休符のあと (1 拍半以内) から入る。原型の反復の単位の頭も同じように抜く (対照 `Contrast` と、弱起が
+/// 付いた 9 小節目などは残す)。弱起のある素材は弱起ごと抜くので、弱起が減りすぎないよう確率を半分にする。
+/// 残った最初の音がコードトーンでなければ、抜いた音の高さにする。頭の小節が 2 音以下になる型・仕上げが直す音や跳躍が
+/// 増える型では抜かない
+fn rest_in(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, form: &[Op], p: f64) {
+    let u = (8 / form.len() as i32).max(1) * BAR;
+    let picked = line.iter().any(|n| n.role == Role::Pickup && n.start < at);
+    if !rng.chance(if picked { p / 2.0 } else { p }) {
+        return;
+    }
+    let old = line.clone();
+    line.retain(|n| n.start >= at);
+    let end = line.last().map_or(at, |n| n.start + 1);
+    for (k, t) in (at..end).step_by(u as usize).enumerate() {
+        let Some(i) = line.iter().position(|n| n.start == t) else {
+            continue;
+        };
+        let lead_in = i > 0 && line[i - 1].role == Role::Pickup;
+        let bar = line[i..].iter().filter(|n| n.start < t + BAR).count();
+        if lead_in || form[k % form.len()] == Contrast || bar < 3 || line[i + 1].start > t + 6 * S16
+        {
+            continue;
+        }
+        let mut v = line.clone();
+        let cut = v.remove(i);
+        let n = &mut v[i];
+        if !h.is_ct(n.start, n.step) {
+            if !h.is_ct(n.start, cut.step) {
+                continue;
+            }
+            (n.step, n.acc, n.role) = (cut.step, h.alt(n.start, cut.step), Role::Chord);
+        }
+        if no_worse(h, line, &v) {
+            *line = v;
+        }
+    }
+    // 素材の頭を抜けなかったら、弱起も反復も元のまま
+    if line.first().is_some_and(|n| n.start == at) {
+        *line = old;
+    }
+}
+
+/// 頭の音がコードのルート ([`ThemeDef::off_tonic`] ならキーの主音も) なら、確率 [`ThemeDef::off_root`] で近くの 3 度か 5 度
+/// (`off_tonic` ならルートも。ただし主音以外) に置き換える。同じ高さから始まる 4 小節の句の頭も揃える。ほかの音とリズムは
+/// 変えない。最高音には届かせず、仕上げが直す音や跳躍が増える・同じ高さが 5 つ続くなら置き換えない ([`no_worse`])
+fn turn_start(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, th: &ThemeDef) {
+    let main = |n: &Note| n.role != Role::Pickup;
+    // 3 度を先に試すか、5 度を先に試すか (割合は推測)
+    let order: &[usize] = match (rng.chance(th.off_root), rng.chance(0.55), th.off_tonic) {
+        (false, ..) => return,
+        (_, true, false) => &[1, 2],
+        (_, false, false) => &[2, 1],
+        (_, true, true) => &[1, 2, 0],
+        (_, false, true) => &[2, 1, 0],
+    };
+    let tonic = |x: i32| th.off_tonic && x.rem_euclid(7) == 0;
+    let head = |v: &[Note], t: i32| {
+        v.iter()
+            .position(|n| main(n) && (t..t + BAR).contains(&n.start))
+    };
+    let Some(first) = head(line, at).map(|i| line[i].step) else {
+        return;
+    };
+    let top = line.iter().filter(|n| main(n)).map(|n| n.step).max();
+    for t in (0..4).map(|k| at + 4 * k * BAR) {
+        let Some(i) = head(line, t) else { continue };
+        let n = line[i];
+        let tone = h.tone_index(n.start, n.step);
+        if n.step != first || !(tone == Some(0) || tonic(n.step)) {
+            continue;
+        }
+        let near = order
+            .iter()
+            .flat_map(|&k| [-1, 1, -2, 2, -3, 3, -4, 4].map(|d| (k, n.step + d)))
+            .filter(|&(k, c)| h.tone_index(n.start, c) == Some(k) && !tonic(c) && Some(c) < top);
+        for (_, c) in near {
+            let mut v = line.clone();
+            (v[i].step, v[i].acc) = (c, h.alt(n.start, c));
+            if no_worse(h, line, &v) {
+                *line = v;
+                break;
+            }
+        }
+    }
 }
 
 /// 句の語尾の飾り (J-core の手癖。docs/genres/j-core.md 3 章): 主題 (`at` からの 16 小節。絶対位置) の 4 小節ごとの句末で、

@@ -1,4 +1,4 @@
-(head) b6d9b5c2aa99d9a3
+(head) c18c15f0363de60d
 arp dcb217cede3f6512
 bass 25578735e94fbda4
 chime_down bdfbe88cb597ab8a
@@ -15,8 +15,8 @@ impact 791beaf36b8143e1
 keys 9203c7aeb6f0d330
 kick 2f321861e98634c4
 kick_sc f019b4d70b03b024
-lead c0582c7c3702111b
-lead2 f0485d3279be0419
+lead 43234b6ebd616c0e
+lead2 32d5b80435e8a8c7
 master 2771a1c2c515e045
 ohat f7206546301e1010
 pad d430aa1c19035fc2
@@ -32,4 +32,4 @@ subdrop 17782f86302e06fd
 uplift 76fe6eaf4ae715e6
 verb_hall c680011b20fa38e9
 verb_room cfb8ef021a7f6f5f
-vox 0bca90621e0cf985
+vox fa1f1fea8964f4c1

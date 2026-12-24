@@ -688,3 +688,7 @@ hard-techno と比べていない。
 
 出典:
 - Sound On Sound「Vintage FX: Faking Tape Loop Echo」(遅れた音の高さをわずかに揺らす。検索の要約だけで読んだ) https://www.soundonsound.com/techniques/vintage-fx-faking-tape-loop-echo
+
+## 17. 主題の出だし (2026-12-24)
+
+主題の頭のルートの置き換えは掛けていない (4 度以上の動きの割合が `melody_quality` の下限を割る)。../melody.md 6.23。

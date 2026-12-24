@@ -45,6 +45,8 @@ pub const DEF: GenreDef = GenreDef {
     ],
     feel_energy: 0.0,
     theme: crate::compose::melody::ThemeDef {
+        // 休符のあとから入る曲を作る (弱起が多く、実際は 25 % ほど。 docs/melody.md 6.23)
+        rest_in: 0.9,
         style: &TRANCE,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
