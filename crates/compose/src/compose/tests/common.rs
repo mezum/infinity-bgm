@@ -507,12 +507,12 @@ pub(super) fn skip_genre(g: Genre) -> bool {
 /// 元の音は残す) に戻した譜面。リバーブ・ディレイは入力に対して線形なので、トラックごとの残響を足すとバスの出力と同じ
 /// (バスのオートメーション (ギャップの尾) と返りのダッキング (`ShareDef::pump`) は外れる)。トラックの寄与・単体の音を残響込みで今までと同じ形で測るとき
 pub(super) fn inline_space(s: &crate::score::Score) -> crate::score::Score {
-    use crate::compose::internals::sound::space::{ECHO, HALL, ROOM};
+    use crate::compose::internals::sound::space::{ECHO, HALL, ROOM, SHIMMER};
     use crate::fx::FxSpec;
     let mut x = s.clone();
     let (shared, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut x.buses)
         .into_iter()
-        .partition(|b| [ROOM, HALL, ECHO].contains(&b.name.as_str()));
+        .partition(|b| [ROOM, HALL, ECHO, SHIMMER].contains(&b.name.as_str()));
     x.buses = rest;
     for b in shared {
         for snd in &b.sends {

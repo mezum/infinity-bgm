@@ -709,6 +709,15 @@ const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::spa
         ("keys", 0.65, 1.0),
     ],
     own: &[("pad", "reverb")],
+    // ブレイクの鍵盤と、ブレイク + ビルドの歌メロ (歌はビルドで戻る) の上の空気 (docs/genres/uk-hardcore.md の末尾)
+    shimmer: &[
+        ("keys", 0.4, &[crate::compose::Part::Break]),
+        (
+            "vox",
+            0.4,
+            &[crate::compose::Part::Break, crate::compose::Part::Build],
+        ),
+    ],
     ..crate::compose::sound::space::ShareDef::STD
 };
 

@@ -282,6 +282,8 @@ pub const DEF: GenreDef = GenreDef {
                 ("drip", 0.77, 1.0),
                 ("vox", 1.0, 1.4),
             ],
+            // きらきらと水滴の上の空気 (docs/genres/future-bass.md の末尾)
+            shimmer: &[("sparkle", 0.4, &[]), ("drip", 0.4, &[])],
             ..crate::compose::sound::space::ShareDef::STD
         }),
         ..SoundDef::DEFAULT

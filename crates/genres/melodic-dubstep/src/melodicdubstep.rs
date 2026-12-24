@@ -295,6 +295,8 @@ pub const DEF: GenreDef = GenreDef {
                 ("chords", "delay"),
                 ("siren", "delay"),
             ],
+            // ブレイクのパッドの上の空気 (docs/genres/melodic-dubstep.md の末尾)
+            shimmer: &[("pad", 1.2, &[crate::compose::Part::Break])],
             ..crate::compose::sound::space::ShareDef::STD
         }),
         ..SoundDef::DEFAULT

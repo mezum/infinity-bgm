@@ -291,6 +291,11 @@ pub const DEF: GenreDef = GenreDef {
             ],
             // 残響ごと沈むパッドも共有に (返りのダッキング)
             pump: 1.5,
+            // ブレイクのパッド・鍵盤の上の空気 (docs/genres/prog-house.md の末尾)
+            shimmer: &[
+                ("pad", 0.6, &[crate::compose::Part::Break]),
+                ("keys", 0.4, &[crate::compose::Part::Break]),
+            ],
             ..crate::compose::sound::space::ShareDef::STD
         }),
         ..SoundDef::DEFAULT

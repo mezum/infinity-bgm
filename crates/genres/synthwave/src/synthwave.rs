@@ -355,6 +355,8 @@ const SONG: GenreDef = GenreDef {
                 ("chords", 1.0, 1.55),
             ],
             own: &[("pad", "reverb"), ("stab_loop", "delay")],
+            // ブレイクのパッドの上の空気 (docs/genres/synthwave.md の末尾)
+            shimmer: &[("pad", 1.2, &[crate::compose::Part::Break])],
             ..crate::compose::sound::space::ShareDef::STD
         }),
         ..SoundDef::DEFAULT

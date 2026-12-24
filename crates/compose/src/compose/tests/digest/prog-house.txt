@@ -9,7 +9,7 @@ downlift e7a269fbfc6889b8
 echo 867929e15c5612cd
 hat 6d40f8fab0b560f9
 impact 2031e6c586ee46c3
-keys 34e6083aa5e697a9
+keys df4fd45305c10517
 kick 76bba8acfb938d67
 kick_sc a096bda7579e4225
 lead 36f91bb37e56d6e4
@@ -18,9 +18,9 @@ lead_click e3d521e6f6bc136d
 lead_dbl a8ebf2d53166a440
 lead_oct f3d759f6bfadb1a0
 lead_pluck c8503e0a80810e37
-master d11e9ece721c3166
+master e0a9a986bb984c8c
 ohat 971542f25fe4648c
-pad 7dcf38714a7d913f
+pad b6d7a961421e2f2b
 pad2 2d97e9581533c425
 perc 1d155bf62a1b0741
 rev_clap 6bfc41b0a4930302
@@ -35,4 +35,5 @@ subdrop 95eb7e10e0168ecc
 uplift 1197fd8eeb39e3d2
 verb_hall ac796db83236ce63
 verb_room 23a592f050fbef6d
+verb_shim 3bc19f7cb1b8ab34
 vox 3973c862aed9a2ee
