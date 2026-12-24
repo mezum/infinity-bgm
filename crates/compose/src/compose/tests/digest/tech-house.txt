@@ -26,7 +26,7 @@ riser f028f813d4fd6699
 riser_short 10fbc2fae0dae301
 shaker c2d17c0610547773
 snare 62daa1b04bb526e2
-stab_loop 589b3a0eea0048aa
+stab_loop db115defd0915be1
 verb_hall 90036ce4bf84818d
 verb_room 8cf8f291c3910294
 vox 5a581efdc8a5064c

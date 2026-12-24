@@ -1,5 +1,5 @@
 (head) 53baba6c84cd475e
-arp a14912aaa13f98a5
+arp 0e1a9b55d58f6af8
 bass 16bc25443eba51f0
 chime_down f78a069fa392c523
 chords 5bb0e559004214bf
@@ -29,6 +29,6 @@ rev_crash 500a395b850cad6f
 rev_kick f79789c832d2445d
 riser_short 2ad636716069842b
 snare f46b8774c448867c
-stab_loop 79e38416f0b7fda5
+stab_loop 09eb3ce2e3aec385
 verb_hall 8d125f59c6bab57a
 verb_room 02f9e843ed652c16

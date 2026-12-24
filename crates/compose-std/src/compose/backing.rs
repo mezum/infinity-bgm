@@ -5,7 +5,7 @@
 //!   今までと同じ音符の列になる。
 
 use super::{Builder, Plan, Rng};
-use crate::score::{Follow, Placement, Pos, SectionKind, Token};
+use crate::score::{Draft, Follow, NoteSeq, Pitch, Placement, Pos, SectionKind, Token};
 use std::collections::BTreeMap;
 
 /// 和音の型 (follow: chord)。展開の直前のリズム変化 ([`super::rhythm::accents`]) の対象は [`ACCENT_CHORDS`]
@@ -103,6 +103,72 @@ pub fn define(b: &mut Builder) {
     }
     for &(name, cycle, rate) in ARPS {
         b.notes(name, &arp_text(cycle, rate));
+    }
+}
+
+/// アルペジオの出だしの度数の重み (配分は推測。docs/backing.md 9 章)
+const ARP_START: &[(i32, f64)] = &[(1, 0.3), (3, 0.3), (5, 0.2), (8, 0.2)];
+
+/// 単音の並びを、重みで引いた度数から始まるように回す。度数の周期の中で始まりの位置だけをずらし、リズム・強弱・使う度数は
+/// 変えない (各ジャンルの「使ってよい度数」の決まりがそのまま残る)。並びに無い度数は候補から外す。
+/// 引いた度数を返す (和音を含む並び・候補が無い並びは変えずに None)
+pub fn turn(seq: &mut NoteSeq, rng: &mut Rng, starts: &[(i32, f64)]) -> Option<i32> {
+    let mut v = vec![];
+    for t in &seq.0 {
+        if let Token::Note { pitches, .. } = t {
+            let [Pitch::Degree { deg, .. }] = pitches[..] else {
+                return None;
+            };
+            v.push((deg, pitches.clone()));
+        }
+    }
+    let per = (1..=v.len()).find(|&q| (q..v.len()).all(|i| v[i] == v[i - q]))?;
+    let at = |d: i32| v[..per].iter().position(|x| x.0 == d);
+    let have: Vec<(i32, f64)> = starts
+        .iter()
+        .copied()
+        .filter(|x| at(x.0).is_some())
+        .collect();
+    if have.is_empty() {
+        return None;
+    }
+    let deg = *rng.weighted(&have);
+    let mut i = at(deg)?;
+    for t in &mut seq.0 {
+        if let Token::Note { pitches, .. } = t {
+            *pitches = v[i % per].1.clone();
+            i += 1;
+        }
+    }
+    Some(deg)
+}
+
+/// ドロップの固定リフの型を、曲ごとに引いた度数から始める ([`turn`]。型を選ぶ乱数とは別の系列 `riff-start`)。
+/// 返すのは (clip の名前, 譜面)
+pub fn turn_riff(p: &Plan, name: &str, text: &str, starts: &[(i32, f64)]) -> (String, String) {
+    let mut seq = NoteSeq::parse(text).unwrap_or_else(|e| panic!("{name}: {e}"));
+    match turn(&mut seq, &mut Rng::new(p.seed, "riff-start"), starts) {
+        Some(d) => (format!("{name}_from{d}"), seq.to_string()),
+        None => (name.into(), text.into()),
+    }
+}
+
+/// アルペジオ (`arp`) とその写し (`pizz`) の出だしの度数を曲ごとに変える ([`turn`]。専用の系列 `arp-start`)
+pub fn turn_arps(score: &mut Draft, seed: u64) {
+    for t in &mut score.tracks {
+        if t.name != "arp" && t.name != "pizz" {
+            continue;
+        }
+        for pl in t.clips.iter_mut().filter(|c| c.param.is_none()) {
+            let mut clip = score.clips[&pl.clip].clone();
+            let Some(seq) = &mut clip.notes else {
+                continue;
+            };
+            if let Some(d) = turn(seq, &mut Rng::new(seed, "arp-start"), ARP_START) {
+                pl.clip = format!("{}_from{d}", pl.clip);
+                score.clips.insert(pl.clip.clone(), clip);
+            }
+        }
     }
 }
 

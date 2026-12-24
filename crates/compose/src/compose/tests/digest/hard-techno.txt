@@ -1,5 +1,5 @@
 (head) dd24374060bedcc4
-arp 8edefdfbf4c90e0f
+arp 45fd922e2fe6dc57
 bass 6791c10f3343615b
 chime_down 06ed80ccd259b228
 chords ccda46f4cb047c86
@@ -26,7 +26,7 @@ riser_short a047059b16407e7c
 rumble 28f96c76556b498a
 shaker a44f83350cb85140
 snare b8c557d14a7ee4b1
-stab_loop 13c23212e0f19ab3
+stab_loop 4651980596588943
 uplift 67c21a04da647c48
 verb_hall 91cb00c3dbf91939
 verb_room 90fcf4b6f0561ff1

@@ -14,6 +14,7 @@ use super::{
     Valley, VaryDef, lead_layers,
 };
 use crate::compose::Part;
+use crate::compose::backing::turn_riff;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::parts::peaktime::level_rumble;
 use crate::compose::sound::{
@@ -818,6 +819,9 @@ fn bare_drops(p: &Plan) -> Vec<(u32, u32)> {
         .collect()
 }
 
+/// リフの出だしの度数の重み ([`turn_riff`]。型の中の度数だけ。配分は推測)
+const RIFF_START: &[(i32, f64)] = &[(1, 0.4), (3, 0.2), (5, 0.2), (7, 0.1), (8, 0.2)];
+
 /// ドロップのリフの型 (16 分の格子。度数は主音から 1・2・3・5・7・8 (スケールの度数。2 はフリギアで♭2、ほかは全音上。3 は短調系で
 /// 短 3 度)。キックの拍を避けて 16 分の裏を転がす。1 小節に 5〜8 音、音程は 2〜3 種。1 小節の型と 2 小節の型 (2 小節目の終わりだけ
 /// 変える)。王道の往復「主音と半音 / 全音上」「5 度と短 7 度」はユーザーの仕様 (docs/genres/peak-time.md 2 章)
@@ -875,6 +879,7 @@ pub fn themed(p: &Plan) -> bool {
 fn mixed(b: &mut Builder, p: &Plan) {
     peak_ride(b, p);
     let (name, text, len) = *Rng::new(p.seed, "peak-time-riff").pick(RIFF);
+    let (name, text) = &turn_riff(p, name, text, RIFF_START);
     let riff = b.notes(name, text);
     let themed = themed(p);
     let drops: Vec<&Sec> = p
