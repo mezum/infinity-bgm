@@ -26,7 +26,7 @@ riser_short a047059b16407e7c
 rumble 28f96c76556b498a
 shaker a44f83350cb85140
 snare b8c557d14a7ee4b1
-stab_loop b8aabcc662436f13
+stab_loop 13c23212e0f19ab3
 uplift 67c21a04da647c48
 verb_hall d39ef1ef049bc0ea
 verb_room 90fcf4b6f0561ff1

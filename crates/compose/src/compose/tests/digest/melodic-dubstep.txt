@@ -5,7 +5,7 @@ bass2 f46a1f7b8cdd5a72
 bongo b171b4a35e534297
 brk db68a5b693eaff3c
 chime_down 8c3bf15cafb1c3ef
-chords bc1cc84b0656a624
+chords 9e6df1bc85c1bd97
 clap a7746bb005d86f66
 crash 951226834fd48ce8
 downlift 33d0124901d0e1c4
@@ -32,7 +32,7 @@ rev_crash adb80b1669d0174a
 rev_kick e4bf71a9e9b0a801
 riser ab18d6a36da37ee1
 riser_short 6d743fb9d45b10c4
-siren f0fb1b9506ad8fa5
+siren b866319a20419476
 snare c0846924e4578508
 sub 993223f3257ec225
 subdrop 2231f8c588f62683

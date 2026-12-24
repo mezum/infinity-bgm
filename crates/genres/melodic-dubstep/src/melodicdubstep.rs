@@ -684,6 +684,10 @@ pub fn dub_fx(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "dub-fx");
     let mix = b.env("dub_throw_mix", "0=0.22 2=0.22 2=0.55 4=0.55", false);
     let fb = b.env("dub_throw_fb", "0=0.35 2=0.35 2=0.62 4=0.62", false);
+    // 飛ばしの間 (小節の後半) だけテープ風に揺らす
+    let (w, f) = crate::compose::sound::TAPE_WEAK;
+    let wow = b.env("dub_throw_wow", &format!("0=0 2=0 2={w} 4={w}"), false);
+    let flutter = b.env("dub_throw_flutter", &format!("0=0 2=0 2={f} 4={f}"), false);
     let chords: Vec<(u32, u32)> = b
         .tracks
         .iter()
@@ -705,9 +709,13 @@ pub fn dub_fx(b: &mut Builder, p: &Plan) {
                 if chords.iter().any(|&(x, y)| (x..y).contains(&k)) && rng.chance(0.4) {
                     b.auto("chords", &mix, k, "fx.delay.mix");
                     b.auto("chords", &fb, k, "fx.delay.feedback");
+                    b.auto("chords", &wow, k, "fx.delay.wow");
+                    b.auto("chords", &flutter, k, "fx.delay.flutter");
                     if k < p.bars {
                         b.hold("chords", "fx.delay.mix", k + 1, 0.22);
                         b.hold("chords", "fx.delay.feedback", k + 1, 0.35);
+                        b.hold("chords", "fx.delay.wow", k + 1, 0.0);
+                        b.hold("chords", "fx.delay.flutter", k + 1, 0.0);
                     }
                 }
             }
@@ -1563,7 +1571,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 high: -3.0,
                 high_freq: 5000.0
             }),
-            delay(0.75, 0.6, 0.45, 500.0),
+            crate::compose::sound::tape(
+                delay(0.75, 0.6, 0.45, 500.0),
+                crate::compose::sound::TAPE_MID,
+                0.65,
+            ),
         ],
         (Follow::None, lo),
     );

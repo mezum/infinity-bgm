@@ -1129,6 +1129,10 @@ fn break_fill(b: &mut Builder, p: &Plan) {
         b.hold("stab_loop", "filter.cutoff", a, 1800.0);
         b.hold("stab_loop", "fx.delay.feedback", a, 0.7);
         b.hold("stab_loop", "fx.delay.mix", a, 0.45);
+        // 頭のスタブ 1 発の残響だけテープ風に揺らす (リフのディレイは変えない。`drive` は途中から入れられないので無し)
+        let (wow, flutter) = crate::compose::sound::TAPE_WEAK;
+        b.hold("stab_loop", "fx.delay.wow", a, wow);
+        b.hold("stab_loop", "fx.delay.flutter", a, flutter);
         let r = crate::compose::riser(b, n - n / 2);
         b.put("riser", &r, h, 1);
         b.sweep("riser", "fx.phaser.freq", h, e - h, 400.0, 6000.0);
@@ -1139,6 +1143,8 @@ fn break_fill(b: &mut Builder, p: &Plan) {
             b.hold("rumble", "input", e, 1.0);
             b.hold("stab_loop", "fx.delay.feedback", e, STAB_FB);
             b.hold("stab_loop", "fx.delay.mix", e, STAB_MIX);
+            b.hold("stab_loop", "fx.delay.wow", e, 0.0);
+            b.hold("stab_loop", "fx.delay.flutter", e, 0.0);
         }
     }
 }

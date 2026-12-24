@@ -2318,6 +2318,20 @@ pub fn hp(f: f32) -> FxSpec {
     fx!(Eq { hp: f })
 }
 
+/// テープ風のディレイの揺れ (wow, flutter。ms)。1 回のこだまの音程の揺れが強 ±9・中 ±7・弱 ±5 セントほどで、
+/// 繰り返しを重ねても ±20 セントに収まる (調子外れに聞こえない深さ。docs/sound_issues_plan.md の P11)
+pub const TAPE_STRONG: (f32, f32) = (0.8, 0.04);
+pub const TAPE_MID: (f32, f32) = (0.6, 0.03);
+pub const TAPE_WEAK: (f32, f32) = (0.4, 0.02);
+
+/// ディレイをテープ風にする (揺れ + 録音の歪み)。`drive` はトラックのディレイの入力の大きさがそれぞれ違うので個別に決める
+pub fn tape(mut fx: FxSpec, (wow, flutter): (f32, f32), drive: f32) -> FxSpec {
+    if let FxSpec::Delay(d) = &mut fx {
+        (d.wow, d.flutter, d.drive) = (wow, flutter, drive);
+    }
+    fx
+}
+
 /// 楽器系の音源の部品: 付点 8 分のディレイ
 pub fn echo(mix: f32) -> FxSpec {
     fx!(Delay {

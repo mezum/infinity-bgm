@@ -1016,7 +1016,11 @@ fn break_echo(b: &mut Builder, p: &Plan) {
         0.0,
         vec![
             fx!(Eq { hp: 250.0 }),
-            delay(0.75, 0.5, 0.6, 300.0),
+            crate::compose::sound::tape(
+                delay(0.75, 0.5, 0.6, 300.0),
+                crate::compose::sound::TAPE_WEAK,
+                0.2,
+            ),
             // 返しなので残響だけ (ドライの 303 は `bass` が鳴らす)
             fx!(Reverb {
                 size: 0.8,

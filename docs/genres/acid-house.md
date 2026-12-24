@@ -461,3 +461,13 @@ docs/new_genres.md N3.10・N4.2・N5 #7 の案を出発点に、実装の値で�
 | lead2 | −20.4 → −19.2 | +0.1〜+2.0 |
 
 聴こえ方: ブレイクの 303 の返しは前のまま。鍵盤の和音と主旋律のこだまの間隔が揃う。
+
+## 17. テープディレイ (2026-12-24、#28)
+
+ブレイクの 303 の返し (`acid_echo`) のディレイをテープ風にした。強さは弱 (`wow` 0.4 ms・`flutter` 0.02 ms・`drive` 0.2)。部品と値の一覧は docs/sound_issues_plan.md の P11。時間・帰還・量・譜面・乱数は変えていない。
+
+- 根拠 (弱。**推測**): 当時 (Phuture など) の 303 にテープエコーを使ったという資料は見つからなかった。
+- 聴こえ方: パッドが抜けたブレイクで、303 の返しがわずかに揺れる。大きさは前と同じ。
+
+出典:
+- Sound On Sound「Vintage FX: Faking Tape Loop Echo」(遅れた音の高さをわずかに揺らす。検索の要約だけで読んだ) https://www.soundonsound.com/techniques/vintage-fx-faking-tape-loop-echo

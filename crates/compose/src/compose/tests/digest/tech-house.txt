@@ -5,7 +5,7 @@ chords b1f3c70cce53004e
 clap 00f54774c824613a
 crash c84e9d32fe24a2c2
 downlift 3e6ff882bd6eb609
-echo 39097e2a95372dd7
+echo 63470862d8895253
 gap_kick a2943d999c431699
 gap_snare 1ed6547e09f13c96
 hat 68a99674b2e61382
@@ -26,7 +26,7 @@ riser f028f813d4fd6699
 riser_short 10fbc2fae0dae301
 shaker c2d17c0610547773
 snare 62daa1b04bb526e2
-stab_loop 98b2424f9456bb87
+stab_loop 589b3a0eea0048aa
 verb_hall 47a7e376eb870c95
 verb_room 8cf8f291c3910294
 vox 5a581efdc8a5064c

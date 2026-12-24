@@ -367,3 +367,15 @@ docs/new_genres.md N10 の [N2] (Native Instruments の tech house の作例)・
 | vox | −7.9 → −7.5 | −0.8〜+1.3 |
 
 聴こえ方: フック・スタブ・主旋律のこだまが 1 本のディレイにまとまる。スタブが付点 8 分だった曲の一部は 8 分になる。 主旋律の残響の比は平均 2.2 dB 上がったままで、前より少し奥に聴こえる (聴いて湿りすぎなら `scale` の lead を下げる)。
+
+## 15. テープディレイ (2026-12-24、#28)
+
+ドロップのフック (`stab_loop`) のディレイを共有の `echo` から自前に戻し (`ShareDef::own`)、テープ風にした。強さは弱 (`wow` 0.4 ms・`flutter` 0.02 ms・`drive` 0.2)。
+時間・帰還・量は共有の前の値 (曲ごとの付点 8 分か 8 分・0.4・0.3)。部品と値の一覧は docs/sound_issues_plan.md の P11。
+
+- 根拠 (弱。**推測**): テックハウスのフックにテープエコーを使うという確かな資料は見つからなかった。
+- こだまの大きさ: 共有のバスでは幅 1.6 がこだまに掛からず小さくなっていたので、今の main より 2.5〜2.6 dB 大きい (共有の前と同じ作り)。曲全体の RMS・peak は変わらない。
+- 聴こえ方: フックのこだまが左右に広く、前より少し大きく、わずかに揺れる。
+
+出典:
+- Sound On Sound「Vintage FX: Faking Tape Loop Echo」(遅れた音の高さをわずかに揺らす。検索の要約だけで読んだ) https://www.soundonsound.com/techniques/vintage-fx-faking-tape-loop-echo
