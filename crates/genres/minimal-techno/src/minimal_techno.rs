@@ -503,7 +503,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 mid2_freq: 3500.0
             }),
             sidechain(5.0, 4.0, 2.0, 150.0),
-            delay(dt, 0.5, 0.35, 400.0),
+            crate::compose::sound::tape(
+                delay(dt, 0.5, 0.35, 400.0),
+                crate::compose::sound::TAPE_STRONG,
+                0.25,
+            ),
             fx!(Width { amount: 1.8 }),
         ],
         (Follow::Chord, 0),
@@ -574,7 +578,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         vec![
             presence(250.0),
             sidechain(3.0, 3.0, 5.0, 150.0),
-            delay(dt, 0.45, 0.35, 400.0),
+            crate::compose::sound::tape(
+                delay(dt, 0.45, 0.35, 400.0),
+                crate::compose::sound::TAPE_STRONG,
+                0.3,
+            ),
             fx!(Width { amount: 1.6 }),
         ],
         (Follow::None, lo),

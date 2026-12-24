@@ -1,7 +1,7 @@
 (head) 85a6c325b5e3aea3
 arp 31e2e336a48f9984
 bass 7cba2213d31e3c6c
-chords 459fee7715f6dda2
+chords edbbc09cc1a83d14
 clap 003a14f8ded86e75
 crash 4be67ba3a068c16b
 downlift 1c0170882e7d10e6
@@ -20,6 +20,6 @@ rev_crash 260621bac3f980a8
 rev_kick 0e9ff3151dada9ce
 riser_short 296b36bd2a394e79
 snare 711dcf54ac7e66b8
-stab_loop 923705777d02c901
+stab_loop 425e8ea30f1d5f57
 verb_hall 76292733bcd9e765
 verb_room a1fc649eb4afd2be

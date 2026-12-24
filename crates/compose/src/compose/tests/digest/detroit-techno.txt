@@ -2,7 +2,7 @@
 arp 36d8fd280c646774
 bass d20c4c27c8d6d7c4
 chime_down d662fc06e2020551
-chords 0e9fdb1cbc4e8eb2
+chords 2f015067c592810e
 clap c432e19c469c4ed1
 crash c4853d34971c9843
 downlift 46e8b4219f57af02
