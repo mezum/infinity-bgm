@@ -17,9 +17,9 @@ lead_click 89b40c353fbd2fb9
 lead_dbl 47ca038d4b41fa97
 lead_oct fe2c5bdc6be87a28
 lead_pluck 2f7995e6c6fd8733
-master 47e68d1eee5b4781
+master 377dce2be93be3d9
 ohat eca81752c901adff
-pad 8f3cd97ec5864286
+pad facc3fe1640d2c4e
 pad2 6f937b566934f5ac
 perc 35d43c168f10a98f
 rev_clap 3ccb920bf9c2ff7c
@@ -34,4 +34,5 @@ subdrop dddd8d2b1a96182e
 toms 2c99e2e5e98da874
 verb_hall 5a4f904b1590791c
 verb_room bc43c7ddc25deb6a
+verb_shim 64902bc518399688
 vox d72b73ba6cfc625c

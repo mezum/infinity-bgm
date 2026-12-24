@@ -7,7 +7,7 @@ chords 815f1e5ce198cae4
 clap ce2b8927221529dc
 crash 6bbc0c2402f77168
 downlift 0610f4ed14939719
-drip b9f194c3defc5b07
+drip 4b4c38bf56f623d1
 echo b8ec993af08873aa
 fall 788ac4d1d92ec99d
 gap_snare e416c442860af878
@@ -18,7 +18,7 @@ kick f4a1eb4c59294d2e
 kick_sc 1bf54f4dccf34649
 lead 96872887539ba3cd
 lead2 3f3c9c3110a01bd9
-master 7ffd13867a5caaab
+master f8d8dc3893d99989
 ohat 5fc9c73071e7f38d
 pad 95844857cda37de5
 pad2 70d946312ad70e79
@@ -29,9 +29,10 @@ rev_kick 8eebaa60fd8d436f
 riser 7d37e4967886a0ae
 riser_short 9749e367701c97ac
 snare 0ff0cfb12f325002
-sparkle 3a41735a0467811d
+sparkle 026c8b6e05fc20d7
 subdrop 85283778c9751ae9
 uplift 50d7dbcaaa0be396
 verb_hall b5e3a65added6096
 verb_room 2b8b263fbf23383b
+verb_shim 74aca72f495a1dcc
 vox 8cf73cbbc59ec80f

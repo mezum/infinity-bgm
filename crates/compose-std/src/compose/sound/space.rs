@@ -11,11 +11,12 @@
 //!   など。1 拍のエコーやチャイムの 1 小節の残響は音作りの一部)、元の音を減らすリバーブ (dry < 1)、同じ種類を 2 つ以上
 //!   挿したトラック、バスに挿したエフェクト。アルペジオ ([`OWN_ECHO`]) のディレイ。ジャンルの表 ([`ShareDef::own`])
 //! - 返りのダッキング ([`ShareDef::pump`]): 残響ごとキックで沈むパッドを共有に移すとき、同じダッキングをバスの返りにも掛ける
+//! - シマー ([`ShareDef::shimmer`]): 対象のトラックだけを別のホール ([`SHIMMER`]) へも送る (3 系統のホールに掛けると、同じバスのほかの音にも掛かる)
 //! - ジャンルの `SoundDef::share` が None なら何もしない (出力不変)
 
-use crate::compose::Plan;
+use crate::compose::{HOLD_EDGE, Part, Plan, Sec};
 use crate::fx::{FxSpec, ReverbAlgo};
-use crate::score::{Clip, Draft, Placement};
+use crate::score::{Clip, Curve, Draft, Envelope, Follow, Placement, Pos};
 
 /// 短い部屋 (Dattorro のプレート) のバス
 pub const ROOM: &str = "verb_room";
@@ -23,6 +24,8 @@ pub const ROOM: &str = "verb_room";
 pub const HALL: &str = "verb_hall";
 /// テンポ同期のディレイのバス
 pub const ECHO: &str = "echo";
+/// シマーのバス (ホールの帰還路で 1 オクターブ上を混ぜる。[`ShareDef::shimmer`])
+pub const SHIMMER: &str = "verb_shim";
 
 /// ジャンルごとの共有の空間 ([`super::SoundDef::share`])
 #[derive(Debug, Clone, serde::Deserialize)]
@@ -48,6 +51,10 @@ pub struct ShareDef {
     /// 0 なら掛けない。同じバスを通るほかのトラックの残響も沈む
     #[serde(default)]
     pub pump: f32,
+    /// シマー (docs/sound_issues_plan.md「P12」): 対象のトラックだけを、オクターブ上が積もるホール ([`SHIMMER`]) へも送る。
+    /// (トラック名, 送る量のトラックのリバーブの `mix` に対する倍率, 送るセクション。空なら曲全体)。元の音と 3 系統への送りは変えない
+    #[serde(default, deserialize_with = "crate::compose::leak::de")]
+    pub shimmer: &'static [(&'static str, f32, &'static [Part])],
 }
 
 impl ShareDef {
@@ -61,6 +68,7 @@ impl ShareDef {
         scale: &[],
         own: &[],
         pump: 0.0,
+        shimmer: &[],
     };
     /// ハウス: ホールを 1.8 秒に縮め (トラックの Freeverb は 1.2〜2.4 秒)、size 0.5 以上 (主旋律・鍵盤・パッド) をホールへ。
     /// 送る量は、曲の中の残響の比が前と揃うように: 同じ mix だと主旋律・鍵盤は 2 dB、クラップは 5 dB、スネア・歌メロは 3 dB ほど湿る。
@@ -201,8 +209,100 @@ fn size_map(bus: &str, from: f32, to: f32) -> impl Fn(f32) -> f32 {
 /// 作曲の最後 (`transition::throws` の後) に呼ぶ
 pub fn apply(s: &mut Draft, p: &Plan) {
     if let Some(d) = p.genre.sound.share {
+        // リバーブの mix を読むので、トラックのリバーブを外す前に
+        let bus = shimmer(s, d, &p.secs);
         share(s, d);
+        // 3 系統の後ろに足す (今ある送りの番号と足し合わせの順を変えない)
+        s.buses.extend(bus);
     }
+}
+
+/// [`ShareDef::shimmer`] の送る量のオートメーションを足して、バスを返す。セクションを指定したトラックは、その外で送る量を 0 にする
+/// (中で鳴った音の尾はそのまま減衰する)
+fn shimmer(s: &mut Draft, d: &ShareDef, secs: &[Sec]) -> Option<crate::score::Bus> {
+    let mut sends = vec![];
+    for &(name, k, parts) in d.shimmer {
+        let Some(t) = s.tracks.iter_mut().find(|t| t.name == name) else {
+            continue;
+        };
+        let Some(mix) = t.fx.iter().find_map(|f| match f {
+            FxSpec::Reverb(x) => Some(x.mix),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let amount = ((mix * k) as f64 * 1e4).round() as f32 / 1e4;
+        if !parts.is_empty() {
+            // 送るセクションの拍の範囲 (続くものはまとめる)
+            let mut spans: Vec<(f64, f64)> = vec![];
+            for x in secs.iter().filter(|x| parts.contains(&x.part)) {
+                let (a, e) = ((x.at - 1) as f64 * 4.0, (x.end() - 1) as f64 * 4.0);
+                match spans.last_mut() {
+                    Some(l) if l.1 == a => l.1 = e,
+                    _ => spans.push((a, e)),
+                }
+            }
+            if spans.is_empty() {
+                continue;
+            }
+            let mut pts = vec![(0.0, 0.0)];
+            for &(a, e) in &spans {
+                pts.extend([
+                    (a, 0.0),
+                    (a + HOLD_EDGE, amount),
+                    (e - HOLD_EDGE, amount),
+                    (e, 0.0),
+                ]);
+            }
+            // 曲頭から送るときは 0 の点が重なる
+            pts.dedup();
+            let clip = format!("{SHIMMER}_{name}_{amount}");
+            s.clips.entry(clip.clone()).or_insert_with(|| Clip {
+                pickup: 0.0,
+                notes: None,
+                env: Some(Envelope(pts)),
+                curve: Curve::Lin,
+            });
+            t.clips.push(Placement {
+                clip,
+                at: Pos::bar(1),
+                loops: 1,
+                ahead: 0.0,
+                transpose: 0,
+                octave: 0,
+                follow: Follow::None,
+                param: Some(format!("send.{SHIMMER}")),
+            });
+        }
+        sends.push(crate::score::Send {
+            track: name.into(),
+            amount,
+        });
+    }
+    (!sends.is_empty()).then(|| crate::score::Bus {
+        name: SHIMMER.into(),
+        volume: d.ret.1,
+        pan: 0.0,
+        fx: vec![FxSpec::Reverb(crate::fx::Reverb {
+            algo: ReverbAlgo::Hall,
+            size: d.hall,
+            // 上へ移った層が早く消えないように、damp は低く
+            damp: 0.2,
+            mix: 1.0,
+            dry: 0.0,
+            predelay: 30.0,
+            lowcut: 500.0,
+            highcut: 8000.0,
+            modulation: 0.5,
+            spread: SPREAD,
+            width: WIDTH,
+            shimmer: 0.4,
+            ..Default::default()
+        })],
+        from: vec![],
+        sends,
+        clips: vec![],
+    })
 }
 
 fn share(s: &mut Draft, d: &ShareDef) {
