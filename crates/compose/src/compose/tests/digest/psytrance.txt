@@ -37,4 +37,4 @@ tex 42933a00e77d2087
 verb_hall 7d092e1077345a0c
 verb_room 5f2bf4d21fbaa4b8
 vox 73a6fbb80cdb946f
-zap 2a8b49dad47308c0
+zap 0bf5710facc01c33

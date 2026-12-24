@@ -907,7 +907,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 high: -3.0,
                 high_freq: 6000.0
             }),
-            delay(0.75, 0.5, 0.3, 500.0),
+            crate::compose::sound::tape(
+                delay(0.75, 0.5, 0.3, 500.0),
+                crate::compose::sound::TAPE_WEAK,
+                0.6,
+            ),
         ],
         (Follow::None, 0),
     );
