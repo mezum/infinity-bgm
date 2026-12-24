@@ -596,7 +596,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid2_freq: 3500.0
             }),
             sidechain(5.0, 4.0, 2.0, 150.0),
-            delay(0.75, 0.4, 0.25, 400.0),
+            crate::compose::sound::tape(
+                delay(0.75, 0.4, 0.25, 400.0),
+                crate::compose::sound::TAPE_MID,
+                0.23,
+            ),
         ],
         (Follow::Chord, 0),
     );

@@ -1,7 +1,7 @@
 (head) ac504eeb4dd84d27
 bass 99bd0c1af4de7f0b
 chime_down 5a7ee00a0cc9f844
-chords 16d48a18c5b00afa
+chords 2bf981a12ac90477
 clap cf627cc59c466c8d
 crash 7e9ae22eca39cfd1
 downlift dbf11bf80209526c

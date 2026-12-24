@@ -255,9 +255,10 @@ pub const DEF: GenreDef = GenreDef {
             hall: &[],
         },
         // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)。
-        // パッドのリバーブは、後ろのダッキングで残響ごと沈むポンピングを保つため自前のまま
+        // パッドのリバーブは、後ろのダッキングで残響ごと沈むポンピングを保つため自前のまま。
+        // フックのディレイはテープ風 (揺れと歪み) なので自前
         share: Some(&crate::compose::sound::space::ShareDef {
-            own: &[("pad", "reverb")],
+            own: &[("pad", "reverb"), ("stab_loop", "delay")],
             ..crate::compose::sound::space::ShareDef::HOUSE
         }),
         ..SoundDef::DEFAULT
@@ -599,7 +600,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         vec![
             lead_eq,
             sidechain(3.0, 3.0, 5.0, 150.0),
-            delay(dt, 0.4, 0.3, 400.0),
+            crate::compose::sound::tape(
+                delay(dt, 0.4, 0.3, 400.0),
+                crate::compose::sound::TAPE_WEAK,
+                0.2,
+            ),
             fx!(Width { amount: 1.6 }),
         ],
         (Follow::None, lo),
