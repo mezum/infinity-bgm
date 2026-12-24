@@ -3041,11 +3041,45 @@ pub(super) struct Stems {
     pub(super) rms_db: f64,
 }
 
+/// 返りのダッキング (`ShareDef::pump`) のあるホールを、送るトラックごとの同じバスに分ける。返りの沈みはインサートでは表せず、外して
+/// 測ると、沈む分だけ多く送っているパッドの残響を実際より大きく数えるため。送り手が 1 つなので [`by_input`] がそのトラックに数え、
+/// リバーブもダッキングも線形なので、足すと元のバスの出力と同じ
+fn split_pumped(s: &Score) -> Score {
+    let mut x = s.clone();
+    for b in std::mem::take(&mut x.buses) {
+        if b.name == crate::compose::internals::sound::space::HALL
+            && b.fx.iter().any(|f| f.name() == "duck")
+        {
+            for snd in &b.sends {
+                let name = format!("{}_{}", b.name, snd.track);
+                let (from, to) = (format!("send.{}", b.name), format!("send.{name}"));
+                for t in x.tracks.iter_mut().filter(|t| t.name == snd.track) {
+                    for c in &mut t.clips {
+                        if c.param.as_ref() == Some(&from) {
+                            c.param = Some(to.clone());
+                        }
+                    }
+                }
+                let sends = vec![snd.clone()];
+                x.buses.push(crate::score::Bus {
+                    name,
+                    sends,
+                    ..b.clone()
+                });
+            }
+        } else {
+            x.buses.push(b);
+        }
+    }
+    x
+}
+
 /// 曲を `until` フレームまで描画し、トラックごとの寄与 (volume / pan 後・マスター前) を 10 ms ごとに解析する。
-/// 共有の空間のバスは [`inline_space`] でインサートに戻して描く (ギャップの尾のバスのオートメーションは外れる)
+/// 共有の空間のバスは [`inline_space`] でインサートに戻して描く (ギャップの尾のバスのオートメーションは外れる)。返りのダッキングの
+/// あるバスは [`split_pumped`] で送り手ごとに分ける
 pub(super) fn stems(s: &Score, until: Option<u64>) -> Stems {
     // 共有の空間 (段 7) はトラックのインサートに戻して、残響をそれぞれのトラックの寄与に数える
-    let s = &inline_space(s);
+    let s = &inline_space(&split_pumped(s));
 
     let mut r = crate::render::Renderer::new(s).unwrap();
     let meta = r.meta().clone();
