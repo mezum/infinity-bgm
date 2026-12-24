@@ -666,3 +666,9 @@ drive を +1.0、アンチクライマックスのスクリーチを +1.5 にし
 - [P4] melodigging: Euphoric Hardstyle https://www.melodigging.com/genre/euphoric-hardstyle
 - [P5] Harderstate フォーラム (検索の抜粋のみ) https://harderstate.com/general-sound-design-f66/confused-on-how-to-make-melodies-t18538.html
 - [P6] Premier Guitar: harmonic minor https://www.premierguitar.com/articles/20324-digging-deeper-inside-the-harmonic-minor-scale
+
+## 17. 残響の共有の見直し (2026-12-24、docs/node_graph.md 段 7)
+
+- パッド (`pad`) のリバーブを共有のホールから自前に戻した (ユーザーの決定「ジャンル特有の残響は自前にする」)。パッドは残響ごとキックで沈む作りで、共有すると返りがキックのダッキングの外に出る。1 拍の中の差が 5.5 → 1.9 dB、残響の比は 0.8 → 1.2 dB に変わっていた (seed 1・2・3)。
+- 戻した後は共有の前と同じ 5.9 dB・残響の比 0.5 dB (seed 1・2・3・42・20261210)。実際に動くリバーブは曲ごとに 1 本増える。
+- 聴こえ方: パッドがキックのたびに残響ごと引っ込んで戻る、拍のうねりがはっきりする。

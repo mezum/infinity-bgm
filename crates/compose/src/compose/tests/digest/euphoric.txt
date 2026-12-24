@@ -22,7 +22,7 @@ lead_wide 37804fc1ba838d3b
 master f3c3b2de69b41d35
 ohat 05c8f4c756384d57
 orch 9fdbbad081e375bd
-pad 7553384d54b0093a
+pad d98cd872676481a3
 pad2 28a6bb47fac56017
 perc b27b07e919e2f593
 rev_clap bd4b141a29b4ac2b
@@ -34,6 +34,6 @@ screech 7e17b6c9b9866c46
 snare a09317305267bf22
 subdrop af7c4608c16e9109
 uplift 5cb4a97c9a1919aa
-verb_hall 24c59ef008ffd896
+verb_hall 44dda5796ee0c32e
 verb_room 6afe2f89c0e2ee73
 vox 28e77eb350c7ed4d

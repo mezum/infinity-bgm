@@ -1132,16 +1132,19 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
   - `ShareDef::own` は、(トラック名, `reverb` か `delay`) の組で指したエフェクトを共有のバスへ替えず、トラックに自前のまま残す表
     (時間・大きさのオートメーションがジャンルの音作りになっているものなど)。下の表の「自前で残したもの」はこの `own` で、
     ほかに上の「替えないもの」と、`arp`・`pizz` のディレイ (下の追記) はどのジャンルでも残る。
+  - **共有の方針** (ユーザーの決定 2026-12-24): 全体の音質を整える残響だけを共有し、ジャンル特有の残響は自前にする。
+    ジャンル特有とみなすのは、残響ごとキックで沈むパッドなど、そのジャンルの音作りになっているもの。クラップ・スネアの部屋、主旋律・鍵盤の薄い
+    ホールは全体を整える側。synthwave の主旋律とサックスのホールは特徴だが、共有しても量がほとんど変わらないので「今のまま」(同日の決定)。
   - 値の欄: `STD`・`HOUSE` は `space.rs` の定数そのまま。「ジャンル用」は括弧の定数を土台にジャンルで変えたもの
     (返り = `ret`、ホール = `hall`、倍率 = `scale`、返りのダッキング = `pump`)。数は各 `docs/genres/<ジャンル>.md` の残響の共有の章にある
-    (eurobeat・uplifting・euphoric・rawstyle には章が無く、値は `STD`、前後は docs/sound_baseline.md 11 章)。
+    (eurobeat・uplifting・euphoric・rawstyle の前後は docs/sound_baseline.md 11 章)。
 
     | ジャンル | 使う値 | 自前で残したもの (`own`) |
     |---|---|---|
     | eurobeat | STD | なし |
-    | uplifting | STD | なし |
-    | euphoric | STD | なし |
-    | rawstyle | STD | なし |
+    | uplifting | STD | reverb: pad |
+    | euphoric | STD | reverb: pad |
+    | rawstyle | STD | reverb: pad |
     | french-house | HOUSE | なし |
     | acid-house | ジャンル用 (HOUSE、返りのダッキング) | delay: acid_echo |
     | deep-house | ジャンル用 (HOUSE、返りのダッキング) | delay: chords |
@@ -1160,7 +1163,7 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
     | hard-techno | ジャンル用 (STD、倍率、返りのダッキング) | delay: stab_loop |
     | j-core | ジャンル用 (STD、倍率) | delay: keys_arp / reverb: pad |
     | melodic-dubstep | ジャンル用 (STD、返り・倍率) | delay: chords・siren / reverb: pad・wall |
-    | minimal-techno | ジャンル用 (STD、返り・倍率) | delay: stab_loop・chords |
+    | minimal-techno | ジャンル用 (STD、返り・倍率) | delay: stab_loop・chords / reverb: pad |
     | peak-time | ジャンル用 (STD、返り・倍率) | delay: stab_loop・chords・bass / reverb: pad |
     | prog-house | ジャンル用 (STD、倍率、返りのダッキング) | なし |
     | psytrance | ジャンル用 (STD、倍率) | delay: chords・tex・zap・perc / reverb: pad |
@@ -1242,6 +1245,20 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
       (`split_pumped`。リバーブもダッキングも線形なので、足すと元のバスと同じ)。基準の値は変えていない。
     - `prune_buses` (トラックを抜いて描く検査) は、外したエフェクトのオートメーションも外す (キックを抜くと返りのダッキングが外れ、
       深さのオートメーションだけが残ってエラーになった)。
+
+  - **パッドを自前に戻した 4 ジャンル** (2026-12-24。ユーザーの決定「自前の残響に戻す」): uplifting・euphoric・rawstyle・minimal-techno の `pad` の
+    リバーブを `own` にした。この 4 つは返りのダッキングを作る前に共有したので、返りがキックのダッキングの外に出たまま、パッドの沈みが
+    3〜3.6 dB 浅くなっていた (共有した時は測っていなかった)。戻すとパッドのエフェクトの並びは共有の前と同じになる。実際に動くリバーブは曲ごとに 1 本増える。
+    `sound_chains` は送り手ごとに数えるので、検査の上の本数は変わらない。
+
+    | ジャンル | 1 拍の中の差 前 → 共有 (dB、3 曲) | 残響の比 前 → 共有 (dB、3 曲) | 自前に戻した後の 1 拍の中の差・残響の比 (dB、5 曲。前と同じ) |
+    |---|---|---|---|
+    | uplifting | 6.6 → 3.1 | 1.4 → −1.9 | 6.4・1.9 |
+    | euphoric | 5.7 → 2.3 | 3.4 → 0.4 | 5.6・3.5 |
+    | rawstyle | 5.5 → 1.9 | 0.8 → 1.2 | 5.9・0.5 |
+    | minimal-techno | 5.1 → 2.1 | 0.8 → 0.5 | 5.1・1.6 |
+
+    測り方は「返りのダッキング」と同じ (3 曲は seed 1・2・3)。同じ 3 曲で、共有のまま残した trap のパッドは 1.7 → 1.0 dB、eurobeat は 2.7 → 2.0 dB。
 
 ### 9.3 ダイジェストの扱い
 

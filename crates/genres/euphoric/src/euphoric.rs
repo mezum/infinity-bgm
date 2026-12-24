@@ -262,7 +262,11 @@ pub const DEF: GenreDef = GenreDef {
             hall: &[],
         },
         // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)
-        share: Some(&crate::compose::sound::space::ShareDef::STD),
+        share: Some(&crate::compose::sound::space::ShareDef {
+            // パッドは残響ごとキックで沈むので自前 (ユーザーの決定 2026-12-24: ジャンル特有の残響は自前にする)
+            own: &[("pad", "reverb")],
+            ..crate::compose::sound::space::ShareDef::STD
+        }),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {

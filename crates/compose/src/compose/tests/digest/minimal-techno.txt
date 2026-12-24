@@ -13,7 +13,7 @@ lead f836ab8395c3f9d5
 lead2 d0e2665a6fc56a42
 master 11c1ee8609a16510
 ohat 4a0a267681133418
-pad 417cc49ddd125a9a
+pad 6ace6abc3007d216
 perc c2e6b63b2f0cb6b7
 rev_clap c00679804eee5ec6
 rev_crash 260621bac3f980a8
@@ -21,5 +21,5 @@ rev_kick 0e9ff3151dada9ce
 riser_short 296b36bd2a394e79
 snare 711dcf54ac7e66b8
 stab_loop 5e2c096b1236f5b5
-verb_hall 76292733bcd9e765
+verb_hall 2e5789b5b1db9a09
 verb_room a1fc649eb4afd2be

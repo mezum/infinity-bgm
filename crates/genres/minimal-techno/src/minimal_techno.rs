@@ -250,7 +250,12 @@ pub const DEF: GenreDef = GenreDef {
                 ("lead2", 1.0, 0.85),
                 ("perc", 1.0, 0.87),
             ],
-            own: &[("stab_loop", "delay"), ("chords", "delay")],
+            // パッドは残響ごとキックで沈むので自前 (ユーザーの決定 2026-12-24: ジャンル特有の残響は自前にする)
+            own: &[
+                ("pad", "reverb"),
+                ("stab_loop", "delay"),
+                ("chords", "delay"),
+            ],
             ..crate::compose::sound::space::ShareDef::STD
         }),
         ..SoundDef::DEFAULT
