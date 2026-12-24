@@ -52,6 +52,8 @@ pub const DEF: GenreDef = GenreDef {
     ],
     feel_energy: 0.5,
     theme: crate::compose::melody::ThemeDef {
+        // 頭のルートは置き換えない (ビルドで鍵盤が vox に埋もれる曲が出て `lead_stands_out` に掛かる。docs/melody.md 6.23)
+        off_root: 0.0,
         style: &EDM,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,

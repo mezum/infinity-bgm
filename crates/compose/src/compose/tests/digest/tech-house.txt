@@ -1,4 +1,4 @@
-(head) 9271da2f0b281da4
+(head) 7af63aff7b213ba9
 bass b68a830e45b39c88
 chime_down ada5d9c568bd0d84
 chords b1f3c70cce53004e
@@ -11,8 +11,8 @@ gap_snare 1ed6547e09f13c96
 hat 68a99674b2e61382
 impact 0300e9eeccfe2aea
 kick 85d403629411070e
-lead 46a6586c75081c28
-lead2 a33ff45efd9312fd
+lead b3060d96e0e1aca4
+lead2 e02c94789251dd8e
 master 0cac8477add4e855
 ohat 68cf3d7fdfcad6f6
 pad 7cfe1719c4be4195
@@ -29,4 +29,4 @@ snare 62daa1b04bb526e2
 stab_loop db115defd0915be1
 verb_hall 90036ce4bf84818d
 verb_room 8cf8f291c3910294
-vox 5a581efdc8a5064c
+vox ab18e59e4ed8d8fc

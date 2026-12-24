@@ -351,3 +351,7 @@ main を取り込んだ後 (2026-12-16):
 
 - KVR の投稿「What kind of drums used in trance?」(909 と 808 が定番。フォーラムの投稿、検索の要約で読んだ) https://www.kvraudio.com/forum/viewtopic.php?p=708839
 - Wikipedia「Roland TR-909」(録音なのは金物だけで、本物のシンバルを 6 bit で録った。ほかの部品はアナログの合成) https://en.wikipedia.org/wiki/Roland_TR-909
+
+## 17. 主題の出だし (2026-12-24)
+
+主題が休符のあとから入る曲を 25% ほどにした (前は 0)。頭のルートの置き換えも掛かる。決まりと数は ../melody.md 6.23。

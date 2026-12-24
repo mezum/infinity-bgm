@@ -109,6 +109,8 @@ const SONG: GenreDef = GenreDef {
     // 中くらいのテンポで流す曲 (勢いは少し低め)
     feel_energy: -0.3,
     theme: crate::compose::melody::ThemeDef {
+        // 半分ほどの曲は休符のあとから入る (docs/melody.md 6.23)
+        rest_in: 0.7,
         style: &SYNTHWAVE,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,

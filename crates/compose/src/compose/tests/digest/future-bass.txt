@@ -3,7 +3,7 @@ arp 990b9457feca9cb8
 bass 7fe6bc0f33ccef9d
 bass_hi 492ed869d41675f7
 chime_down ee14a01f96514272
-chords 815f1e5ce198cae4
+chords 06322724e9009f4a
 clap ce2b8927221529dc
 crash 6bbc0c2402f77168
 downlift 0610f4ed14939719
@@ -13,11 +13,11 @@ fall 788ac4d1d92ec99d
 gap_snare e416c442860af878
 hat 29fd45a2ddba2a5d
 impact 435b4dd3fbd21ad0
-keys db0db1cbcc83c18e
+keys 22e8c44cdb99a726
 kick f4a1eb4c59294d2e
 kick_sc 1bf54f4dccf34649
-lead 96872887539ba3cd
-lead2 3f3c9c3110a01bd9
+lead 1bc3821c07b64008
+lead2 5675a0b87e45bc93
 master f8d8dc3893d99989
 ohat 5fc9c73071e7f38d
 pad 95844857cda37de5
@@ -35,4 +35,4 @@ uplift 50d7dbcaaa0be396
 verb_hall b5e3a65added6096
 verb_room 2b8b263fbf23383b
 verb_shim 74aca72f495a1dcc
-vox 8cf73cbbc59ec80f
+vox 5b8e8a75eb95b61e

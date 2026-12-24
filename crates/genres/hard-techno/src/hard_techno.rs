@@ -51,6 +51,8 @@ pub const DEF: GenreDef = GenreDef {
     themes: &[],
     feel_energy: 0.6,
     theme: crate::compose::melody::ThemeDef {
+        // 頭のルートは置き換えない (4 度以上の動きが少ないジャンルで、`melody_quality` の下限を割る。docs/melody.md 6.23)
+        off_root: 0.0,
         style: &HARD,
         mid: crate::compose::melody::CAD_HALF,
         end: crate::compose::melody::CAD_TONIC,
