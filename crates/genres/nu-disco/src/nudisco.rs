@@ -323,9 +323,10 @@ pub const DEF: GenreDef = GenreDef {
         step: STEP,
         // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)。
         // リフの付点 8 分は自前のまま (主旋律が 8 分の曲で崩れる)。
-        // パッドのリバーブは、後ろのダッキングで残響ごと沈むポンピングを保つため自前のまま
         share: Some(&crate::compose::sound::space::ShareDef {
-            own: &[("stab_loop", "delay"), ("pad", "reverb")],
+            own: &[("stab_loop", "delay")],
+            // 残響ごと沈むパッドも共有に (返りのダッキング)
+            pump: 1.25,
             ..crate::compose::sound::space::ShareDef::HOUSE
         }),
         ..SoundDef::DEFAULT

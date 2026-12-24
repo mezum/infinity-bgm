@@ -10,6 +10,7 @@
 //! - 替えないもの: バスへ全部送っているトラック (オケヒの層)、変わり目の FX のトラック (ライザー・チャイム・インパクト
 //!   など。1 拍のエコーやチャイムの 1 小節の残響は音作りの一部)、元の音を減らすリバーブ (dry < 1)、同じ種類を 2 つ以上
 //!   挿したトラック、バスに挿したエフェクト。アルペジオ ([`OWN_ECHO`]) のディレイ。ジャンルの表 ([`ShareDef::own`])
+//! - 返りのダッキング ([`ShareDef::pump`]): 残響ごとキックで沈むパッドを共有に移すとき、同じダッキングをバスの返りにも掛ける
 //! - ジャンルの `SoundDef::share` が None なら何もしない (出力不変)
 
 use crate::compose::Plan;
@@ -42,6 +43,11 @@ pub struct ShareDef {
     /// 自前のまま残すトラックのエフェクト (トラック名, `reverb` か `delay`)。時間・大きさのオートメーションがジャンルの音作りのもの
     #[serde(default, deserialize_with = "crate::compose::leak::de")]
     pub own: &'static [(&'static str, &'static str)],
+    /// 返りのダッキング: パッドのリバーブの後ろにあるキックのダッキング (残響ごと拍で沈める) を、共有のリバーブの返りにも同じ形で
+    /// 掛ける。値はパッドの送りの倍率 ([`ShareDef::scale`] の代わり。返りが沈み、送りもダッキングの後なので、その分多く送る)。
+    /// 0 なら掛けない。同じバスを通るほかのトラックの残響も沈む
+    #[serde(default)]
+    pub pump: f32,
 }
 
 impl ShareDef {
@@ -54,6 +60,7 @@ impl ShareDef {
         ret: (0.89, 0.7),
         scale: &[],
         own: &[],
+        pump: 0.0,
     };
     /// ハウス: ホールを 1.8 秒に縮め (トラックの Freeverb は 1.2〜2.4 秒)、size 0.5 以上 (主旋律・鍵盤・パッド) をホールへ。
     /// 送る量は、曲の中の残響の比が前と揃うように: 同じ mix だと主旋律・鍵盤は 2 dB、クラップは 5 dB、スネア・歌メロは 3 dB ほど湿る。
@@ -233,12 +240,15 @@ fn share(s: &mut Draft, d: &ShareDef) {
     // (バス, トラック, 量)・(バス, 配置)
     let mut sends: Vec<(&str, String, f32)> = vec![];
     let mut lanes: Vec<(&str, Placement)> = vec![];
+    // 返りのダッキング (バス, パッドのダッキング)
+    let mut pump: Option<(&str, FxSpec)> = None;
     for ti in 0..s.tracks.len() {
         let t = &s.tracks[ti];
         if skip.contains(&t.name) {
             continue;
         }
         let k = d.scale.iter().find(|x| x.0 == t.name);
+        let pumped = d.pump > 0.0 && t.name == "pad";
         // (チェーンの番号, バス, 量の倍率, トラックの値, バスの値 (size か feedback))
         let mut moves: Vec<(usize, &str, f32, f32, f32)> = vec![];
         for (i, f) in t.fx.iter().enumerate() {
@@ -249,7 +259,18 @@ fn share(s: &mut Draft, d: &ShareDef) {
                     } else {
                         (HALL, d.hall)
                     };
-                    moves.push((i, bus, k.map_or(1.0, |x| x.1), x.size, v));
+                    let amt = if pumped {
+                        d.pump
+                    } else {
+                        k.map_or(1.0, |x| x.1)
+                    };
+                    moves.push((i, bus, amt, x.size, v));
+                    if pumped && let Some(f) = t.fx[i..].iter().find(|f| f.name() == "duck") {
+                        pump = Some((bus, f.clone()));
+                        // 深さのオートメーション (キックが戻るビルドで少しずつ深く) も
+                        let depth = |c: &&Placement| c.param.as_deref() == Some("fx.duck.depth");
+                        lanes.extend(t.clips.iter().filter(depth).map(|c| (bus, c.clone())));
+                    }
                 }
                 FxSpec::Delay(x) if echo_ok(t) => {
                     let fb = src.as_ref().map_or(x.feedback, |s| s.1.feedback);
@@ -366,7 +387,9 @@ fn share(s: &mut Draft, d: &ShareDef) {
                 _ => 1.0,
             },
             pan: 0.0,
-            fx: vec![bus_fx(bus, d, &echo_from)],
+            fx: std::iter::once(bus_fx(bus, d, &echo_from))
+                .chain(pump.iter().filter(|x| x.0 == bus).map(|x| x.1.clone()))
+                .collect(),
             from: vec![],
             sends: mine
                 .iter()
@@ -440,6 +463,33 @@ mod tests {
         let e = &s.clips[&lane.clip].env.as_ref().unwrap().0;
         assert!((0.15..0.25).contains(&e[1].1), "{e:?}");
         s.validate().unwrap();
+    }
+
+    /// `pump`: パッドの後ろのダッキングが、深さのオートメーションごとホールの返りにも掛かる (パッドの元の音のダッキングは残る)
+    #[test]
+    fn pump_ducks_return() {
+        let mut s = Draft::from_yaml(
+            "title: t\ngenre: pianohouse\nbars: 8\ntempo: [{ at: 1, bpm: 120 }]\nkey: [{ at: 1, root: C, scale: major }]\n\
+             clips: { n: { notes: \"1\" }, g: { env: 0=0.2 4=0.5 } }\ntracks:\n\
+             - { name: kick, inst: { type: drum, kind: kick }, clips: [{ clip: n, at: 1 }] }\n\
+             - { name: pad, inst: { type: synth }, fx: [{ type: reverb, size: 0.8, mix: 0.2 }, { type: duck, source: kick, depth: 0.5, release: 0.9 }], clips: [{ clip: n, at: 1 }, { clip: g, at: 3, param: fx.duck.depth }] }\n",
+        )
+        .unwrap();
+        let d = ShareDef {
+            pump: 1.5,
+            ..ShareDef::STD
+        };
+        share(&mut s, &d);
+        let b = &s.buses[0];
+        assert_eq!((b.name.as_str(), b.sends[0].amount), (HALL, 0.3));
+        assert_eq!(b.fx[1], s.tracks[1].fx[0]);
+        assert_eq!(b.fx[1].name(), "duck");
+        assert_eq!(b.clips, s.tracks[1].clips[1..]);
+        s.validate().unwrap();
+        // キックを抜いて描く検査: ダッキングと一緒に深さのオートメーションも外れる
+        s.tracks.remove(0);
+        s.prune_buses();
+        assert_eq!((s.buses[0].fx.len(), s.buses[0].clips.len()), (1, 0));
     }
 
     /// `own` のトラックは、書いた種類だけ自前のまま残る

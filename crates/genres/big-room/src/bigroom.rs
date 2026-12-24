@@ -928,10 +928,11 @@ pub static EDM: Style = Style {
 /// 残響の共有で自前に残すもの: ビルドの最後のクラップ ([`build_clap`]) とビルドの旋律 ([`build_vox`]) のリバーブ。大きさ・返り・
 /// プリディレイをその 1 か所だけ大きく動かすので、バスに移すと部屋を使うほかのトラックの残響まで動く。`stab_hall` (dry 0) は共通の決まりで残る
 /// `scale` は前のトラックのリバーブと残響の大きさを揃える倍率 (クラップ・スネアのような短い打音と、速いテンポのリード・鍵盤は、同じ量だと共有の方が 2〜5 dB 大きい)
-/// パッドのリバーブは後ろのダッキングで残響ごと沈むので、`own` で自前に残す (共有すると尾が沈まない)
 const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::space::ShareDef {
     scale: &[("snare", 0.72, 1.0), ("chords", 1.0, 1.45)],
-    own: &[("pad", "reverb"), ("clap", "reverb"), ("vox", "reverb")],
+    own: &[("clap", "reverb"), ("vox", "reverb")],
+    // 残響ごと沈むパッドも共有に (返りのダッキング)
+    pump: 1.6,
     ..crate::compose::sound::space::ShareDef::STD
 };
 

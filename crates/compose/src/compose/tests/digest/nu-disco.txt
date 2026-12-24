@@ -21,7 +21,7 @@ lead_pluck bd4035b448736337
 master a7f1c7bc3e3e1a27
 ohat 95e0d64fac4057fd
 orch 4b2d96d683136e52
-pad c4cb29e12bb53f44
+pad 9a31986e5b4ad97a
 pad2 994ac77668b4e886
 perc 857f48bf17879089
 rev_clap 1b16f502d223b477
@@ -30,5 +30,5 @@ rev_kick f79789c832d2445d
 riser_short 2ad636716069842b
 snare f46b8774c448867c
 stab_loop 79e38416f0b7fda5
-verb_hall 8d9619d9e6a90192
+verb_hall 8d125f59c6bab57a
 verb_room 02f9e843ed652c16

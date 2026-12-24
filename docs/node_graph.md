@@ -1133,7 +1133,7 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
     (時間・大きさのオートメーションがジャンルの音作りになっているものなど)。下の表の「自前で残したもの」はこの `own` で、
     ほかに上の「替えないもの」と、`arp`・`pizz` のディレイ (下の追記) はどのジャンルでも残る。
   - 値の欄: `STD`・`HOUSE` は `space.rs` の定数そのまま。「ジャンル用」は括弧の定数を土台にジャンルで変えたもの
-    (返り = `ret`、ホール = `hall`、倍率 = `scale`)。数は各 `docs/genres/<ジャンル>.md` の残響の共有の章にある
+    (返り = `ret`、ホール = `hall`、倍率 = `scale`、返りのダッキング = `pump`)。数は各 `docs/genres/<ジャンル>.md` の残響の共有の章にある
     (eurobeat・uplifting・euphoric・rawstyle には章が無く、値は `STD`、前後は docs/sound_baseline.md 11 章)。
 
     | ジャンル | 使う値 | 自前で残したもの (`own`) |
@@ -1143,26 +1143,26 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
     | euphoric | STD | なし |
     | rawstyle | STD | なし |
     | french-house | HOUSE | なし |
-    | acid-house | ジャンル用 (HOUSE) | delay: acid_echo / reverb: pad |
-    | deep-house | ジャンル用 (HOUSE) | delay: chords / reverb: pad |
-    | nu-disco | ジャンル用 (HOUSE) | delay: stab_loop / reverb: pad |
-    | piano-house | ジャンル用 (HOUSE、倍率) | delay: stab_loop・bass / reverb: pad |
-    | tech-house | ジャンル用 (HOUSE) | reverb: pad |
-    | acid-techno | ジャンル用 (STD、返り・倍率) | delay: acid_main・chords / reverb: pad |
-    | big-room | ジャンル用 (STD、倍率) | reverb: pad・clap・vox |
+    | acid-house | ジャンル用 (HOUSE、返りのダッキング) | delay: acid_echo |
+    | deep-house | ジャンル用 (HOUSE、返りのダッキング) | delay: chords |
+    | nu-disco | ジャンル用 (HOUSE、返りのダッキング) | delay: stab_loop |
+    | piano-house | ジャンル用 (HOUSE、倍率、返りのダッキング) | delay: stab_loop・bass |
+    | tech-house | ジャンル用 (HOUSE、返りのダッキング) | delay: stab_loop |
+    | acid-techno | ジャンル用 (STD、返り・倍率、返りのダッキング) | delay: acid_main・chords |
+    | big-room | ジャンル用 (STD、倍率、返りのダッキング) | reverb: clap・vox |
     | breakbeat-hardcore | ジャンル用 (STD、倍率) | reverb: pad |
-    | detroit-techno | ジャンル用 (STD、返り・倍率) | delay: chords / reverb: pad |
+    | detroit-techno | ジャンル用 (STD、返り・倍率、返りのダッキング) | delay: chords |
     | electro-house | ジャンル用 (STD、ホール・倍率) | なし |
     | future-bass | ジャンル用 (STD、返り・倍率) | なし |
     | future-house | ジャンル用 (STD、ホール・倍率) | delay: lead・perc / reverb: pad |
     | gabber | ジャンル用 (STD、倍率) | reverb: pad |
     | happy-hardcore | ジャンル用 (STD、倍率) | reverb: pad |
-    | hard-techno | ジャンル用 (STD、倍率) | delay: stab_loop / reverb: pad |
+    | hard-techno | ジャンル用 (STD、倍率、返りのダッキング) | delay: stab_loop |
     | j-core | ジャンル用 (STD、倍率) | delay: keys_arp / reverb: pad |
     | melodic-dubstep | ジャンル用 (STD、返り・倍率) | delay: chords・siren / reverb: pad・wall |
     | minimal-techno | ジャンル用 (STD、返り・倍率) | delay: stab_loop・chords |
     | peak-time | ジャンル用 (STD、返り・倍率) | delay: stab_loop・chords・bass / reverb: pad |
-    | prog-house | ジャンル用 (STD、倍率) | reverb: pad |
+    | prog-house | ジャンル用 (STD、倍率、返りのダッキング) | なし |
     | psytrance | ジャンル用 (STD、倍率) | delay: chords・tex・zap・perc / reverb: pad |
     | synthwave | ジャンル用 (STD、返り・倍率) | delay: stab_loop / reverb: pad |
     | trap | ジャンル用 (STD、返り・倍率) | なし |
@@ -1189,6 +1189,59 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
   - 追記 (2026-12-19。ユーザーの決定「アルペジオだけ自前に戻す」): `arp` と、その層の `pizz` (uplifting。ヴァースで arp のノートを写す) は
     ディレイを段 7 の前と同じ自前のもの (時間・帰還・mix・時間のオートメーション) のまま残し、`echo` へは送らない (`space.rs` の `OWN_ECHO`)。リバーブは共有のまま。
     上の表の `echo` の列の arp・pizz は外れる。
+  - **返りのダッキング** (2026-12-24。ユーザーの決定「作る」): パッドはリバーブの後ろにキックのダッキングがあり、残響ごと拍で沈む。共有すると返りが
+    ダッキングの外に出て沈みが浅くなるので、20 ジャンルで自前に残していた。`ShareDef::pump` を足し、10 ジャンルのパッドを共有へ移した。
+    - 作り: パッドの後ろの `duck` (検出元・深さ・戻り、深さのオートメーションも) を、共有のホールのリバーブの後にもそのまま挿す。`pump` の値は
+      パッドの送りの倍率 (返りが沈み、送りもダッキングの後なので、その分多く送る)。0 なら掛けない。部品・プラグインは足していない。
+    - 比べた形 (future-house の 5 曲の平均。自前のままは 1 拍の中の差 5.7 dB・残響の比 1.6 dB):
+
+      | 形 | 1 拍の中の差 (dB) | 残響の比 (dB) | リバーブの本数 | ほかの音 |
+      |---|---|---|---|---|
+      | 共有するだけ | 2.7 | −1.5 | 1 本減る | 変わらない |
+      | パッド用の「沈むホール」を別のバスに | 5.7 | 1.3 | **減らない** (自前の 1 本がバスの 1 本に替わるだけ) | 変わらない |
+      | 元の音のダッキングを 1.6 倍深く、送り 1.42 倍 | 2.3 | 1.6 | 1 本減る | 変わらない |
+      | 返り全体を沈める、送り 1.5 倍 (**選んだ**) | 5.7 | 1.3 | 1 本減る | 同じホールの残響も沈む |
+
+      「沈むホール」は、20 ジャンル × 5 曲のどれでも、同じ形で沈む残響がパッドだけなので本数が変わらない (melodic-dubstep の `wall`、big-room の
+      `stab_hall`、テクノのランブルも残響ごと沈むが、深さと戻りがパッドと違うので相乗りできない)。
+    - 移す目安: パッドの 1 拍の中の差と残響の比が自前のときと ±0.5 dB、かつ同じホールを通るどのトラックも、残響込みの音の 1 拍の中の差の変化が
+      5 曲の平均で 1 dB 以内 (1 dB は聴き分けられるかどうかの境として置いた値 [推測])。8 ジャンルは長く伸ばす `vox`・サックスや主役のリフが
+      1 dB を超えて揺れるので、自前のまま残した。breakbeat-hardcore と melodic-dubstep は
+      目安には入るが、主旋律の聞き取りやすさの検査 (`lead_stands_out`) の下限を 0.05 dB 以内で割るので、これも自前のまま (基準は変えていない)。
+    - ほかのトラックの送りは増やしていない。キックのある所で残響が平均 1 dB 前後 (主旋律で 0.7〜1.6 dB) 減り、ブレイクなどキックの無い所は変わらない。
+      増やして平均を揃えると、逆にブレイクの残響が増える。
+    - 測り方 (一時のテスト。コミットしていない): seed 1・2・3・42・20261210。バスを送り手ごとに分け、トラックごとに元の音と残響を別々に描く
+      (マスターの前)。1 拍の中の差は、キックとそのトラックの両方が鳴る小節の拍を 16 に分けてエネルギーを平均した形の、最大と最小の差。
+      残響の比は曲全体の残響 / 元の音。
+
+    | ジャンル | パッド (`pump`) | パッドの 1 拍の中の差 前 → 後 (dB) | パッドの残響の比 前 → 後 (dB) | 同じホールの音の 1 拍の中の差 前 → 後 (dB。自前のままの行は 1 dB を超えたもの) | リバーブの本数 (曲ごと) |
+    |---|---|---|---|---|---|
+    | acid-house | 移した (1.5) | 4.6 → 4.4 | −2.1 → −2.1 | `lead` 6.8 → 6.6 | 4〜5 → 3〜4 |
+    | deep-house | 移した (1.5) | 3.8 → 3.6 | −0.3 → −0.3 | `lead` 2.5 → 2.6 | 3〜4 → 2〜3 |
+    | nu-disco | 移した (1.25) | 4.9 → 4.8 | −3.8 → −3.8 | `keys` 4.9 → 4.9、`lead` 2.6 → 2.9 | 3〜4 → 2〜3 |
+    | piano-house | 移した (1.35) | 4.1 → 4.0 | −1.7 → −1.7 | `lead` 3.4 → 3.8、`lead_alt` 2.8 → 2.5、`vox` 1.8 → 1.9 | 4〜5 → 3〜4 |
+    | tech-house | 移した (1.55) | 4.3 → 4.2 | −1.1 → −1.2 | `lead` 4.6 → 4.6、`vox` 0.8 → 1.3 | 4〜5 → 3〜4 |
+    | prog-house | 移した (1.5) | 5.5 → 5.5 | 1.6 → 1.4 | `keys` 2.9 → 2.5、`lead` 1.1 → 1.9、`vox` 1.6 → 1.4 | 3〜5 → 2〜4 |
+    | acid-techno | 移した (1.4) | 4.8 → 4.8 | 0.5 → 0.7 | `lead` 3.1 → 3.0 | 4〜5 → 3〜4 |
+    | detroit-techno | 移した (1.45) | 4.3 → 4.1 | 0.1 → 0.3 | `lead` 11.7 → 12.2 | 3 → 2 |
+    | hard-techno | 移した (1.25) | 6.3 → 6.1 | 0.1 → 0.2 | `keys` 4.6 → 4.2、`lead` 4.9 → 5.0 | 5〜6 → 4〜5 |
+    | big-room | 移した (1.6) | 7.1 → 6.8 | 1.5 → 1.4 | `keys` 2.0 → 2.2、`lead` 1.8 → 2.3 | 6〜7 → 5〜6 |
+    | breakbeat-hardcore | 自前のまま (検査の下限を割る。試した値 1.45) | 2.0 → 2.0 | 1.9 → 2.0 | `keys` 2.2 → 1.9、`lead` 1.9 → 1.8、`vox` 1.2 → 1.2 | 4〜5 のまま |
+    | melodic-dubstep | 自前のまま (検査の下限を割る。試した値 1.25) | 1.2 → 1.1 | 0.6 → 0.7 | `keys` 8.4 → 8.3、`lead` 1.0 → 1.0 | 5〜6 のまま |
+    | future-house | 自前のまま | 5.7 → 5.7 | — | **`vox` 0.7 → 1.8** | 4〜5 のまま |
+    | gabber | 自前のまま | 6.1 → 6.2 | — | **`lead` 0.7 → 2.2** | 4〜5 のまま |
+    | happy-hardcore | 自前のまま | 5.2 → 5.2 | — | **`vox` 0.9 → 2.5** | 4〜5 のまま |
+    | j-core | 自前のまま | 4.8 → 5.1 | — | **`vox` 0.6 → 1.6** | 4〜5 のまま |
+    | peak-time | 自前のまま | 4.6 → 4.6 | — | **`keys` 4.5 → 3.4、`stab_loop` 8.5 → 10.5** | 5〜6 のまま |
+    | psytrance | 自前のまま | 4.8 → 4.7 | — | **`vox` 1.1 → 2.8** | 3〜5 のまま |
+    | synthwave | 自前のまま | 3.9 → 3.5 | — | **`sax` 4.0 → 5.1** | 4〜5 のまま |
+    | uk-hardcore | 自前のまま | 5.4 → 5.4 | — | **`vox` 0.7 → 1.9** | 4〜5 のまま |
+
+    - 検査の側: 返りの沈みはインサートに戻しても表せない (`inline_space` では外れる)。外して測ると、沈む分だけ多く送っているパッドの残響を
+      実際より大きく数えるので、トラックごとの寄与を測る `stems` は、返りのダッキングのあるホールを送り手ごとの同じバスに分けて描く
+      (`split_pumped`。リバーブもダッキングも線形なので、足すと元のバスと同じ)。基準の値は変えていない。
+    - `prune_buses` (トラックを抜いて描く検査) は、外したエフェクトのオートメーションも外す (キックを抜くと返りのダッキングが外れ、
+      深さのオートメーションだけが残ってエラーになった)。
 
 ### 9.3 ダイジェストの扱い
 

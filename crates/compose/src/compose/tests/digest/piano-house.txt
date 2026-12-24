@@ -19,7 +19,7 @@ lead_oct d4577a159f1d53bc
 lead_pluck 2d88de6d227f09e3
 master 4ea288e721a2776b
 ohat 88cff5402770bb8a
-pad 6029bf13882251aa
+pad 3dfa2c4055095d6d
 pad2 554b104ca3dba2cb
 perc 32ee5609597cf25b
 rev_clap 0828403f1a072924
@@ -33,6 +33,6 @@ stab_loop bf0e061bf9914517
 str ef853cab18069086
 sub 98ce84ac696324c2
 subdrop eeb5823dd9e23732
-verb_hall 10486e562a97359f
+verb_hall 6057d092fe44ef46
 verb_room 359869326a23fbc7
 vox 26cc88dbcce8625b

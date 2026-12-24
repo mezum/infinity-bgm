@@ -232,6 +232,13 @@ impl Draft {
                     x.is_empty() || has(&self.tracks, x) || names.iter().any(|n| n == x)
                 })
             });
+            // 外したエフェクトのオートメーションも (返りのダッキングの深さなど)
+            let kinds: Vec<&str> = b.fx.iter().map(|f| f.name()).collect();
+            b.clips.retain(|c| {
+                let sel = c.param.as_deref().and_then(|p| p.strip_prefix("fx."));
+                sel.and_then(|p| p.split_once('.'))
+                    .is_none_or(|(k, _)| k.parse::<usize>().is_ok() || kinds.contains(&k))
+            });
         }
     }
 

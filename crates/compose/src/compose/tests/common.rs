@@ -505,7 +505,7 @@ pub(super) fn skip_genre(g: Genre) -> bool {
 
 /// 共有の空間 (docs/node_graph.md 段 7) のバス (部屋・ホール・ディレイ) を、送っていたトラックのインサート (送る量 × 返りの音量 = mix、
 /// 元の音は残す) に戻した譜面。リバーブ・ディレイは入力に対して線形なので、トラックごとの残響を足すとバスの出力と同じ
-/// (バスのオートメーション (ギャップの尾) は外れる)。トラックの寄与・単体の音を残響込みで今までと同じ形で測るとき
+/// (バスのオートメーション (ギャップの尾) と返りのダッキング (`ShareDef::pump`) は外れる)。トラックの寄与・単体の音を残響込みで今までと同じ形で測るとき
 pub(super) fn inline_space(s: &crate::score::Score) -> crate::score::Score {
     use crate::compose::internals::sound::space::{ECHO, HALL, ROOM};
     use crate::fx::FxSpec;
