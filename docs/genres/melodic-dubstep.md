@@ -507,3 +507,12 @@ clap −8.6 → −7.7、snare −9.0 → −10.0、perc −20.3 → −20.0、l
 出典:
 - Benidub DS01E の評 (ダブサイレンにエコーの回路を組み合わせた機材。検索の要約だけで読んだ) https://www.juno.co.uk/junodaily/2023/09/15/benidub-ds01e-review
 - Attack Magazine「Creating Dub Delays With Standard Plugins」(テープエコー風の揺れと飽和) https://www.attackmagazine.com/technique/tutorials/creating-dub-delays-with-standard-plugins/
+
+## 11. シマー (2026-12-24、#28)
+
+シマー専用のホール `verb_shim` (帰還路で 1 オクターブ上を混ぜる。作りと値は docs/sound_issues_plan.md「P12」の適用) を 1 本足し、対象のトラックだけを送る。元の音と 3 系統への送りは変えていないので、リバーブは 1 曲につき 1 本増える。
+
+- このジャンルでのシマーの使い方を指定した資料は見つからなかった (どこに・どの深さで掛けるかは推測。控えめにした)。一般の作り方 (長い残響の帰還に +1 オクターブ、高域の減りは少なく、音数の少ない所に送りで) は P12 の出典のとおり。
+- 対象はブレイクのパッド (倍率 1.2)。自前のリバーブ (Freeverb) はそのまま。`pad2` はリバーブが無いので送らない。ドロップでは送る量が 0。
+- 前後 (seed 1〜3、パッドの残響だけ): 残響 +0.5〜+1.7 dB、2 kHz 以上の割合 +0.7〜+1.7 dB、4 kHz 以上 +1.6〜+2.9 dB。曲全体 (seed 1・2) の RMS は +0.01 dB 以内、peak は同じ。
+- 聴こえ方: 暗いパッドの尾の上に、少し明るい層が足される。
