@@ -1210,7 +1210,6 @@ fn industrial_drops(b: &mut Builder, p: &Plan) {
 
 /// 残響の共有で自前に残すもの: スタブのピンポンのディレイ (曲ごとの専用の時間と、ブレイク・ドロップの後半で上げる帰還・返しがジャンルの音作り)
 /// `scale` は前のトラックのリバーブと残響の大きさを揃える倍率 (クラップ・スネアのような短い打音と、速いテンポのリード・鍵盤は、同じ量だと共有の方が 2〜5 dB 大きい)
-/// パッドのリバーブは後ろのダッキングで残響ごと沈むので、`own` で自前に残す (共有すると尾が沈まない)
 const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::space::ShareDef {
     scale: &[
         ("clap", 0.58, 1.0),
@@ -1219,7 +1218,9 @@ const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::spa
         ("keys", 0.66, 1.0),
         ("chords", 1.0, 1.6),
     ],
-    own: &[("pad", "reverb"), ("stab_loop", "delay")],
+    own: &[("stab_loop", "delay")],
+    // 残響ごと沈むパッドも共有に (返りのダッキング)
+    pump: 1.25,
     ..crate::compose::sound::space::ShareDef::STD
 };
 

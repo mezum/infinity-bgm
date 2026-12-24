@@ -247,11 +247,12 @@ pub const DEF: GenreDef = GenreDef {
         step: STEP,
         // 残響の共有 (docs/node_graph.md 段 7)。部屋の返りと送りの倍率は、残響の比を前のトラックごとのリバーブに揃えた値
         // ダブのスタブ (帰還 0.5) のエコーはフレーズの一部なので自前
-        // パッドのホールも自前 (後ろのダッキングで残響ごと拍で沈む。共有すると返りが沈まない)
         share: Some(&crate::compose::sound::space::ShareDef {
             ret: (0.58, 0.7),
             scale: &[("lead", 0.8, 1.0)],
-            own: &[("pad", "reverb"), ("chords", "delay")],
+            own: &[("chords", "delay")],
+            // 残響ごと沈むパッドも共有に (返りのダッキング)
+            pump: 1.45,
             ..crate::compose::sound::space::ShareDef::STD
         }),
         ..SoundDef::DEFAULT
