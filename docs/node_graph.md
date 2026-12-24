@@ -1143,8 +1143,8 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
     |---|---|---|
     | eurobeat | STD | なし |
     | uplifting | STD | reverb: pad |
-    | euphoric | STD | reverb: pad |
-    | rawstyle | STD | reverb: pad |
+    | euphoric | ジャンル用 (STD、倍率) | reverb: pad |
+    | rawstyle | ジャンル用 (STD、倍率) | reverb: pad |
     | french-house | HOUSE | なし |
     | acid-house | ジャンル用 (HOUSE、返りのダッキング) | delay: acid_echo |
     | deep-house | ジャンル用 (HOUSE、返りのダッキング) | delay: chords |
@@ -1259,6 +1259,32 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
     | minimal-techno | 5.1 → 2.1 | 0.8 → 0.5 | 5.1・1.6 |
 
     測り方は「返りのダッキング」と同じ (3 曲は seed 1・2・3)。同じ 3 曲で、共有のまま残した trap のパッドは 1.7 → 1.0 dB、eurobeat は 2.7 → 2.0 dB。
+
+  - **送る量を共有の前に揃えた 6 ジャンル** (2026-12-24。ユーザーの決定「6 ジャンルとも揃える」): 共有で湿った主旋律・鍵盤・歌メロのホールの送りを
+    `scale` で下げた。5 曲 (seed 1・2・3・42・20261210) の平均の残響の比で合わせた。曲ごとには ±1〜2 dB の差が残る (前はリバーブの長さが曲ごとに
+    違い、共有のホールは長さが 1 つ)。
+
+    | ジャンル | トラック | 倍率 | 残響の比 (dB) 前 → 揃える前 → 後 |
+    |---|---|---|---|
+    | rawstyle | `keys` | 0.7 | 0.2 → 3.2 → 0.1 |
+    | rawstyle | `lead` (3 曲) | 0.78 | −0.1 → 2.1 → −0.1 |
+    | euphoric | `lead` | 0.81 | −3.7 → −1.9 → −3.7 |
+    | euphoric | `vox` | 0.86 | −1.7 → −0.4 → −1.7 |
+    | breakbeat-hardcore | `lead` | 0.81 | −5.8 → −4.3 → −6.2 |
+    | breakbeat-hardcore | `keys` | 0.85 | 0.8 → 3.3 → **1.9** |
+    | gabber | `vox` (7 曲) | 0.79 | −0.9 → 1.2 → −0.9 |
+    | psytrance | `lead` | 0.8 | −5.1 → −3.1 → −5.1 |
+    | psytrance | `keys` | 0.82 | 2.0 → 3.7 → 2.0 |
+    | piano-house | `lead` | 0.9 | −4.6 → −3.1 → **−4.0** |
+
+    - ±0.5 dB に入らないのは太字の 2 つ。breakbeat-hardcore の鍵盤は、0.82 倍以下だと静かな曲がさらに下がって音量の曲ごとのばらつきが上限の 2.0 dB を
+      超える (`breakbeat_hardcore_loudness`。0.85 倍で 1.99 dB)。piano-house の主旋律は、0.89 倍以下だと層を重ねた組の大きさが芯より 1.5 dB を超えて
+      大きくなる (`lead_layers_sane`)。基準は変えていない。
+    - 測り方は「返りのダッキング」と同じだが、比べる前後とも自前・共有のディレイを切ってある。gabber の `vox` は 5 曲のうち 1 曲にしか無いので、鳴る
+      seed 4・6・11・30・32・55・20261210 で合わせた (曲ごとの差が大きく、20261210 では前より約 3.6 dB 湿ったまま)。breakbeat-hardcore・gabber・
+      piano-house の後の値は、別の倍率で測った値から計算した (残響は送る量に比例する)。計測は主題の出だしを散らす変更の前の譜面。
+    - ディレイ: 残響を切って比べ、5 曲の平均の差が 0.4 dB 以内なので変えていない。rawstyle の `keys` だけは、ディレイの鳴る 3 曲の平均で 0.9 dB 小さいが、
+      曲ごとに向きが違い (−2.3〜+0.7 dB)、キックの無い小節の平均は 0.2 dB 以内なのでそのままにした。
 
 ### 9.3 ダイジェストの扱い
 

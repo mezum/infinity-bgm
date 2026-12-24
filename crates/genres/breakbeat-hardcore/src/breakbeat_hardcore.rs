@@ -84,7 +84,14 @@ pub const DEF: GenreDef = GenreDef {
 /// 標準の量のまま (happy-hardcore のように絞ると、静かな曲がさらに下がって曲ごとの音量のばらつきが 2 dB を超えた)。
 /// パッドのリバーブは後ろのダッキングで残響ごと沈むので、`own` で自前に残す
 const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::space::ShareDef {
-    scale: &[("clap", 0.58, 1.0), ("snare", 0.68, 1.0)],
+    scale: &[
+        ("clap", 0.58, 1.0),
+        ("snare", 0.68, 1.0),
+        // 残響の比を共有の前に揃える (ユーザーの決定 2026-12-24。docs/node_graph.md 段 7)。鍵盤を前の比まで
+        // 下げる (0.75) と、静かな曲がさらに下がって音量のばらつきの検査 (2.0 dB) を超えるので 0.85 まで
+        ("keys", 0.85, 1.0),
+        ("lead", 0.81, 1.0),
+    ],
     own: &[("pad", "reverb")],
     ..crate::compose::sound::space::ShareDef::STD
 };

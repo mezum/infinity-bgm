@@ -260,6 +260,8 @@ pub const DEF: GenreDef = GenreDef {
         share: Some(&crate::compose::sound::space::ShareDef {
             // パッドは残響ごとキックで沈むので自前 (ユーザーの決定 2026-12-24: ジャンル特有の残響は自前にする)
             own: &[("pad", "reverb")],
+            // 残響の比を共有の前に揃える (ユーザーの決定 2026-12-24。docs/node_graph.md 段 7)
+            scale: &[("keys", 0.7, 1.0), ("lead", 0.78, 1.0)],
             ..crate::compose::sound::space::ShareDef::STD
         }),
         ..SoundDef::DEFAULT

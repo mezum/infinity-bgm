@@ -979,6 +979,8 @@ const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::spa
         ("lead", 0.5, 1.0),
         ("keys", 0.68, 1.0),
         ("chords", 1.0, 1.35),
+        // 残響の比を共有の前に揃える (ユーザーの決定 2026-12-24。docs/node_graph.md 段 7)
+        ("vox", 0.79, 1.0),
     ],
     own: &[("pad", "reverb")],
     ..crate::compose::sound::space::ShareDef::STD

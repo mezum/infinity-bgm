@@ -309,6 +309,9 @@ pub const DEF: GenreDef = GenreDef {
                 ("snare", 0.7, 1.0),
                 ("vox", 0.75, 1.0),
                 ("chords", 1.0, 1.5),
+                // 残響の比を共有の前に寄せる。返りのダッキングで減る分も含めて (ユーザーの決定 2026-12-24。docs/node_graph.md 段 7)。
+                // ちょうど揃う 0.84 では、層を重ねた組の大きさの検査 `lead_layers_sane` を超えるので 0.9 まで
+                ("lead", 0.9, 1.0),
             ],
             own: &[("stab_loop", "delay"), ("bass", "delay")],
             // 残響ごと沈むパッドも共有に (返りのダッキング)

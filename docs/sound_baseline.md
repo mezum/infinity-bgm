@@ -559,4 +559,6 @@ scripts/heavy.sh cargo test --release -p ibgm-compose --features reports -- --ig
 - リードの残響の比は、曲ごとの幅が狭まった (ホールの尾の長さが曲によらず同じ)。euphoric・rawstyle は平均で 1.3〜2 dB 湿った
   (ホールの尾が前のトラックのリバーブより長く、送る量は前の mix のまま)。リードの寄与の相関・S − M は、返りを広げた (Side 1.6 倍) 分と
   合わせて広がる向き (リード単体が広く聴こえる)。
+  追記 (2026-12-24): euphoric・rawstyle の湿った分は送る量を下げて前の比に揃え、uplifting・euphoric・rawstyle のパッドのリバーブは自前に戻した
+  (docs/node_graph.md 段 7)。この章の数はその前のもの。
 - マスターの LUFS・傾き・低域の相関は前とほぼ同じ。全体の広がり (S − M) は eurobeat がやや狭く、euphoric・rawstyle がやや広い。

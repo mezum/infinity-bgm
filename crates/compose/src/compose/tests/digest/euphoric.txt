@@ -14,7 +14,7 @@ hat 13000b65f027ab3d
 impact a2e87491ef264299
 keys f2da319e23ea54e3
 kick 93912f17a2f6f843
-lead 3fcc34d953179443
+lead 3fec19a63a7e2bee
 lead2 a915abb45ff2b33c
 lead_oct 896d5b0812ee999e
 lead_pluck c95ecd76bcf5ca61
@@ -36,4 +36,4 @@ subdrop af7c4608c16e9109
 uplift 5cb4a97c9a1919aa
 verb_hall 44dda5796ee0c32e
 verb_room 6afe2f89c0e2ee73
-vox 28e77eb350c7ed4d
+vox 39a4c47f50f12bb7

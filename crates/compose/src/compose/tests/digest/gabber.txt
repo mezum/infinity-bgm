@@ -30,4 +30,4 @@ subdrop c55b6c81f97e8271
 uplift 92da45bfb0da0bd0
 verb_hall 49228d398e7fbd59
 verb_room 5b5ee790dd2efedd
-vox 10e1493ac2e36878
+vox 9b8ac31d340bc4ad
