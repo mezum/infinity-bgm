@@ -321,3 +321,13 @@ Melodic Dubstep の話なので psytrance では扱わない):
 | ディレイの本数 (曲ごと) | 10〜15 | 7〜10 |
 
 聴こえ方: 主題と鍵盤の後ろのホールが少し深く、横に広くなる。クラップ・スネアの短い部屋の響きは前と同じくらい。シーケンスのこだまは変わらない。
+
+## 6. テープディレイ (2026-12-24、#28)
+
+効果音 `zap` の付点 8 分のディレイをテープ風にした。強さは弱 (`wow` 0.4 ms・`flutter` 0.02 ms・`drive` 0.6)。部品と値の一覧は docs/sound_issues_plan.md の P11。時間・帰還・量・譜面・乱数は変えていない。
+
+- 根拠 (**推測**): サイケデリックトランスの効果音にテープエコーを使うという資料は見つからなかった。
+- 聴こえ方: もともと小さい効果音で、違いはごくわずか。
+
+出典:
+- Sound On Sound「Vintage FX: Faking Tape Loop Echo」(遅れた音の高さをわずかに揺らす。検索の要約だけで読んだ) https://www.soundonsound.com/techniques/vintage-fx-faking-tape-loop-echo

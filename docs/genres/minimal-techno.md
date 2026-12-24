@@ -520,3 +520,16 @@ clap −7.5 → −6.4、snare −14.0 → −14.4、perc −23.2 → −23.2、
 - 共有のディレイの帰還は主題のもの (0.42〜0.48) なので、帰還 0.2〜0.3 だった `perc`・`lead2` は送る量を 0.87・0.85 倍にした。乾いたクリックが湿らないように。
 
 聴こえ方: ループとスタブのエコーは変わらない。乾いたクリックに付く薄いエコーが主題と同じ刻みになり、繰り返しが 1〜2 回多く残る。
+
+## 17. テープディレイ (2026-12-24、#28)
+
+ダブのスタブ (`chords`・`stab_loop`) のディレイをテープ風にした。強さは強 (`wow` 0.8 ms・`flutter` 0.04 ms、`drive` は `chords` 0.25・`stab_loop` 0.3)。部品と値の一覧は docs/sound_issues_plan.md の P11。時間・帰還・量・譜面・乱数は変えていない。
+
+- 根拠 (中〜強): ダブテクノでは、和音のスタブをテープエコー (Space Echo) に通すのが定番。ミニマルテクノ全体の作りを示す資料ではなく、このジャンルのスタブがダブ由来であることが前提。
+- 値の理由: こだまがリズムの主役で繰り返しが多いので、質感が分かる深さ。3 回目でも音程の揺れは ±20 セント未満。
+- 聴こえ方: スタブのこだまが、繰り返すほどわずかに揺れて少し太くなる。大きさは前と同じ。
+
+出典:
+- gearnews「Dub techno: a perfect match」(まばらな和音を大きな空間に置くディレイと残響、Space Echo の雑音のあるテープディレイ) https://www.gearnews.com/dub-techno-perfect-match/
+- Attack Magazine「Dub Techno Synth Chords」(和音のスタブに RE-201 の模倣と付点 8 分のテープディレイ) https://www.attackmagazine.com/technique/synth-secrets/dub-techno-synth-chords/
+- igloomag の DeepChord の評 (まばらなキーのスタブに Space Echo と Korg のテープディレイ) https://igloomag.com/reviews/deepchord-vantage-isle-sessions-echospace-detroit

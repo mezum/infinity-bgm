@@ -514,3 +514,15 @@ seed 1・2・3・42・20261210。
 clap −7.5 → −6.4、snare −9.7 → −10.8、perc −20.3 → −20.1、lead −6.8 → −7.0、lead2 −20.2 → −19.9、vox −5.2 → −6.2。
 
 聴こえ方: 303 とスタブのエコーは変わらない。主題・クラップの残響が共有の部屋・ホールの響きに揃い、303 の主題の残響は尾が少し長くなる (前は小さめのホール)。
+
+## 18. テープディレイ (2026-12-24、#28)
+
+`acid_main` (303 の主役) と `chords` のディレイをテープ風にした。強さは弱 (`wow` 0.4 ms・`flutter` 0.02 ms、`drive` は `acid_main` 0.22・`chords` 0.3)。部品と値の一覧は docs/sound_issues_plan.md の P11。時間・帰還・量・譜面・乱数は変えていない。
+
+- 根拠 (弱。**推測**): 303 の外付けエフェクトの例にテープディレイの模倣 (Strymon El Capistan) が出るが、アシッドテクノの定番とする資料は見つからなかった。`chords` は根拠なし。
+- 聴こえ方: 16 分のフレーズのこだまがわずかに揺れる。大きさは前と同じ。
+
+出典:
+- MusicRadar の 303 などの外付けエフェクトの組み方 (El Capistan はテープディレイの模倣) https://musicradar.com/tuition/tech/how-to-create-outboard-fx-chains-for-your-synths-with-stompboxes-623561
+- Sound On Sound「Vintage FX: Faking Tape Loop Echo」(遅れた音の高さをわずかに揺らす。検索の要約だけで読んだ) https://www.soundonsound.com/techniques/vintage-fx-faking-tape-loop-echo
+- 読めなかったもの: ask.audio の TB-03 の記事 (403) https://ask.audio/articles/getting-started-with-the-roland-tb03-synth

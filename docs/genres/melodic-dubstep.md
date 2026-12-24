@@ -493,3 +493,15 @@ clap −8.6 → −7.7、snare −9.0 → −10.0、perc −20.3 → −20.0、l
 - 主旋律の送りを 0.75 倍にすると、seed 2 のドロップの主役の聞き取りやすさ (`lead_stands_out`、1〜5 kHz) が −4.60 dB で基準 −4.5 を割り、曲ごとの音量のばらつき (`melodicdubstep_loudness`) も 1.51 dB で上限 1.5 を超えた。検査は変えず、パッドのホールを自前に戻し、主旋律 0.85・鍵盤 0.75 倍にして収めた (−4.43 dB、いちばん離れた 2 曲の差 1.47 dB)。
 
 聴こえ方: 壁とパッドのうねり・ダブの飛ばし・サイレンは変わらない。主旋律・鍵盤とスネアの残響が同じ空間に揃う。主旋律は前より 1.4 dB ほど湿る (上の検査に収めるための量)。
+
+## 10. テープディレイ (2026-12-24、#28)
+
+ダブサイレン (`siren`) のディレイをテープ風にした (中: `wow` 0.6 ms・`flutter` 0.03 ms・`drive` 0.65)。まばらなコード (`chords`) は、4 小節ごとの飛ばしの間 (小節の後半) だけ揺らす
+(弱: `wow` 0.4 ms・`flutter` 0.02 ms。`drive` なし)。部品と値の一覧は docs/sound_issues_plan.md の P11。時間・帰還・量・譜面・乱数は変えていない。
+
+- 根拠: サイレンにテープエコーを掛けるのはダブの定番 (中)。メロディックダブステップでそうするという資料は見つからなかった (**推測**)。コードの飛ばしは**推測**。
+- 聴こえ方: サイレンのこだまが少し揺れて歪み、0.5〜0.7 dB 小さい。コードは飛ばしのこだまだけがわずかに揺れる。
+
+出典:
+- Benidub DS01E の評 (ダブサイレンにエコーの回路を組み合わせた機材。検索の要約だけで読んだ) https://www.juno.co.uk/junodaily/2023/09/15/benidub-ds01e-review
+- Attack Magazine「Creating Dub Delays With Standard Plugins」(テープエコー風の揺れと飽和) https://www.attackmagazine.com/technique/tutorials/creating-dub-delays-with-standard-plugins/

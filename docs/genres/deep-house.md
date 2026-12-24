@@ -368,3 +368,14 @@ tech-house・detroit-techno などと同じ手順で、制作の解説を調べ 
 | lead_alt | 1.5 → 2.3 | −1.5〜+2.8 |
 
 聴こえ方: スタブの「ポゥン」とパッドの沈みは前のまま。主旋律とその替えの残響が同じホールになり、重ねの音がわずかに控えめになる。
+
+## 17. テープディレイ (2026-12-24、#28)
+
+スタブ (`chords`) の付点 8 分のディレイをテープ風にした。強さは中 (`wow` 0.6 ms・`flutter` 0.03 ms・`drive` 0.23)。長さは 11 章のユーザーの決定のまま。部品と値の一覧は docs/sound_issues_plan.md の P11。時間・帰還・量・譜面・乱数は変えていない。
+
+- 根拠 (弱〜中): 和音のスタブにテープエコーを掛ける作り方はダブテクノの資料にある (DeepChord のスタブはディープハウス寄りの和音)。ディープハウスの作り手の資料は見つからなかった。
+- 聴こえ方: 「ポゥン」のこだまが少し揺れて、わずかに太くなる。大きさは前と同じ。
+
+出典:
+- Attack Magazine「Dub Techno Synth Chords」(和音のスタブに RE-201 の模倣と付点 8 分のテープディレイ) https://www.attackmagazine.com/technique/synth-secrets/dub-techno-synth-chords/
+- igloomag の DeepChord の評 (まばらなキーのスタブに Space Echo と Korg のテープディレイ) https://igloomag.com/reviews/deepchord-vantage-isle-sessions-echospace-detroit
