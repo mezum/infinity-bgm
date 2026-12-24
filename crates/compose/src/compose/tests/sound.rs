@@ -24,7 +24,17 @@ fn sound_chains() {
             // テクノのランブルのリバーブ (100% wet でキックを伸ばす音作り。空間ではない) と、変わり目に 1 回鳴るだけの
             // ウインドチャイムのリバーブは数えない
             // 共有の空間 (段 7) は送るトラックごとに 1 本と数え (インサートの頃と同じ数え方)、オケヒのバスのリバーブも数える
-            let flat = inline_space(&s);
+            // シマーのバス (`ShareDef::shimmer`) は本数に数えない (ユーザーの決定 2026-12-24)。代わりに 1 曲 1 本まで
+            let shim =
+                |b: &crate::score::Bus| b.name == crate::compose::internals::sound::space::SHIMMER;
+            assert!(
+                s.buses.iter().filter(|b| shim(b)).count() <= 1,
+                "{g:?} {seed}: シマーのバスが 2 本以上"
+            );
+            let mut base = s.clone();
+            base.buses.retain(|b| !shim(b));
+            base.prune_buses();
+            let flat = inline_space(&base);
             let reverbs = flat
                 .tracks
                 .iter()
