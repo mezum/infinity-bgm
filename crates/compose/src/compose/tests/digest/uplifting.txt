@@ -24,7 +24,7 @@ lead_wide 0783230100a9d2de
 master 4ca4648cd974b674
 ohat 7cee11c523bbed30
 orch 65c1698c4d554655
-pad fd2d6cd64e868281
+pad be5c563779b1bf4d
 pad2 d7fd65558fb60c45
 perc 16201f67097ddef4
 pizz fa0a8fff8376b43c
@@ -40,6 +40,6 @@ str 5fb7181442fd3149
 sub 60467dd0776f3d49
 subdrop 0f4f5b99712d7800
 uplift d4dc5b4ec8fb7f5c
-verb_hall 5335b694c49c4121
+verb_hall c44d943db0e9ecbf
 verb_room ae95447248d9fcfe
 vox fd44d4b1a2cc2ee7

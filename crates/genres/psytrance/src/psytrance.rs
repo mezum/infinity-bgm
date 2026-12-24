@@ -1153,7 +1153,13 @@ const FORMS: &[FormTemplate] = &[
 /// `scale` は前のトラックのリバーブと残響の大きさを揃える倍率 (クラップ・スネアのような短い打音と、速いテンポのリード・鍵盤は、同じ量だと共有の方が 2〜5 dB 大きい)
 /// パッドのリバーブは後ろのダッキングで残響ごと沈むので、`own` で自前に残す (共有すると尾が沈まない)
 const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::space::ShareDef {
-    scale: &[("clap", 0.58, 1.0), ("snare", 0.72, 1.0)],
+    scale: &[
+        ("clap", 0.58, 1.0),
+        ("snare", 0.72, 1.0),
+        // 残響の比を共有の前に揃える (ユーザーの決定 2026-12-24。docs/node_graph.md 段 7)
+        ("keys", 0.82, 1.0),
+        ("lead", 0.8, 1.0),
+    ],
     own: &[
         ("pad", "reverb"),
         ("chords", "delay"),
