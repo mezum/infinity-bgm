@@ -92,6 +92,57 @@ pub(super) fn low_overlap(s: &crate::score::Score) -> (f64, f64) {
     (db(kt, bt), db(bh, kh))
 }
 
+/// ベースの候補ごとの低域 ([`low_overlap`]): seed 1〜80 に出るベースの音色 ([`track_timbres_fine`]) ごとに最初の `n` 曲を描画し、
+/// 濁り (キックの尾 / ベース) が `mud` の範囲、頭のぶつかり (ベース / キック) が `clash` dB 以下。候補は `want` 種以上出る。
+/// ベースの候補を足したジャンルは、専用のテストから呼ぶ
+///
+/// [`track_timbres_fine`]: crate::compose::fingerprint::track_timbres_fine
+pub(super) fn bass_low_ends(
+    g: Genre,
+    n: usize,
+    want: usize,
+    mud: std::ops::RangeInclusive<f64>,
+    clash: f64,
+) {
+    if skip_genre(g) {
+        return;
+    }
+    // 音色 → (出た曲数, 描画する曲)
+    let mut by: std::collections::BTreeMap<String, (usize, Vec<(u64, crate::score::Score)>)> =
+        Default::default();
+    for seed in 1..=80 {
+        let s = generate(g, seed, &Options::default());
+        let i = s.tracks.iter().position(|t| t.name == "bass").unwrap();
+        let name = crate::compose::internals::fingerprint::track_timbres_fine(&s).swap_remove(i);
+        let (count, v) = by.entry(name).or_default();
+        *count += 1;
+        if v.len() < n {
+            v.push((seed, s));
+        }
+    }
+    for (k, (count, _)) in &by {
+        println!("{k}: {count} / 80 曲");
+    }
+    assert!(by.len() >= want, "ベースの音色 {:?}", by.keys());
+    let res: Vec<(String, u64, (f64, f64))> = std::thread::scope(|sc| {
+        let hs: Vec<_> = by
+            .into_iter()
+            .flat_map(|(k, (_, v))| v.into_iter().map(move |(seed, s)| (k.clone(), seed, s)))
+            .map(|(k, seed, s)| crate::test_jobs::spawn(sc, move || (k, seed, low_overlap(&s))))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut bad = vec![];
+    for (k, seed, (m, c)) in res {
+        let line = format!("{k} seed {seed}: 濁り {m:.1} dB / ぶつかり {c:.1} dB");
+        println!("{line}");
+        if !mud.contains(&m) || c > clash {
+            bad.push(line);
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// J-core の低域 (ガバキック・ブレイクのキックとベース。`low_overlap`): 6 曲で、裏の濁り (キックの尾の低域 / ベースの低域) が
 /// +7 dB 以下 (キット bigroom の頃は +5〜+8 dB)、頭のぶつかり (ベース / キック) が -6 dB 以下
 #[test]

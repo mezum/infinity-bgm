@@ -110,3 +110,9 @@ fn gabber_kick_low_share() {
         "低域のキックの割合 {share:?}"
     );
 }
+
+/// ベースの候補ごとの低域
+#[test]
+fn gabber_bass_low_ends() {
+    super::jcore::bass_low_ends(Genre::Gabber, 2, 5, 10.0..=f64::MAX, -6.0);
+}

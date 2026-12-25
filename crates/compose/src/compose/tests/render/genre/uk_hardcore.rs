@@ -67,3 +67,9 @@ fn uk_hardcore_kick_bite() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// ベースの候補ごとの低域
+#[test]
+fn uk_hardcore_bass_low_ends() {
+    super::jcore::bass_low_ends(Genre::UkHardcore, 2, 5, f64::MIN..=7.0, -6.0);
+}
