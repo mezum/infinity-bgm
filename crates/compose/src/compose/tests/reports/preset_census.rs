@@ -3,7 +3,7 @@
 //! 譜面だけ (描画はしない)。`PRESET_SEEDS` (既定 50) 曲 × 14 ジャンル。
 //! `IBGM_TEST_JOBS=2 cargo test --release -p ibgm-compose -- --test-threads=2 --ignored preset_census --nocapture`
 
-use crate::compose::fingerprint::{is_fx_track, track_timbres};
+use crate::compose::fingerprint::{is_fx_track, track_timbres_fine};
 use crate::compose::*;
 use crate::score::Instrument;
 use std::collections::{BTreeMap, BTreeSet};
@@ -64,7 +64,7 @@ fn preset_census() {
                             let s = generate(g, seed, &Options::default());
                             s.tracks
                                 .iter()
-                                .zip(track_timbres(&s))
+                                .zip(track_timbres_fine(&s))
                                 .filter(|(t, _)| {
                                     !t.name.starts_with("gap_")
                                         && t.name != "kick_sc"

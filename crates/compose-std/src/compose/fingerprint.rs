@@ -5,7 +5,9 @@
 use super::stats::{self, Ev};
 use super::transition::Fx;
 use crate::GenreId;
+use crate::fx::FxSpec;
 use crate::score::{Draft, Instrument, SectionKind};
+use ibgm_sdk::Value;
 
 /// 主役の候補 (この順に、最初のドロップ相当で鳴るトラックを主旋律とみなす)
 pub const MAIN_ORDER: &[&str] = &[
@@ -127,6 +129,42 @@ pub fn track_timbres(s: &Draft) -> Vec<String> {
         .map(|(t, l)| match l {
             Some(x) => format!("{}/{x}", timbre(&t.inst)),
             None => timbre(&t.inst),
+        })
+        .collect()
+}
+
+/// 計測用の細かい呼び名: [`track_timbres`] に、`sig` が区別しない主の波形・フィルタの種類 (プリセットと違うとき) と
+/// 歪みの段 (種類と、強さを 2 倍刻みに丸めた段) を足す。[`Fingerprint`] (連続再生の選び直し) の呼び名を変えると
+/// 曲順が変わるので、計測だけが使う
+pub fn track_timbres_fine(s: &Draft) -> Vec<String> {
+    s.tracks
+        .iter()
+        .zip(track_timbres(s))
+        .map(|(t, mut x)| {
+            if let Instrument::Synth(p) = &t.inst {
+                let base = crate::synth::Preset::base(p.preset);
+                if p.preset.is_some() && p.osc != base.osc {
+                    x += &format!(" osc {:?}", p.osc);
+                }
+                if p.filter.mode != base.filter.mode {
+                    x += &format!(" filter {:?}", p.filter.mode);
+                }
+            }
+            for f in &t.fx {
+                // ponytail: 強さは 2 倍刻みの段。曲ごとに連続で揺れる歪みは段の境で 2 種に割れることがある
+                let drive = match f {
+                    FxSpec::Drive(d) => Some(d.amount),
+                    FxSpec::Plugin(p) => match p.params.get("drive") {
+                        Some(Value::Num(v)) => Some(*v),
+                        _ => None,
+                    },
+                    _ => None,
+                };
+                if let Some(d) = drive {
+                    x += &format!(" {}^{:.0}", f.name(), d.max(1.0).log2());
+                }
+            }
+            x
         })
         .collect()
 }
