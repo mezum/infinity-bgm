@@ -301,7 +301,7 @@ cargo test --release mood_levels_keep_limits -- --nocapture         # 全段階�
 | `reports/sound.rs` | `render_all` `mix_report` `track_cost` `pump_report` `preset_report` `timbre_report` `euro_report` `euro_lead_report` `instrument_usage_and_levels` `instrument_report` `stereo_report` `genre_sound_report` `balance_report` `euro_attack_report` `peaktime_report` `bell_report` `bell_loudness` `rev_crash_report` `variety_report` `timbre_spread_report` `master_spectrum_report` `master_highs_by_track` `euro_sabi_report` `lead_alt_report` `lead_timbre_report` `kick_report` `drum_var_report` `chain_report` `orch_fill_report` `melodicdubstep_bass_report` |
 | `reports/mood.rs` | `mood_report` `brightness_report` |
 | `reports/expression.rs` | `expression_report` |
-| `reports/presets.rs` | `new_preset_report` `upper_shape_report` `uppers_mix_report` |
+| `reports/presets.rs` | `new_preset_report` `timbre_gain_report` `upper_shape_report` `uppers_mix_report` |
 | `reports/lead_layers.rs` | `lead_layers_report` (主旋律の層の全組み合わせのソロの特徴量) `song_levels_report` (ジャンル × `SEEDS` の曲の RMS・peak) |
 | `reports/title.rs` | `title_report` |
 | `reports/sameness.rs` | `sameness_report` (曲どうしの似かより: 次元ごとの選択肢の数とエントロピー・組の数・一致率・連続再生。docs/variety.md) |

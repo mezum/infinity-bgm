@@ -226,18 +226,7 @@ impl Ana {
             self.fr.iter().cloned().filter(|&x| x > mx * 1e-4).collect()
         };
         let rms_act = db(act.iter().sum::<f64>() / (act.len().max(1) * BAL_FRAME * 2) as f64);
-        let lufs = (!self.kblk.is_empty()).then(|| {
-            let z: Vec<f64> = self
-                .kblk
-                .windows(4)
-                .map(|w| w.iter().sum::<f64>() / 4.0)
-                .collect();
-            let l = |x: f64| -0.691 + db(x);
-            let gate = |th: f64| -> Vec<f64> { z.iter().cloned().filter(|&x| l(x) > th).collect() };
-            let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
-            let rel = l(mean(&gate(-70.0))) - 10.0;
-            l(mean(&gate(rel.max(-70.0))))
-        });
+        let lufs = (!self.kblk.is_empty()).then(|| lufs(&self.kblk));
         Some(Sum {
             rms: db(self.sq / (2 * self.n) as f64),
             rms_act,

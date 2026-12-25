@@ -381,6 +381,43 @@ fn fit_bass(g: &'static GenreDef, pattern: &str, bass: Bass) -> Bass {
     }
 }
 
+// 音色の候補を強制する口 (ibgm-compose の `timbre_gain_report`・`timbre_levels_matched`)。feature `probe` のときだけ。乱数の引き方も、
+// 強制しないときの選択も変えない
+#[cfg(feature = "probe")]
+thread_local! {
+    /// (トラック, 候補の番号)。候補の数を超える番号は無視する
+    pub static TIMBRE_FORCE: std::cell::RefCell<Option<(String, usize)>> = const { std::cell::RefCell::new(None) };
+    /// 作曲の間に通った候補の表: トラック → 候補ごとの音量 (倍率) の値
+    pub static TIMBRE_SEEN: std::cell::RefCell<std::collections::BTreeMap<String, Vec<f32>>> =
+        const { std::cell::RefCell::new(std::collections::BTreeMap::new()) };
+}
+
+/// トラック `track` の音色の候補の表 `xs` から、選んだ `i` 番目を取る。`gain` は候補の音量 (倍率) の値。ここを通した表は候補どうしの
+/// 大きさを測れる (docs/preset_plan.md 1.4)。先頭が基準 (定番の音色)
+pub fn timbre<'a, T>(track: &str, xs: &'a [T], i: usize, gain: impl Fn(&T) -> f32) -> &'a T {
+    #[cfg(feature = "probe")]
+    let i = {
+        TIMBRE_SEEN.with_borrow_mut(|m| m.insert(track.into(), xs.iter().map(&gain).collect()));
+        TIMBRE_FORCE.with_borrow(|f| match f {
+            Some((t, k)) if t == track && *k < xs.len() => *k,
+            _ => i,
+        })
+    };
+    #[cfg(not(feature = "probe"))]
+    let _ = (track, gain);
+    &xs[i]
+}
+
+/// 等確率の [`timbre`]: (音色, 音量の倍率) の表から 1 つ (候補が 1 つなら乱数を引かない)
+pub fn pick_timbre<'a, T>(rng: &mut Rng, track: &str, xs: &'a [(T, f32)]) -> &'a (T, f32) {
+    let i = if xs.len() == 1 {
+        0
+    } else {
+        rng.below(xs.len())
+    };
+    timbre(track, xs, i, |x| x.1)
+}
+
 /// 他のジャンルに足したサイの音色の音量の倍率 (同じフレーズのソロの RMS を元の候補に揃える。`new_presets_level_matched`)
 pub const PSY_ROLL_GAIN: f32 = 1.51;
 pub const PSY_FM_ARP_GAIN: f32 = 0.55;

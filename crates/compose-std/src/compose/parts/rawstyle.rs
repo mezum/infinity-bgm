@@ -170,7 +170,7 @@ pub fn hs_bass(
     use crate::compose::sound::{fx, sidechain, step, synth};
     use crate::synth::Preset;
     let i = crate::compose::Rng::new(p.seed, "hs-bass").below(HS_BASSES.len());
-    let x = &HS_BASSES[i];
+    let x = crate::compose::sound::timbre("bass", &HS_BASSES, i, |x| x.gain);
     let inst = synth(Some(x.preset), |s| {
         s.filter.cutoff = (s.filter.cutoff * cut / 600.0).round();
         if x.preset == Preset::HsRevBass {

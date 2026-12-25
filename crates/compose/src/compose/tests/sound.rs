@@ -2722,6 +2722,38 @@ pub(super) fn k_weight() -> [Bq; 2] {
     ]
 }
 
+/// 100 ms ごとの K 特性の平均二乗 (L + R) から統合ラウドネス (LUFS): 400 ms の窓を 100 ms ずつ、絶対 −70 と相対 −10 LU のゲート
+pub(super) fn lufs(blk: &[f64]) -> f64 {
+    let z: Vec<f64> = blk
+        .windows(4)
+        .map(|w| w.iter().sum::<f64>() / 4.0)
+        .collect();
+    let l = |x: f64| -0.691 + 10.0 * x.max(1e-20).log10();
+    let gate = |th: f64| -> Vec<f64> { z.iter().cloned().filter(|&x| l(x) > th).collect() };
+    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
+    let rel = l(mean(&gate(-70.0))) - 10.0;
+    l(mean(&gate(rel.max(-70.0))))
+}
+
+/// ステレオ PCM の統合ラウドネス (LUFS)
+pub(super) fn loudness(pcm: &[f32]) -> f64 {
+    let mut k = [k_weight(), k_weight()];
+    let blk: Vec<f64> = pcm
+        .as_chunks::<9600>()
+        .0
+        .iter()
+        .map(|b| {
+            let e: f64 = b
+                .iter()
+                .enumerate()
+                .map(|(i, &x)| k[i % 2].iter_mut().fold(x as f64, |y, q| q.run(y)).powi(2))
+                .sum();
+            e / 4800.0
+        })
+        .collect();
+    lufs(&blk)
+}
+
 /// 1 系統の解析: 10 ms ごとに [<200, <500, <1k, <5k を通したエネルギー, 全体, K 特性, Side] (Mid = (L+R)/2)
 #[derive(Clone)]
 struct Chan {

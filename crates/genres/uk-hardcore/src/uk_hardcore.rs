@@ -580,7 +580,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // リード: スーパーソーのアンセム (専用の系列)
     let mut r = Rng::new(p.seed, "uk-lead");
     let ws: Vec<(usize, f64)> = LEADS.iter().enumerate().map(|(i, c)| (i, c.1)).collect();
-    let (pre, _, vol) = LEADS[*r.weighted(&ws)];
+    let (pre, _, vol) = *crate::compose::sound::timbre("lead", LEADS, *r.weighted(&ws), |c| c.2);
     let inst = synth(Some(pre), |s| {
         if pre == Preset::Supersaw {
             adsr(s, 0.004, 0.5, 0.8, 0.3);

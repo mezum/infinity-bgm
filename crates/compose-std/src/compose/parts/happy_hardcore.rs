@@ -686,7 +686,8 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let width = |amount: f32| fx!(Width { amount: amount });
 
     // ベース: 8 分裏の明るい矩形 / saw (1 オクターブ下のサインで胴)。キックでポンプ
-    let (wave, vol) = *Rng::new(p.seed, "hh-bass").pick(BASSES);
+    let (wave, vol) =
+        *crate::compose::sound::pick_timbre(&mut Rng::new(p.seed, "hh-bass"), "bass", BASSES);
     b.track(
         "bass",
         synth(None, |s| {
@@ -836,7 +837,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // リード: saw / 矩形 / フーバー (専用の系列)
     let mut r = Rng::new(p.seed, "hh-lead");
     let ws: Vec<(usize, f64)> = LEADS.iter().enumerate().map(|(i, c)| (i, c.1)).collect();
-    let (pre, _, vol) = LEADS[*r.weighted(&ws)];
+    let (pre, _, vol) = *crate::compose::sound::timbre("lead", LEADS, *r.weighted(&ws), |c| c.2);
     let hoover = pre == Preset::HardHoover;
     let mut chain = vec![fx!(Eq {
         hp: 250.0,

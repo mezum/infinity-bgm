@@ -748,23 +748,27 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 
     // リード (リフ): ハウスのオルガン / ピアノの単音 (2 声以上でハモリが付く)
-    let (inst, vol) = if Rng::new(p.seed, "preset:acid-house:lead").chance(0.5) {
-        (
-            synth(Preset::HouseOrgan, |s| {
-                s.voices = 4;
-                (s.decay, s.sustain, s.release) = (0.3, 0.5, 0.1);
-            }),
-            0.17,
-        )
-    } else {
-        (
-            synth(Preset::HousePiano, |s| {
-                s.voices = 4;
-                (s.decay, s.sustain, s.release) = (0.7, 0.15, 0.25);
-            }),
-            0.25,
-        )
-    };
+    let (inst, vol) = crate::compose::sound::pick_timbre(
+        &mut Rng::new(p.seed, "preset:acid-house:lead"),
+        "lead",
+        &[
+            (
+                synth(Preset::HouseOrgan, |s| {
+                    s.voices = 4;
+                    (s.decay, s.sustain, s.release) = (0.3, 0.5, 0.1);
+                }),
+                0.17,
+            ),
+            (
+                synth(Preset::HousePiano, |s| {
+                    s.voices = 4;
+                    (s.decay, s.sustain, s.release) = (0.7, 0.15, 0.25);
+                }),
+                0.25,
+            ),
+        ],
+    )
+    .clone();
     let hall = |mix: f32| {
         fx!(Reverb {
             size: 0.6,

@@ -414,11 +414,15 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // ベース: 短い saw のローリング (ディープハウスの bass_tech と同じ作り) / テクノの saw + サブ。キックと同じ拍に
     // 音があるので深めのサイドチェイン
     let cut = (260.0 + 80.0 * rng.f()).round() as f32;
-    let (inst, vol) = if Rng::new(p.seed, "preset:tech-house:bass").chance(0.5) {
-        (synth(Preset::DeepRollBass, |s| s.filter.cutoff = cut), 0.37)
-    } else {
-        (synth(Preset::TechnoBass, |s| s.filter.cutoff = cut), 0.31)
-    };
+    let (inst, vol) = crate::compose::sound::pick_timbre(
+        &mut Rng::new(p.seed, "preset:tech-house:bass"),
+        "bass",
+        &[
+            (synth(Preset::DeepRollBass, |s| s.filter.cutoff = cut), 0.37),
+            (synth(Preset::TechnoBass, |s| s.filter.cutoff = cut), 0.31),
+        ],
+    )
+    .clone();
     b.track(
         "bass",
         inst,
@@ -537,31 +541,36 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 
     // リード (リフ): オルガンの単音 / テクノのスタブの単音 / 短く切ったパルスのリード
-    let (inst, vol) = match Rng::new(p.seed, "preset:tech-house:lead").below(3) {
-        0 => (
-            synth(Preset::DeepStab, |s| {
-                s.voices = 4;
-                (s.decay, s.sustain, s.release) = (0.35, 0.3, 0.1);
-                s.filter.cutoff = 1700.0;
-            }),
-            0.27,
-        ),
-        1 => (
-            synth(Preset::TechnoStab, |s| {
-                s.voices = 2;
-                (s.decay, s.sustain, s.release) = (0.25, 0.3, 0.1);
-                s.filter.cutoff = 1600.0;
-            }),
-            0.3,
-        ),
-        _ => (
-            synth(Preset::TechnoLead, |s| {
-                s.voices = 2;
-                (s.decay, s.sustain, s.release) = (0.2, 0.4, 0.08);
-            }),
-            0.28,
-        ),
-    };
+    let (inst, vol) = crate::compose::sound::pick_timbre(
+        &mut Rng::new(p.seed, "preset:tech-house:lead"),
+        "lead",
+        &[
+            (
+                synth(Preset::DeepStab, |s| {
+                    s.voices = 4;
+                    (s.decay, s.sustain, s.release) = (0.35, 0.3, 0.1);
+                    s.filter.cutoff = 1700.0;
+                }),
+                0.27,
+            ),
+            (
+                synth(Preset::TechnoStab, |s| {
+                    s.voices = 2;
+                    (s.decay, s.sustain, s.release) = (0.25, 0.3, 0.1);
+                    s.filter.cutoff = 1600.0;
+                }),
+                0.3,
+            ),
+            (
+                synth(Preset::TechnoLead, |s| {
+                    s.voices = 2;
+                    (s.decay, s.sustain, s.release) = (0.2, 0.4, 0.08);
+                }),
+                0.28,
+            ),
+        ],
+    )
+    .clone();
     let hall = |mix: f32| {
         fx!(Reverb {
             size: 0.6,

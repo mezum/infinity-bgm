@@ -41,6 +41,8 @@ genre-uk-hardcore = { path = "../genres/uk-hardcore" }
 genre-uplifting = { path = "../genres/uplifting" }
 
 [dev-dependencies]
+# 音色の候補を強制する口 (tests/render/timbre.rs)
+ibgm-compose-std = { workspace = true, features = ["probe"] }
 # test_jobs と render_stems
 ibgm-core = { workspace = true, features = ["test-util"] }
 ibgm-sdk.workspace = true

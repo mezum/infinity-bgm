@@ -869,7 +869,8 @@ const LEAD_DRY: f32 = 1.12;
 
 /// 主旋律の芯を曲ごとに選ぶ (専用の乱数 `uplift-lead`。ほかの選択は変わらない)。チェーンは今までのもの (残響だけ浅く)
 fn lead_family(b: &mut Builder, p: &Plan) {
-    let (f, vol) = *Rng::new(p.seed, "uplift-lead").pick(LEADS);
+    let (f, vol) =
+        *crate::compose::sound::pick_timbre(&mut Rng::new(p.seed, "uplift-lead"), "lead", LEADS);
     let Some(t) = b.tracks.iter_mut().find(|t| t.name == "lead") else {
         return;
     };
@@ -906,7 +907,10 @@ pub const BASSES: &[Option<Tone>] = &[
 
 /// ベースの音源を曲ごとに選ぶ (専用の乱数 `uplift-bass`)。アシッドのパターンの曲は acid のまま。チェーンは今までのもの
 fn bass_family(b: &mut Builder, p: &Plan) {
-    let Some((f, vol)) = *Rng::new(p.seed, "uplift-bass").pick(BASSES) else {
+    let i = Rng::new(p.seed, "uplift-bass").below(BASSES.len());
+    let Some((f, vol)) =
+        *crate::compose::sound::timbre("bass", BASSES, i, |x| x.map_or(1.0, |x| x.1))
+    else {
         return;
     };
     let Some(t) = b.tracks.iter_mut().find(|t| t.name == "bass") else {

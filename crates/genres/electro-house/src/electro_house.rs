@@ -595,13 +595,19 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let lo = p.lead_oct;
 
     // サブ: 低域だけを受け持つ丸いベース (ミッドベースの下)。深いサイドチェイン
+    // 候補の先頭が基準 (専用の乱数)
+    let (bass_p, bass_g) = *crate::compose::sound::pick_timbre(
+        &mut Rng::new(p.seed, "preset:electro-house:bass"),
+        "bass",
+        &[(Preset::SubBass, 1.0)],
+    );
     b.track(
         "bass",
-        synth(Some(Preset::SubBass), |s| {
+        synth(Some(bass_p), |s| {
             adsr(s, 0.003, 0.2, 0.8, 0.05);
             s.filter.cutoff = 180.0;
         }),
-        0.27,
+        0.27 * bass_g,
         0.0,
         vec![fx!(Eq { hp: 30.0 }), sidechain(9.0, 8.0, 1.0, 90.0)],
         (Follow::Root, -2),
