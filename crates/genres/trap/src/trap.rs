@@ -948,11 +948,15 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // リード (フック): ブラス / ベル / デチューンした saw (曲ごと)。頭で音程を上から落とす「ザップ」。
     // モノ (1 声): 続けて弾く音の間をグライドで滑らせる (グライドの時間は `drop` が句末の小節だけ入れる。ユーザーの仕様
     // docs/genres/trap.md 11 章の 5)。モノなのでハモリは付かない (共通の `harmonize` はボイス 1 のリードを和音にしない)
-    let (lead_p, lead_g) = *alt.pick(&[
-        (Preset::SynthBrass, 0.9),
-        (Preset::FmBell, 1.3),
-        (Preset::DubLead, 1.0),
-    ]);
+    let (lead_p, lead_g) = *crate::compose::sound::pick_timbre(
+        &mut alt,
+        "lead",
+        &[
+            (Preset::SynthBrass, 0.9),
+            (Preset::FmBell, 1.3),
+            (Preset::DubLead, 1.0),
+        ],
+    );
     b.track(
         "lead",
         synth(Some(lead_p), |s| {

@@ -1436,7 +1436,11 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
     // リード (和音のトップノートのフック): 明るい saw のリード (ユニゾン 3) か、ベル寄りの FM のプラック (曲ごと)。
     // 頭で音程を下からしゃくる (ピッチの上がるフレーズ)。3 声 (ハモリ)
-    let (lead_p, lead_g) = *alt.pick(&[(Preset::TranceLead, 1.0), (Preset::FmBell, 1.3)]);
+    let (lead_p, lead_g) = *crate::compose::sound::pick_timbre(
+        &mut alt,
+        "lead",
+        &[(Preset::TranceLead, 1.0), (Preset::FmBell, 1.3)],
+    );
     let mut lead_fx = vec![
         fx!(Eq {
             hp: 300.0,

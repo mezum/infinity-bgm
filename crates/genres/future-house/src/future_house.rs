@@ -557,7 +557,11 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
     // ミッドベース (主旋律のトラック。ドロップの主役): 金属的な FM のミッドベース (比 2 / 比 √2 の 2 種を曲ごとに)。
     // 歪みは薄く (きれいで明るい)、1.5 kHz・3 kHz を持ち上げて金属の鳴りを前に出す。曲ごとにカットオフ・変調の深さ
-    let (bass_p, bass_g) = *alt.pick(&[(Preset::MetalMidBass, 1.0), (Preset::ClangMidBass, 1.0)]);
+    let (bass_p, bass_g) = *crate::compose::sound::pick_timbre(
+        &mut alt,
+        "lead",
+        &[(Preset::MetalMidBass, 1.0), (Preset::ClangMidBass, 1.0)],
+    );
     // 頭の音程の落ちの幅 (専用の乱数。12 半音が主、24 半音を 3 曲に 1 曲。割合は憶測)
     let drop_semis = *Rng::new(p.seed, "future-house-pitch-drop").pick(&[12.0, 12.0, 24.0]);
     let cut = (2200.0 + 1200.0 * rng.f()).round() as f32;

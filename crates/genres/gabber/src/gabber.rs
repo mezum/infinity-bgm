@@ -798,7 +798,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // 速いテンポで 16 分が濁らないようリリースを短く
     let mut alt = Rng::new(p.seed, "preset:gabber");
     let ws: Vec<(usize, f64)> = LEADS.iter().enumerate().map(|(i, c)| (i, c.1)).collect();
-    let (pre, _, vol) = LEADS[*alt.weighted(&ws)];
+    let (pre, _, vol) = *crate::compose::sound::timbre("lead", LEADS, *alt.weighted(&ws), |c| c.2);
     let mut s = crate::synth::Preset::base(Some(pre));
     s.preset = Some(pre);
     s.release = s.release.min(0.08);

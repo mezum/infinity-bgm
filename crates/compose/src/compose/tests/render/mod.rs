@@ -5,6 +5,7 @@
 mod sound;
 mod stereo;
 mod structure;
+pub(super) mod timbre;
 
 mod genre {
     mod acid_house;

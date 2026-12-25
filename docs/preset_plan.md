@@ -67,7 +67,7 @@
 | 場所 | 中身 | 共有のファイルか |
 |---|---|---|
 | `crates/core/src/synth.rs` | enum `Preset` に 1 行、`Preset::base` の match に 1 腕 (既存の値は変えない) | **共有** (末尾への追記が重なる) |
-| ジャンルのファイル `genre/<名前>.rs` | 候補の表 (`pick(&[(Preset::X, GAIN), …])`) と音量の倍率の定数 `*_GAIN` | ジャンル専用 |
+| ジャンルのファイル `genre/<名前>.rs` | 候補の表 (`sound::pick_timbre(乱数, トラック, &[(Preset::X, GAIN), …])`) と音量の倍率の定数 `*_GAIN` | ジャンル専用 |
 | 旧来の型のジャンルだけ: `sound.rs` の `Lead`・`Bass`・`Chords`・`Arp` の enum と組み立て、ジャンルの `CLASSIC` | 新しい型の値と音源の作り | **共有** (5 ジャンルが同じ関数) |
 | `tests/sound.rs` の `NEW_PRESETS` (固定長の配列 `[_; 15]`) と `new_presets_level_matched` の倍率の match | 同じフレーズのソロの RMS を既存の候補と ±1.5 dB | **共有** (配列の長さが毎回衝突する) |
 | `sound/uppers.rs` の `TABLE` (型を付けるなら) | (トラック, プリセット, 型の表) | 共有 |
@@ -81,6 +81,25 @@
 項目が増える。compose_parallel.md 9 章の 3 「既定値の定数」の後なら 1 ファイルで済む)。
 
 fm4 の音色を足すとき [事実]: `jcore.rs` に関数を 1 つと候補の表。本体・WASM・README は触らない (譜面には `{type: fm4, …}` の値が出る)。
+
+#### 音量合わせの手順 (音色を 1 つ足すとき)
+
+`*_GAIN` はこれまで、同じ短いフレーズのソロの RMS を測って手で決めていた (`new_preset_report`・`new_presets_level_matched`)。いまは
+`timbre_gain_report` が、曲の実際の譜面とエフェクトのチェーンを通したラウドネス (BS.1770 の LUFS) で写す値を出す。
+
+1. 候補の表を `sound::pick_timbre` (等確率) か `sound::timbre` (重み付き・自前の選び方) に通す。先頭が基準 (定番の音色)。もう通っている表は
+   行を足すだけ。候補が 1 つだけの表は乱数を引かないので、専用の乱数の系列にする (共有していると、2 行目を足したときに後ろの選択まで変わる)
+2. 倍率を仮に基準と同じ値 (`1.0` など) にして行を足し、測る:
+   `IBGM_TIMBRE=electro-house:bass IBGM_TEST_JOBS=8 scripts/heavy.sh cargo test --release -p ibgm-compose --features reports -- --ignored timbre_gain_report --nocapture`
+   (トラックを省くとそのジャンルの全部の表、`IBGM_TIMBRE_SEEDS` で曲の数)
+3. 表の「写す値」を倍率に写す。もう一度流して「今の差」がほぼ 0 になれば終わり
+4. 「注意」と帯域の列を見る。音量を揃えた後の基準との差なので、`<120` が大きく負なら低域が足りない、`2k–8k`・`>8k` が大きく正なら耳に痛い。
+   倍率ではなく音源の値 (サブ・カットオフ) で直す。「注意」の境目 (6 dB) は憶測の目安
+5. `IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest` で譜面のダイジェストを書き直し、自分のジャンルだけが変わったことを見る
+6. `timbre_levels_matched` (描画のテスト。`IBGM_GENRES=<ジャンル>` で絞れる) が通ることを確かめる。表を通るトラックは自動で対象になる。
+   検査を入れる前から外れている候補は `KNOWN_OFF` (tests/render/timbre.rs) にあり、直したら消す
+
+測るのは候補を差し替えた 1 トラックだけで、重ねる層や曲の中での埋もれ方は見ない (`lead_stands_out`・`*_loudness` で見る)。
 
 ## 2. 計測
 
@@ -518,7 +537,7 @@ peak -1.07〜+0.23 dB、6 kHz より上の瞬間の最大 -1.81〜+1.60 dB (ゲ�
 
 | 確かめること | どう | 基準 |
 |---|---|---|
-| 音量が既存と揃う | `new_presets_level_matched` (`NEW_PRESETS` に行を足す)、型を付けたら `upper_shapes_sane`、キットは `kick_punch`・`drum_var_combos` | 同じフレーズのソロの RMS が比べる既存の候補と ±1.5 dB (倍率後)、peak 0.88 以下・有限・無音でない |
+| 音量が既存と揃う | 候補の表は `timbre_levels_matched` (1.4 の手順、実際の譜面のラウドネスが ±1.5 dB)。`new_presets_level_matched` (`NEW_PRESETS` に行を足す)、型を付けたら `upper_shapes_sane`、キットは `kick_punch`・`drum_var_combos` | 同じフレーズのソロの RMS が比べる既存の候補と ±1.5 dB (倍率後)、peak 0.88 以下・有限・無音でない |
 | ほかのジャンルの曲が変わらない | 譜面のダイジェスト (compose_parallel.md 4.2) が入れば `git diff --stat '*/digest/*'` で自分のジャンルのファイルだけが変わる。入るまでは `scripts/baseline.sh compare` (譜面・PCM) | 自分のジャンル以外の譜面・WAV が一致 |
 | seed での揺らぎ | `preset_census` (この文書の 2 章。ジャンルの行の「同じ確率」が下がる)・`timbre_varies_per_seed`・`sameness_report` | 新しい候補が 50 曲で選ばれている、同じ確率が下がる |
 | ジャンルの音量・モノラル互換・高域 | `IBGM_GENRES=<ジャンル>` で描画するテストに絞って: 各ジャンルの `*_loudness`・`*_sound`、`stereo_width_and_mono`、`master_highs`、`lead_stands_out` | RMS −17〜−14 dBFS・peak −1.0、モノラル化の低下 −1.5 dB 以内 (`lead_layers_sane` と同じ目安)、マスターの 4〜22 kHz が下限 (−15.9 dB) を割らない |

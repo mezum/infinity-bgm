@@ -699,7 +699,11 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
     // スクリーチ (主題のリフ): バンドパスの叫ぶ音 + 16 分のステップ型 LFO をカットオフへ (専用の乱数)、ハードクリップで歪ませる
     // 系統は曲ごと (`SCREECHES`、専用の乱数)。カットオフ・レゾナンスは系統の値からの揺らぎ (hard_screech で 1300〜2000 Hz・0.62〜0.77)
-    let (lp, lgain) = SCREECHES[Rng::new(p.seed, "raw-lead-family").below(SCREECHES.len())];
+    let (lp, lgain) = *crate::compose::sound::pick_timbre(
+        &mut Rng::new(p.seed, "raw-lead-family"),
+        "lead",
+        &SCREECHES,
+    );
     let mut s = crate::synth::Preset::base(Some(lp));
     s.preset = Some(lp);
     let mut alt = Rng::new(p.seed, "preset:rawstyle");

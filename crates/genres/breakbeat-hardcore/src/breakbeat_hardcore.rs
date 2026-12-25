@@ -192,7 +192,7 @@ fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
 
     let mut r = Rng::new(p.seed, "bh-lead");
     let ws: Vec<(usize, f64)> = LEADS.iter().enumerate().map(|(i, c)| (i, c.1)).collect();
-    let (pre, _, vol) = LEADS[*r.weighted(&ws)];
+    let (pre, _, vol) = *crate::compose::sound::timbre("lead", LEADS, *r.weighted(&ws), |c| c.2);
     retune(b, "lead", |s| *s = preset(pre));
     set_volume(b, "lead", vol);
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "lead") {

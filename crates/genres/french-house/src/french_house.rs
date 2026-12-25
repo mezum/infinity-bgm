@@ -548,7 +548,11 @@ fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     let lp = || filter_loop::lowpass(OPEN, 0.25);
 
     // ベース: ディスコのベース (ループの一部としてローパスを通す)。キックで深くうねらせる
-    let (bass_p, bass_g) = *alt.pick(&[(Preset::DiscoBass, 1.0), (Preset::SynthBass, 0.9)]);
+    let (bass_p, bass_g) = *crate::compose::sound::pick_timbre(
+        &mut alt,
+        "bass",
+        &[(Preset::DiscoBass, 1.0), (Preset::SynthBass, 0.9)],
+    );
     let cut = (450.0 + 150.0 * rng.f()).round() as f32;
     b.track(
         "bass",
@@ -701,7 +705,11 @@ fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     );
 
     // リード (ループの上の短いリフ): フレンチタッチの saw のスタブ / オルガン。フェイザーと 8 分 / 付点 8 分のディレイ
-    let (lead_p, lead_g) = *alt.pick(&[(Preset::DiscoSynthStab, 1.0), (Preset::HouseOrgan, 0.8)]);
+    let (lead_p, lead_g) = *crate::compose::sound::pick_timbre(
+        &mut alt,
+        "lead",
+        &[(Preset::DiscoSynthStab, 1.0), (Preset::HouseOrgan, 0.8)],
+    );
     let dly = *rng.pick(&[0.5, 0.75]);
     b.track(
         "lead",

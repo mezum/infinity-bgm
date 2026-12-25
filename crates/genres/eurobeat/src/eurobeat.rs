@@ -501,6 +501,9 @@ fn fat_lead() -> Instrument {
 /// サビの太い芯の音量 (`LEAD_PHRASE` のソロの RMS を厚いリード (`EURO_SABI_VOL`) に揃える。`eurobeat_sound_families`)
 const FAT_LEAD_VOL: f32 = 0.3;
 
+/// サビの主旋律の芯の候補と音量 (先頭が基準。専用の乱数 `euro-lead`)
+const SABI_LEADS: [(fn() -> Instrument, f32); 1] = [(fat_lead, FAT_LEAD_VOL)];
+
 /// A・B メロの主旋律の音量の倍率 (系統の音量 (ソロの RMS を揃えた値) に掛ける。B メロ (二重を重ねる) の曲の中の大きさを
 /// 入れ替え前と揃える。`euro_melody_report`)
 const VOX_GAIN: f32 = 1.2;
@@ -903,7 +906,12 @@ pub fn euro_split_riff(b: &mut Builder, p: &Plan) {
         matches!(s.part, Riff | Outro)
     });
     // 層 1 (lead): 中央の芯。太い音 (`fat_lead`)。A・B メロ (`vox`) は曲ごとの系統 (`lead_layers::euro_core`)。8.7 で入れ替えた
-    swap_inst(b, "lead", fat_lead(), FAT_LEAD_VOL);
+    let (inst, vol) = *crate::compose::sound::pick_timbre(
+        &mut Rng::new(p.seed, "euro-lead"),
+        "lead",
+        &SABI_LEADS,
+    );
+    swap_inst(b, "lead", inst(), vol);
     let (core, vol) = lead_layers::euro_core(p.seed);
     swap_inst(b, "vox", core, vol * VOX_GAIN);
     // 層 2 (重ねる層・アタックの層) は lead_layers で曲ごとに選ぶ
@@ -923,7 +931,8 @@ const BASSES: [(fn() -> Instrument, f32); 7] = [
 ];
 
 fn euro_bass(b: &mut Builder, p: &Plan) {
-    let (inst, vol) = *Rng::new(p.seed, "euro-bass").pick(&BASSES);
+    let (inst, vol) =
+        *crate::compose::sound::pick_timbre(&mut Rng::new(p.seed, "euro-bass"), "bass", &BASSES);
     swap_inst(b, "bass", inst(), vol);
 }
 

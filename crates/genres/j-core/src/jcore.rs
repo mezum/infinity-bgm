@@ -451,7 +451,7 @@ pub const VOX: &[(Preset, f32)] = &[
 fn pick_fm(p: &Plan, part: &str, cands: &[Cand]) -> (Instrument, f32) {
     let mut r = Rng::new(p.seed, &format!("jcore-fm-{part}"));
     let ws: Vec<(usize, f64)> = cands.iter().enumerate().map(|(i, c)| (i, c.1)).collect();
-    let c = cands[*r.weighted(&ws)];
+    let c = crate::compose::sound::timbre(part, cands, *r.weighted(&ws), |c| c.2);
     let mut inst = (c.0)();
     vary_fm(&mut inst, &mut r);
     (inst, c.2)

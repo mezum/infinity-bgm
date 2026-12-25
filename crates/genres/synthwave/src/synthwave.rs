@@ -771,18 +771,26 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let beat_ms = 60_000.0 / crate::compose::SOUND_BPM as f32;
     // 音色の候補 (専用の乱数。既存の乱数の並びは変えない)。倍率は同じフレーズのソロの RMS を揃える音量
     let mut alt = Rng::new(p.seed, "preset:synthwave");
-    let (bass_p, bass_g) = *alt.pick(&[
-        (Preset::SynthBass, 1.0),
-        (Preset::SynthSawBass, SAW_BASS_GAIN),
-    ]);
+    let (bass_p, bass_g) = *crate::compose::sound::pick_timbre(
+        &mut alt,
+        "bass",
+        &[
+            (Preset::SynthBass, 1.0),
+            (Preset::SynthSawBass, SAW_BASS_GAIN),
+        ],
+    );
     let (pad_p, pad_g) = *alt.pick(&[
         (Preset::SynthPad, 1.0),
         (Preset::SynthPolyPad, POLY_PAD_GAIN),
     ]);
-    let (lead_p, lead_g) = *alt.pick(&[
-        (Preset::SynthLead, 1.0),
-        (Preset::SynthSquareLead, SQUARE_LEAD_GAIN),
-    ]);
+    let (lead_p, lead_g) = *crate::compose::sound::pick_timbre(
+        &mut alt,
+        "lead",
+        &[
+            (Preset::SynthLead, 1.0),
+            (Preset::SynthSquareLead, SQUARE_LEAD_GAIN),
+        ],
+    );
 
     // ベース: 16 分のシーケンスベース。キックで深めにうねらせる (サイドチェインのポンプ)
     let cut = (600.0 + 200.0 * rng.f()).round() as f32;
