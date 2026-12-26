@@ -375,7 +375,7 @@ pub(super) const ROLL_MATERIAL: &str = stats::ROLL_PREFIX;
 pub(super) const ROLL_VEL: (f64, f64) = (70.0, 110.0);
 /// ロールのあるビルドの vox (ロングトーン) の強さ (-3.1 dB。ロールを主役にする)
 pub(super) const ROLL_VOX_VEL: u8 = 70;
-/// 長いヴァースの主題の断片 ([`Tease::Long`]) の素材名 (clip の名前の頭。強弱の揺らぎは専用の系列: `sound::expression`)
+/// 長いヴァースの主題の断片 ([`super::Tease::Long`]) の素材名 (clip の名前の頭。強弱の揺らぎは専用の系列: `sound::expression`)
 pub const VERSE_TEASE: &str = "vtease";
 
 /// ハモリの最低音 (MIDI)。これより下は厚いリードで濁るので重ねない

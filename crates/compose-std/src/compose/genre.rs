@@ -153,7 +153,7 @@ pub struct GenreDef {
     pub rhythm: RhythmDef,
     /// 和声の表 (harmony.rs)
     pub harmony: HarmonyDef,
-    /// コード進行の素材 (compose.rs の `progs`)
+    /// コード進行の素材 (plan.rs の `progs`)
     pub progs: ProgDef,
     /// 音色の表 (sound.rs)
     pub sound: SoundDef,
