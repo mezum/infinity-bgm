@@ -19,7 +19,10 @@ use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Follow, Placement, Pos};
-use crate::synth::{DrumKind, DrumKit, FilterMode, LfoParams, ModDst, ModRoute, ModSrc, Preset};
+use crate::synth::{
+    DrumKind, DrumKit, EnvParams, FilterMode, LfoParams, ModDst, ModRoute, ModSrc, Preset,
+    SynthParams, Wave,
+};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("electro-house"),
@@ -589,25 +592,84 @@ fn hardclip(drive: f32, ceiling: f32) -> FxSpec {
     crate::compose::parts::rawstyle::hardclip(drive, ceiling, 0.0)
 }
 
+/// サブの候補: (重み, 音量, 変え方)。先頭が定番。どれも `sub_bass` (1 声・広がり 0) で、倍音の量と頭だけが違う
+/// (docs/genres/electro-house.md 17 章)
+type Sub = (f64, f32, fn(&mut SynthParams));
+const SUBS: &[Sub] = &[
+    // 丸いサイン
+    (0.5, 0.27, |s| adsr(s, 0.003, 0.2, 0.8, 0.05)),
+    // 三角波: 倍音が少しあり、小さいスピーカーでも輪郭が出る
+    (0.25, 0.349, |s| {
+        adsr(s, 0.003, 0.2, 0.8, 0.05);
+        s.osc = Wave::Triangle;
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 300.0);
+    }),
+    // 打撃: 頭の音程が 1 オクターブ上から落ち、胴は早く引く
+    (0.25, 0.335, |s| {
+        adsr(s, 0.002, 0.14, 0.6, 0.04);
+        s.env2 = EnvParams {
+            attack: 0.001,
+            decay: 0.03,
+            sustain: 0.0,
+            release: 0.05,
+        };
+        s.mods.push(route(ModSrc::Env2, ModDst::Pitch, 12.0));
+    }),
+];
+
+/// ミッドベース (`lead`・`stab_loop`) の候補: (重み, 音量, 変え方)。先頭が定番。どれも `dirty_mid_bass` (1 オクターブ下の矩形の胴) と
+/// 同じチェーンで、曲ごとのカットオフ・LFO の周期を入れた後に掛ける (17 章)
+type Mid = (f64, f32, fn(&mut SynthParams, &mut Rng));
+const MIDS: &[Mid] = &[
+    // ダーティな saw
+    (0.45, 0.22, |_, _| {}),
+    // PWM: パルスの幅が揺れて鼻にかかる
+    (0.25, 0.208, |s, _| {
+        (s.osc, s.duty) = (Wave::Pulse, 0.4);
+        s.lfo1.sync = 2.0;
+        s.mods.push(route(ModSrc::Lfo1, ModDst::Pw, 0.15));
+    }),
+    // 脈打つ saw: 8 分の LFO で音量を刻み、フィルタの開閉は浅く
+    (0.15, 0.226, |s, _| {
+        s.lfo1.sync = 0.5;
+        s.mods.push(route(ModSrc::Lfo1, ModDst::Amp, 0.35));
+        s.filter.lfo_depth = 0.3;
+    }),
+    // しゃべる: 母音のフィルタをトーキングベースと同じ動きで切り替える
+    (0.15, 0.213, |s, rng| {
+        let t = crate::compose::parts::talking::talking_bass(rng);
+        s.filter = t.filter;
+        // 包絡を 0 にすると曲ごとの揺らぎ (`vary`) の乱数の数がずれ、共有のこだまの量も変わるので、聴こえない深さで残す
+        s.filter.env = 0.01;
+        (s.step, s.env2, s.mods) = (t.step, t.env2, t.mods);
+    }),
+];
+
+fn route(src: ModSrc, dst: ModDst, depth: f32) -> ModRoute {
+    ModRoute { src, dst, depth }
+}
+
 /// 音程のあるパートのトラック (`Hooks::tracks`)
 fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "electro-house-sound");
     let lo = p.lead_oct;
 
     // サブ: 低域だけを受け持つ丸いベース (ミッドベースの下)。深いサイドチェイン
-    // 候補の先頭が基準 (専用の乱数)
-    let (bass_p, bass_g) = *crate::compose::sound::pick_timbre(
-        &mut Rng::new(p.seed, "preset:electro-house:bass"),
+    // 候補 ([`SUBS`]) から専用の乱数で選ぶ
+    let ws: Vec<(usize, f64)> = SUBS.iter().enumerate().map(|(i, c)| (i, c.0)).collect();
+    let (_, sub_vol, shape) = *crate::compose::sound::timbre(
         "bass",
-        &[(Preset::SubBass, 1.0)],
+        SUBS,
+        *Rng::new(p.seed, "preset:electro-house:bass").weighted(&ws),
+        |c| c.1,
     );
     b.track(
         "bass",
-        synth(Some(bass_p), |s| {
-            adsr(s, 0.003, 0.2, 0.8, 0.05);
+        synth(Some(Preset::SubBass), |s| {
             s.filter.cutoff = 180.0;
+            shape(s);
         }),
-        0.27 * bass_g,
+        sub_vol,
         0.0,
         vec![fx!(Eq { hp: 30.0 }), sidechain(9.0, 8.0, 1.0, 90.0)],
         (Follow::Root, -2),
@@ -702,12 +764,18 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let period = *rng.pick(&[0.25, 0.25, 0.5]);
     // 歪みは控えめ (2 声のハモリを強く潰すと濁って耳に痛い)
     let amount = ((1.5 + 1.0 * rng.f()) * 10.0).round() as f32 / 10.0;
+    // 音色は候補 ([`MIDS`]) から専用の乱数で選ぶ
+    let mut alt_mid = Rng::new(p.seed, "preset:electro-house:lead");
+    let ws: Vec<(usize, f64)> = MIDS.iter().enumerate().map(|(i, c)| (i, c.0)).collect();
+    let (_, mid_vol, shape) =
+        *crate::compose::sound::timbre("lead", MIDS, *alt_mid.weighted(&ws), |c| c.1);
     let mid = synth(Some(Preset::DirtyMidBass), |s| {
         s.filter.cutoff = cut;
         s.filter.lfo_period = period;
         // ドロップのハモリ (`lead_harm`) を鳴らせるように 2 声。ユニゾンを左右に広げる (曲全体の広がり。パンは中央)
         s.voices = 2;
         s.spread = 1.0;
+        shape(s, &mut alt_mid);
     });
     let mid_fx = vec![
         fx!(Eq {
@@ -743,7 +811,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     b.track(
         "lead",
         mid.clone(),
-        0.22,
+        mid_vol,
         0.0,
         mid_fx.clone(),
         (Follow::None, lo),
@@ -753,7 +821,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // 曲全体の S/M が -10.6 dB で下限を割った)
     let mut riff_fx = mid_fx[..mid_fx.len() - 1].to_vec();
     riff_fx.push(fx!(Width { amount: 1.3 }));
-    b.track("stab_loop", mid, 0.22, 0.0, riff_fx, (Follow::None, lo));
+    b.track("stab_loop", mid, mid_vol, 0.0, riff_fx, (Follow::None, lo));
 
     // オクターブ上の重ね (最後のドロップ): 細い saw を薄く
     b.track(

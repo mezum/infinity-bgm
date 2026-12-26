@@ -1,5 +1,5 @@
 (head) 184065850459a1f5
-bass 487578e58216a7d1
+bass d4c596da2b1705b0
 chime_down 9e87538d64232ac9
 chords fffd372a772a537f
 clap 9bf07bc9baa7b7c6
@@ -14,7 +14,7 @@ impact d23fe9f5435f104d
 keys 3390f654306155b2
 kick 4eabc8bc55a0fdee
 kick_sc 6e68b993e80f4b69
-lead 812cee54b88e68ad
+lead d8455ea8a88b0efe
 lead2 8a4ac3adb4d17833
 master a11241e157899596
 ohat 297c1a3149321f2b
@@ -30,6 +30,6 @@ shaker 431ec03760dd0586
 snare 2c35f4002a3c84f8
 subdrop 9d5c9449bfe6e020
 uplift 76e765e70eec5dc5
-verb_hall b65830c106e7d123
+verb_hall 72b43ab9f9fe1c03
 verb_room 9386765d766e3ba4
 vox 2f84cc275ea34a97

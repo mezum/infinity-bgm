@@ -3,7 +3,7 @@
 //! 124〜128 BPM。構成・ビルド・変わり目は electro-house / big room (bigroom.rs) を土台に、グルーヴはディープハウス寄り
 //! (弱いシャッフル・裏のオープンハット・7 度の和音)。ドロップの主役は **金属的な FM のミッドベースのフック**:
 //! 主旋律のトラック `lead` を FM のミッドベース (`metal_mid_bass` / `clang_mid_bass`。発音の頭で変調と音程が落ちる
-//! 硬く短い音) にし、主題を裏で跳ねる短い音価・オクターブの跳躍のフックにする。低域は別のトラック (`bass` = サブ)。
+//! 硬く短い音。3 曲に 1 曲ほどはオルガンベースか中空な FM) にし、主題を裏で跳ねる短い音価・オクターブの跳躍のフックにする。低域は別のトラック (`bass` = サブ)。
 //! ブレイクとビルドはピアノの和音とプラックで明るく
 
 use super::{
@@ -19,7 +19,9 @@ use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Follow;
 use crate::score::Scale::{self, *};
-use crate::synth::{DrumKind, DrumKit, ModDst, Preset};
+use crate::synth::{
+    DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Preset, SynthParams, Wave,
+};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("future-house"),
@@ -454,19 +456,89 @@ fn sub_follows_lead(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// サブの候補: (重み, 音量, 変え方)。先頭が定番。どれも `sub_bass` (1 声・広がり 0) で、倍音の量と頭・減衰だけが違う
+/// (docs/genres/future-house.md 15 章)
+type Sub = (f64, f32, fn(&mut SynthParams));
+const SUBS: &[Sub] = &[
+    // 丸いサイン
+    (0.5, 0.23, |s| adsr(s, 0.003, 0.18, 0.75, 0.05)),
+    // オルガン風: 1 オクターブ上のサインを少し足し、短く弾む
+    (0.25, 0.296, |s| {
+        adsr(s, 0.002, 0.14, 0.5, 0.04);
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, 0.25, 12.0);
+    }),
+    // 打撃: ミッドベースと一緒に頭の音程が 1 オクターブ上から落ちる
+    (0.25, 0.25, |s| {
+        adsr(s, 0.002, 0.18, 0.65, 0.05);
+        s.env2 = DROP_ENV;
+        s.mods.push(route(ModSrc::Env2, ModDst::Pitch, 12.0));
+    }),
+];
+
+/// 頭の音程の落ちの包絡 (約 30 ms)
+const DROP_ENV: EnvParams = EnvParams {
+    attack: 0.001,
+    decay: 0.03,
+    sustain: 0.0,
+    release: 0.05,
+};
+
+fn route(src: ModSrc, dst: ModDst, depth: f32) -> ModRoute {
+    ModRoute { src, dst, depth }
+}
+
+/// ミッドベースの候補: (プリセット, 音量, 変え方 (音源, 曲ごとのカットオフ, 曲ごとの変調の深さ))。先頭が定番。
+/// 頭の音程の落ち・ユニゾン・フィルタの揺れは共通 (`tracks`。15 章)
+type Mid = (Preset, f32, fn(&mut SynthParams, f32, f32));
+const MIDS: &[Mid] = &[
+    // 金属的な FM (比 2 / 比 √2)
+    (Preset::MetalMidBass, 0.2, |s, cut, index| {
+        (s.filter.cutoff, s.fm_index) = (cut, index)
+    }),
+    (Preset::ClangMidBass, 0.2, |s, cut, index| {
+        (s.filter.cutoff, s.fm_index) = (cut, index)
+    }),
+    // オルガンベース: 丸く弾む。下はサブのトラックに任せるので、1 オクターブ下のサインは半分に。
+    // 1k–5k が伴奏に埋もれない (`lead_stands_out`) よう、プリセットより明るい側へ
+    (Preset::HouseOrganBass, 0.2, |s, cut, _| {
+        s.filter.cutoff = (2600.0 * cut / MID_CUT).round();
+        (s.sub, s.osc2_level) = (0.25, 0.3);
+        s.mods.push(route(ModSrc::Env2, ModDst::Pitch, 12.0));
+    }),
+    // ホロウ: 比 2 の浅い FM (奇数倍音) で中空。変調の頭と強弱を浅くして金属的にしない
+    (Preset::HouseFmBass, 0.323, |s, cut, index| {
+        s.filter.cutoff = (2000.0 * cut / MID_CUT).round();
+        (s.fm_ratio, s.fm_index) = (2.0, 0.6 * index);
+        for m in &mut s.mods {
+            m.depth = if m.src == ModSrc::Env2 { 1.5 } else { 0.4 };
+        }
+        s.mods.push(route(ModSrc::Env2, ModDst::Pitch, 12.0));
+    }),
+];
+/// ミッドベースのカットオフ (曲ごとに 2200〜3400 Hz) の中央
+const MID_CUT: f32 = 2800.0;
+
 /// 音程のあるパートのトラック (`Hooks::tracks`)
 fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "future-house-sound");
     let lo = p.lead_oct;
 
     // サブ: 低域だけを受け持つ丸いベース (ミッドベースの下)。深いサイドチェイン
+    // 候補 ([`SUBS`]) から専用の乱数で選ぶ
+    let ws: Vec<(usize, f64)> = SUBS.iter().enumerate().map(|(i, c)| (i, c.0)).collect();
+    let (_, sub_vol, shape) = *crate::compose::sound::timbre(
+        "bass",
+        SUBS,
+        *Rng::new(p.seed, "preset:future-house:bass").weighted(&ws),
+        |c| c.1,
+    );
     b.track(
         "bass",
         synth(Some(Preset::SubBass), |s| {
-            adsr(s, 0.003, 0.18, 0.75, 0.05);
             s.filter.cutoff = 160.0;
+            shape(s);
         }),
-        0.23,
+        sub_vol,
         0.0,
         vec![fx!(Eq { hp: 30.0 }), sidechain(9.0, 8.0, 1.0, 90.0)],
         (Follow::Root, -2),
@@ -555,13 +627,16 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Chord, 0),
     );
 
-    // ミッドベース (主旋律のトラック。ドロップの主役): 金属的な FM のミッドベース (比 2 / 比 √2 の 2 種を曲ごとに)。
+    // ミッドベース (主旋律のトラック。ドロップの主役): 金属的な FM が 3 曲に 2 曲、ほかはオルガンベースかホロウ ([`MIDS`])。
     // 歪みは薄く (きれいで明るい)、1.5 kHz・3 kHz を持ち上げて金属の鳴りを前に出す。曲ごとにカットオフ・変調の深さ
-    let (bass_p, bass_g) = *crate::compose::sound::pick_timbre(
-        &mut alt,
-        "lead",
-        &[(Preset::MetalMidBass, 1.0), (Preset::ClangMidBass, 1.0)],
-    );
+    // 金属的な 2 種は前と同じ乱数 (`alt`) で選び、3 曲に 1 曲ほどを専用の乱数で金属的でない 2 種に替える
+    let metal = alt.below(2);
+    let mid = *Rng::new(p.seed, "preset:future-house:lead").weighted(&[
+        (metal, 0.65),
+        (2, 0.2),
+        (3, 0.15),
+    ]);
+    let (mid_p, mid_vol, shape) = *crate::compose::sound::timbre("lead", MIDS, mid, |c| c.1);
     // 頭の音程の落ちの幅 (専用の乱数。12 半音が主、24 半音を 3 曲に 1 曲。割合は憶測)
     let drop_semis = *Rng::new(p.seed, "future-house-pitch-drop").pick(&[12.0, 12.0, 24.0]);
     let cut = (2200.0 + 1200.0 * rng.f()).round() as f32;
@@ -569,9 +644,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let amount = ((1.2 + 0.6 * rng.f()) * 10.0).round() as f32 / 10.0;
     b.track(
         "lead",
-        synth(Some(bass_p), |s| {
-            s.filter.cutoff = cut;
-            s.fm_index = index;
+        synth(Some(mid_p), |s| {
+            shape(s, cut, index);
             // 頭の音程の落ち: 12 / 24 半音上から約 30 ms (env2 の減衰。−35 dB までの時間) で落とす (音程のしゃくりでなく
             // アタックの打撃感。仕様 5)。env2 は変調の深さ (fm) と共有なので、頭の金属の鳴りも同じ 30 ms に短くなる
             s.env2.decay = 0.03;
@@ -583,7 +657,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             // ドロップのハモリ (`lead_harm`) を鳴らせるように 2 声。ユニゾン 2 を左右に広げる (曲全体の広がり。パンは中央)
             (s.voices, s.unison, s.detune, s.spread) = (2, 2, 0.06, 1.0);
         }),
-        0.2 * bass_g,
+        mid_vol,
         0.0,
         vec![
             fx!(Eq {

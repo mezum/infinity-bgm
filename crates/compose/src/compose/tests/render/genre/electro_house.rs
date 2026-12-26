@@ -168,3 +168,9 @@ fn electro_house_sync_pluck() {
     });
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// サブの候補ごとの低域
+#[test]
+fn electro_house_bass_low_ends() {
+    super::jcore::bass_low_ends(Genre::ElectroHouse, 3, 3, f64::MIN..=1.0, -6.0);
+}
