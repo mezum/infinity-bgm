@@ -356,6 +356,7 @@ pub fn check(d: &GenreDef) -> Result<(), String> {
     // 空でよい表 (曲名のテーマは既定の重み、サビの和声リズムの型は変えない)
     for (n, w) in [
         ("themes", ws(d.themes)),
+        ("rhythm.fills", ws(r.fills)),
         ("harmony.hook_shapes", ws(h.hook_shapes)),
     ] {
         if !w.is_empty() {
@@ -437,6 +438,11 @@ pub fn check(d: &GenreDef) -> Result<(), String> {
     for n in names.chain(drums) {
         if !n.is_empty() && !known.contains(n) {
             e.push(format!("リズムの部品 '{n}' がありません"));
+        }
+    }
+    for (n, _) in r.fills {
+        if !crate::compose::fills::FILLS.iter().any(|f| f.name == *n) {
+            e.push(format!("フィルの型 '{n}' がありません"));
         }
     }
     // 系統ごとの必須 (無いと作曲の途中で取り出せない)。4f は dance だけ (euro・chip は組み込みのフックが前提)

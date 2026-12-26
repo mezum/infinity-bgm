@@ -31,6 +31,9 @@ pub struct RhythmDef {
     /// リズム変化の種類 ([`ACCENTS`] の名前) の重み
     #[serde(deserialize_with = "crate::compose::leak::de")]
     pub accents: &'static [(&'static str, f64)],
+    /// 区切りのドラムのフィルの型 ([`super::fills::FILLS`] の名前) の重み。空ならスネアの 16 分だけ
+    #[serde(default, deserialize_with = "crate::compose::leak::de")]
+    pub fills: &'static [(&'static str, f64)],
     /// ドラムの刻みの候補 ([`DrumChoices`]。None は差し替えない)
     #[serde(deserialize_with = "crate::compose::leak::de")]
     pub drums: Option<DrumChoices>,
@@ -60,6 +63,7 @@ impl RhythmDef {
         fill: 0.0,
         accent_scale: 1.0,
         accents: &[],
+        fills: &[],
         drums: None,
         setup_bass: "",
         chords: &[],
