@@ -612,11 +612,17 @@ fn eurobeat_sound_families() {
     // 系統 → (曲数, 最初の曲)
     let mut leads: BTreeMap<String, (usize, Score)> = BTreeMap::new();
     let mut basses = leads.clone();
+    // サビの芯 (`lead`) の候補: 重ねる波形・その高さ・変調の数で見分ける
+    let mut cores: BTreeMap<String, usize> = BTreeMap::new();
     for seed in 1..=40 {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
         let inst = |t: &str| &s.tracks.iter().find(|x| x.name == t).unwrap().inst;
         leads.entry(sig(inst("vox"))).or_insert((0, s.clone())).0 += 1;
         basses.entry(sig(inst("bass"))).or_insert((0, s.clone())).0 += 1;
+        if let Instrument::Synth(p) = inst("lead") {
+            let key = format!("{:?} {:+} 変調 {}", p.osc2, p.osc2_pitch, p.mods.len());
+            *cores.entry(key).or_default() += 1;
+        }
         // 歪みの 4 倍は空気の層だけ、主旋律のシンセは内側 4 倍 (docs/sound_baseline.md「発振器の折り返し」)
         let raw = s.tracks.iter().any(|t| {
             t.fx.iter()
@@ -626,6 +632,10 @@ fn eurobeat_sound_families() {
         if raw || !s.master.lookahead {
             bad.push(format!("{seed}: oversample か lookahead が無い"));
         }
+    }
+    println!("サビの芯 {cores:?}");
+    if cores.len() != 4 {
+        bad.push(format!("サビの芯 {cores:?}"));
     }
     let level = |s: &Score, t: &str, text: &str, oct: i32| {
         let mut s = s.clone();

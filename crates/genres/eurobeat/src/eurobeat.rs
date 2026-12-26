@@ -17,7 +17,7 @@ use crate::score::{Draft, Follow};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
 use crate::synth::Preset;
-use crate::synth::{FilterMode, Wave};
+use crate::synth::{EnvParams, FilterMode, ModDst, ModRoute, ModSrc, SynthParams, Wave};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("eurobeat"),
@@ -501,8 +501,37 @@ fn fat_lead() -> Instrument {
 /// サビの太い芯の音量 (`LEAD_PHRASE` のソロの RMS を厚いリード (`EURO_SABI_VOL`) に揃える。`eurobeat_sound_families`)
 const FAT_LEAD_VOL: f32 = 0.3;
 
-/// サビの主旋律の芯の候補と音量 (先頭が基準。専用の乱数 `euro-lead`)
-const SABI_LEADS: [(fn() -> Instrument, f32); 1] = [(fat_lead, FAT_LEAD_VOL)];
+/// サビの主旋律の芯の候補: (重み, 音量, 太い音 (`fat_lead`) からの変え方)。先頭が定番。1 オクターブ下の saw の胴と息は
+/// どれも同じ。2 kHz より上が定番を超えないよう、ローパスで抑える (docs/genres/eurobeat.md 8.7)
+type SabiLead = (f64, f32, fn(&mut SynthParams));
+const SABI_LEADS: [SabiLead; 4] = [
+    (0.4, FAT_LEAD_VOL, |_| {}),
+    // オクターブの saw: 1 オクターブ上の矩形波を saw に替えて太くし、張った音にする
+    (0.25, 0.3, |s| {
+        (s.osc2, s.osc2_level) = (Wave::Saw, 0.32);
+        (s.filter.cutoff, s.filter.env) = (3200.0, 1.3);
+    }),
+    // 頭の音程が落ちる: 1 オクターブ上から 30 ms で落として、弾いた音にする
+    (0.2, 0.31, |s| {
+        s.env2 = EnvParams {
+            attack: 0.0,
+            decay: 0.03,
+            sustain: 0.0,
+            release: 0.01,
+        };
+        s.mods.push(ModRoute {
+            src: ModSrc::Env2,
+            dst: ModDst::Pitch,
+            depth: 12.0,
+        });
+        s.filter.cutoff = 3700.0;
+    }),
+    // 中空: 同じ高さの矩形波を太く混ぜる (管楽器寄り)。矩形波で頭が鈍るので、持続を少し下げて頭を立てる
+    (0.15, 0.235, |s| {
+        (s.osc2_level, s.osc2_pitch) = (0.7, 0.0);
+        s.sustain = 0.32;
+    }),
+];
 
 /// A・B メロの主旋律の音量の倍率 (系統の音量 (ソロの RMS を揃えた値) に掛ける。B メロ (二重を重ねる) の曲の中の大きさを
 /// 入れ替え前と揃える。`euro_melody_report`)
@@ -905,13 +934,23 @@ pub fn euro_split_riff(b: &mut Builder, p: &Plan) {
     move_secs(b, p, "lead", "riff", true, |s| {
         matches!(s.part, Riff | Outro)
     });
-    // 層 1 (lead): 中央の芯。太い音 (`fat_lead`)。A・B メロ (`vox`) は曲ごとの系統 (`lead_layers::euro_core`)。8.7 で入れ替えた
-    let (inst, vol) = *crate::compose::sound::pick_timbre(
-        &mut Rng::new(p.seed, "euro-lead"),
+    // 層 1 (lead): 中央の芯。太い音の 4 種 ([`SABI_LEADS`]) から専用の乱数で選ぶ。A・B メロ (`vox`) は曲ごとの系統 (`lead_layers::euro_core`)。8.7 で入れ替えた
+    let ws: Vec<(usize, f64)> = SABI_LEADS
+        .iter()
+        .enumerate()
+        .map(|(i, c)| (i, c.0))
+        .collect();
+    let (_, vol, shape) = *crate::compose::sound::timbre(
         "lead",
         &SABI_LEADS,
+        *Rng::new(p.seed, "preset:eurobeat:lead").weighted(&ws),
+        |c| c.1,
     );
-    swap_inst(b, "lead", inst(), vol);
+    let mut inst = fat_lead();
+    if let Instrument::Synth(s) = &mut inst {
+        shape(s);
+    }
+    swap_inst(b, "lead", inst, vol);
     let (core, vol) = lead_layers::euro_core(p.seed);
     swap_inst(b, "vox", core, vol * VOX_GAIN);
     // 層 2 (重ねる層・アタックの層) は lead_layers で曲ごとに選ぶ
@@ -983,15 +1022,15 @@ fn bass_slide() -> Instrument {
         adsr(s, 0.002, 0.15, 0.5, 0.05);
         let f = &mut s.filter;
         (f.mode, f.cutoff, f.reso, f.env, f.decay) = (FilterMode::Lp24, 1100.0, 0.15, 1.0, 0.1);
-        s.env2 = crate::synth::EnvParams {
+        s.env2 = EnvParams {
             attack: 0.001,
             decay: 0.07,
             sustain: 0.0,
             release: 0.02,
         };
-        s.mods.push(crate::synth::ModRoute {
-            src: crate::synth::ModSrc::Env2,
-            dst: crate::synth::ModDst::Pitch,
+        s.mods.push(ModRoute {
+            src: ModSrc::Env2,
+            dst: ModDst::Pitch,
             depth: -2.0,
         });
     })
@@ -1229,15 +1268,15 @@ fn orch_low() -> Instrument {
         let f = &mut s.filter;
         (f.cutoff, f.env, f.attack, f.decay, f.sustain) = (500.0, 1.2, 0.005, 0.25, 0.0);
         // 頭の打撃: ピッチが 19 半音 (1 オクターブ + 5 度) 上から 20 ms ほどで落ちる (長くするとタムに聞こえる)
-        s.env2 = crate::synth::EnvParams {
+        s.env2 = EnvParams {
             attack: 0.0005,
             decay: 0.02,
             sustain: 0.0,
             release: 0.05,
         };
-        s.mods.push(crate::synth::ModRoute {
-            src: crate::synth::ModSrc::Env2,
-            dst: crate::synth::ModDst::Pitch,
+        s.mods.push(ModRoute {
+            src: ModSrc::Env2,
+            dst: ModDst::Pitch,
             depth: 19.0,
         });
     })
@@ -1460,7 +1499,7 @@ fn orch(b: &mut Builder) {
             let f = &mut s.filter;
             (f.cutoff, f.env, f.attack, f.decay) = (1200.0, 2.0, 0.002, 0.11);
             for m in &mut s.mods {
-                if m.dst == crate::synth::ModDst::Pitch {
+                if m.dst == ModDst::Pitch {
                     m.depth = 0.3;
                 }
             }
