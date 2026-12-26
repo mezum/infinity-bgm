@@ -71,10 +71,12 @@ pub(super) fn combos(gs: &[Genre]) -> Vec<Combo> {
             continue;
         };
         let cs = cores(g);
-        // 層の音量の基準 (`Table::layer_vol`) がある表は、層の大きさを既存の芯 (足した芯の候補でないもの) に対して測る
+        // 層の音量の基準 (`Table::layer_vol`) があり芯の候補を足す表は、層の大きさを既存の芯 (足した候補でないもの) に対して測る。
+        // 足さない表 (ユーロビートは芯の候補をジャンルのファイルで選び、大きさは揃えてある) は、同じ曲の芯に対して測る
         let added: Vec<String> = t.cores.iter().map(|c| sig(&(c.inst)())).collect();
         let refer = t
             .layer_vol
+            .filter(|_| !t.cores.is_empty())
             .and_then(|_| cs.iter().find(|c| !added.contains(&c.0)))
             .map(|c| c.1.clone());
         for (name, lead) in cs.clone() {
