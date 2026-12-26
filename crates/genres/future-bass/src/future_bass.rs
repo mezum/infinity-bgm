@@ -25,7 +25,9 @@ use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Follow;
 use crate::score::Scale::{self, *};
-use crate::synth::{DrumKind, DrumKit, EnvParams, FilterMode, ModDst, ModRoute, ModSrc, Preset};
+use crate::synth::{
+    DrumKind, DrumKit, EnvParams, FilterMode, ModDst, ModRoute, ModSrc, Preset, SynthParams,
+};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("future-bass"),
@@ -1268,6 +1270,69 @@ fn voicing(
     )
 }
 
+/// ベースの候補: (プリセット, 重み, 音量, 変え方)。先頭が定番 (docs/genres/future-bass.md 26 章)
+type Bass = (Preset, f64, f32, fn(&mut SynthParams));
+
+/// サブの候補。どれも 1 声・広がり 0 で、基音 1 本が主
+const SUBS: &[Bass] = &[
+    // サイン波
+    (Preset::SubBass, 0.6, 0.22, |s| {
+        adsr(s, 0.004, 0.3, 0.85, 0.08);
+        s.filter.cutoff = 150.0;
+    }),
+    // 三角波: 奇数倍音が薄く乗る
+    (Preset::SubBass, 0.2, 0.269, |s| {
+        adsr(s, 0.004, 0.3, 0.85, 0.08);
+        (s.osc, s.filter.cutoff) = (crate::synth::Wave::Triangle, 400.0);
+    }),
+    // 頭の打撃: 出だしの 30 ms だけ 1 オクターブ上から落ちる
+    (Preset::SubBass, 0.2, 0.22, |s| {
+        adsr(s, 0.004, 0.3, 0.85, 0.08);
+        s.filter.cutoff = 300.0;
+        s.env2 = EnvParams {
+            attack: 0.001,
+            decay: 0.03,
+            sustain: 0.0,
+            release: 0.02,
+        };
+        s.mods.push(ModRoute {
+            src: ModSrc::Env2,
+            dst: ModDst::Pitch,
+            depth: 12.0,
+        });
+    }),
+];
+
+/// サブの上に重ねる音 (`bass_hi`) の候補
+const BASS_HIS: &[Bass] = &[
+    // 細い saw
+    (Preset::SynthBass, 0.4, BASS_HI_VOL, |s| {
+        adsr(s, 0.003, 0.25, 0.6, 0.06);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 1100.0);
+    }),
+    // 矩形: 中空
+    (Preset::SynthBass, 0.25, 0.032, |s| {
+        adsr(s, 0.003, 0.25, 0.6, 0.06);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 1100.0);
+        s.osc = crate::synth::Wave::Square;
+    }),
+    // プラック: フィルタで弾いてすぐ引く
+    (Preset::UpliftPluckBass, 0.2, 0.207, |s| s.sub = 0.0),
+    // リース: デチューンした 2 本のうなり
+    (Preset::Reese, 0.15, 0.052, |s| {
+        adsr(s, 0.003, 0.25, 0.8, 0.06);
+        (s.sub, s.spread, s.glide) = (0.0, 0.0, 0.0);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 1100.0);
+    }),
+];
+
+/// 候補を専用の乱数 (`preset:future-bass:<track>`) で 1 つ選ぶ
+fn pick_bass(seed: u64, track: &str, xs: &'static [Bass]) -> &'static Bass {
+    let ws: Vec<(usize, f64)> = xs.iter().enumerate().map(|(i, c)| (i, c.1)).collect();
+    let i = *Rng::new(seed, &format!("preset:future-bass:{track}")).weighted(&ws);
+    crate::compose::sound::timbre(track, xs, i, |c| c.2)
+}
+
 /// 音程のあるパートのトラック (`Hooks::tracks`)
 fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "future-bass-sound");
@@ -1283,14 +1348,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         })
     };
 
-    // サブ: 丸いサイン寄りのベース。キックで深く沈める
+    // サブ: 丸いサイン寄りのベース ([`SUBS`])。キックで深く沈める
+    let &(pre, _, vol, shape) = pick_bass(p.seed, "bass", SUBS);
     b.track(
         "bass",
-        synth(Some(Preset::SubBass), |s| {
-            adsr(s, 0.004, 0.3, 0.85, 0.08);
-            s.filter.cutoff = 150.0;
-        }),
-        0.22,
+        synth(Some(pre), shape),
+        vol,
         0.0,
         vec![fx!(Eq { hp: 28.0 }), sidechain(9.0, 8.0, 1.0, 140.0)],
         (Follow::Root, -2),
@@ -1575,14 +1638,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // 高いベースの重ね (ドロップ): のこぎり波のベースを 1 オクターブ上で細く (サブの上の芯。kawaii future bass の作り。20 章)
+    // 高いベースの重ね (ドロップ): ベース ([`BASS_HIS`]) を 1 オクターブ上で細く (サブの上の芯。kawaii future bass の作り。20 章)
+    let &(pre, _, vol, shape) = pick_bass(p.seed, "bass_hi", BASS_HIS);
     b.track(
         "bass_hi",
-        synth(Some(Preset::SynthBass), |s| {
-            adsr(s, 0.003, 0.25, 0.6, 0.06);
-            (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 1100.0);
-        }),
-        BASS_HI_VOL,
+        synth(Some(pre), shape),
+        vol,
         0.0,
         vec![fx!(Eq { hp: 90.0 }), sidechain(9.0, 8.0, 1.0, 140.0)],
         (Follow::Root, -1),

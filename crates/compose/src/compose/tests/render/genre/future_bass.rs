@@ -174,3 +174,9 @@ fn future_bass_vocal_chop() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// サブの候補ごとの低域: 頭のぶつかり -6 dB 以下。裏の濁り (キックの尾がベースより大きいか) は定番でも基準を持たないので出すだけ
+#[test]
+fn future_bass_bass_low_ends() {
+    super::jcore::bass_low_ends(Genre::FutureBass, 2, 3, f64::MIN..=f64::MAX, -6.0);
+}
