@@ -1887,3 +1887,98 @@ fn peak_tensions_share() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 主題の先取り (`anticipate`。docs/melody.md 6.24): 使うジャンルは小節線をまたぐ音が 2 % 以上で、曲の半分前後が使う。
+/// 使わないときと比べて曲の中の反復が 1 ポイントを超えて減らない。食った音は前の和音と半音でぶつからず、重ねたハモリも
+/// 一緒に入る (小節の頭に取り残されない)
+#[test]
+fn anticipation_crosses_bars() {
+    const SEEDS: u64 = 64;
+    // (主題の音の数, またぐ音の数, 小節の数, 同じリズムがほかにもある小節の数, 前の和音とぶつかる音, 取り残されたハモリ)
+    let count = |def: &'static GenreDef, seed: u64| -> [usize; 6] {
+        let s = generate_draft(def, seed, &Options::default());
+        let p = plan_for(def, seed, &Options::default());
+        let mut out = [0; 6];
+        let (lead, harm) = (stats::expand(&s, "lead"), stats::expand_harm(&s, "lead"));
+        for x in p.secs.iter().filter(|x| x.part == Part::Drop) {
+            let (a, bars) = ((x.at - 1) as f64 * 4.0, x.bars as usize);
+            let mut cells = vec![vec![]; bars];
+            for e in &lead {
+                let t = ((e.beat - a) * 4.0).round() as i32;
+                if !(0..16 * bars as i32).contains(&t) {
+                    continue;
+                }
+                let bar = t as usize / 16;
+                cells[bar].push(t % 16);
+                out[0] += 1;
+                let line = a + (bar + 1) as f64 * 4.0;
+                if e.beat < line - 0.6 || e.beat + e.dur < line + 0.1 || bar + 1 == bars {
+                    continue;
+                }
+                out[1] += 1;
+                let on = |d: i32| e.mask >> (e.midi + d).rem_euclid(12) & 1 == 1;
+                out[4] += (!on(0) && (on(1) || on(-1))) as usize;
+                out[5] += harm.iter().any(|h| (h.beat - line).abs() < 0.05) as usize;
+            }
+            for w in cells.chunks(16) {
+                out[2] += w.iter().filter(|c| !c.is_empty()).count();
+                out[3] += w
+                    .iter()
+                    .filter(|c| !c.is_empty() && w.iter().filter(|x| x == c).count() > 1)
+                    .count();
+            }
+        }
+        out
+    };
+    // 先取りを使わない同じ定義 (型違いの定義も)
+    fn off(def: &'static GenreDef) -> &'static GenreDef {
+        Box::leak(Box::new(GenreDef {
+            theme: melody::ThemeDef {
+                ahead: 0.0,
+                ..def.theme
+            },
+            variant: def.variant.map(|(v, p)| (off(v), p)),
+            ..def.clone()
+        }))
+    }
+    let mut bad = vec![];
+    for g in heavy_genres() {
+        let def = g.def();
+        if def.theme.ahead == 0.0 {
+            continue;
+        }
+        let off = off(def);
+        let (mut on, mut was, mut songs, mut use_n) = ([0; 6], [0; 6], 0, 0);
+        for seed in 1..=SEEDS {
+            let (x, y) = (count(def, seed), count(off, seed));
+            // 主題がリードで鳴る曲だけを数える
+            songs += (x[0] > 0) as usize;
+            use_n += (x[1] > y[1]) as usize;
+            for k in 0..6 {
+                on[k] += x[k];
+                was[k] += y[k];
+            }
+        }
+        let pct = |a: usize, b: usize| 100.0 * a as f64 / b.max(1) as f64;
+        let (cross, used) = (pct(on[1], on[0]), pct(use_n, songs));
+        let (rep, rep0) = (pct(on[3], on[2]), pct(was[3], was[2]));
+        println!(
+            "{g:?}: またぐ音 {:.1} → {cross:.1} %、使う曲 {used:.0} %、反復 {rep0:.1} → {rep:.1} %、ぶつかる {} → {}、\
+             取り残されたハモリ {} → {}",
+            pct(was[1], was[0]),
+            was[4],
+            on[4],
+            was[5],
+            on[5]
+        );
+        if cross < 2.0
+            || !(30.0..=80.0).contains(&used)
+            || rep < rep0 - 1.0
+            || on[4] > was[4]
+            || on[5] > was[5]
+        {
+            bad.push(g);
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
+}

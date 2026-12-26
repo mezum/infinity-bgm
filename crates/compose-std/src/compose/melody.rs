@@ -361,6 +361,9 @@ pub struct ThemeDef {
     pub off_tonic: bool,
     /// 頭の音を抜いて休符のあとから入る確率 ([`rest_in`]。素材ごと。系列 `melody-enter`)。0 は掛けない
     pub rest_in: f64,
+    /// 小節の頭の音を 16 分か 8 分早めて、小節線をまたいで伸ばす (先取り。[`super::anticipate`]) 確率 (曲ごと。系列 `melody-ahead`)。
+    /// 0 は掛けない
+    pub ahead: f64,
 }
 
 impl ThemeDef {
@@ -388,6 +391,7 @@ impl ThemeDef {
         off_root: 0.65,
         off_tonic: false,
         rest_in: 0.0,
+        ahead: 0.0,
     };
 }
 
@@ -3153,7 +3157,7 @@ pub fn vary_drop(
 
 /// 作り変えた線 `v` が元の線 `old` より悪くならない: 仕上げ (`tidy`) が直す音と 5 段以上の跳躍が増えず、仕上げの後に同じ高さが
 /// 5 つ続かない
-fn no_worse(h: &Harm, old: &[Note], v: &[Note]) -> bool {
+pub fn no_worse(h: &Harm, old: &[Note], v: &[Note]) -> bool {
     let main = |n: &&Note| n.role != Role::Pickup;
     let leaps = |v: &[Note]| {
         let m: Vec<&Note> = v.iter().filter(main).collect();
