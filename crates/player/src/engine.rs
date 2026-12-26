@@ -840,7 +840,7 @@ struct Output {
 /// テスト用: 開く処理が返ってこないデバイスを模す名前
 #[cfg(test)]
 const HANG_DEVICE: &str = "__hang__";
-/// テスト用: OS の既定のデバイスの代わり (0 = 本物、1 = 開けない、2 = [`NULL_DEVICE`])
+/// テスト用: OS の既定のデバイスの代わり (0 = 本物、1 = 開けない、2 = [`NULL_DEVICE`]、3 = [`HANG_DEVICE`])
 #[cfg(test)]
 static DEFAULT_DEVICE: AtomicU32 = AtomicU32::new(0);
 
@@ -854,15 +854,16 @@ fn open_output(name: Option<String>, sh: Arc<Shared>) -> Receiver<Result<Output,
         .name("infinity-bgm output".into())
         .spawn(move || {
             #[cfg(test)]
-            if name.as_deref() == Some(HANG_DEVICE) {
-                std::thread::sleep(Duration::from_secs(3600));
-            }
-            #[cfg(test)]
             let name = match DEFAULT_DEVICE.load(Relaxed) {
                 1 if name.is_none() => Some("__none__".into()),
                 2 if name.is_none() => Some(NULL_DEVICE.into()),
+                3 if name.is_none() => Some(HANG_DEVICE.into()),
                 _ => name,
             };
+            #[cfg(test)]
+            if name.as_deref() == Some(HANG_DEVICE) {
+                std::thread::sleep(Duration::from_secs(3600));
+            }
             let (keep, closed) = mpsc::channel();
             match build_output(name.as_deref(), &sh) {
                 Err(e) => {
@@ -1356,6 +1357,8 @@ fn run(
         Option<String>,
     );
     let mut opening: Option<Opening> = None;
+    // 今回の試みで、応答しないので諦めたデバイスがある
+    let mut hung = false;
     // 出力を開けていない理由 (開けたら消す) と、NOTICE で消すエラー
     let mut fault: Option<String> = None;
     let mut notice: Option<(String, Instant)> = None;
@@ -1496,13 +1499,17 @@ fn run(
         if out.is_none() && opening.is_none() && retry_at.is_some_and(|t| Instant::now() >= t) {
             let rx = open_output(device.clone(), sh.clone());
             opening = Some((rx, Instant::now() + OPEN_TIMEOUT, device.clone(), None));
+            hung = false;
         }
         if let Some((rx, deadline, target, failed)) = &opening {
             let label = || target.clone().unwrap_or_else(|| "(既定)".into());
             let result = match rx.try_recv() {
                 Ok(r) => Some(r),
                 Err(mpsc::TryRecvError::Empty) if Instant::now() < *deadline => None,
-                Err(mpsc::TryRecvError::Empty) => Some(Err(not_responding(&label()))),
+                Err(mpsc::TryRecvError::Empty) => {
+                    hung = true;
+                    Some(Err(not_responding(&label())))
+                }
                 Err(mpsc::TryRecvError::Disconnected) => {
                     Some(Err(format!("出力デバイス {} を開けません", label())))
                 }
@@ -1530,8 +1537,9 @@ fn run(
                     };
                     fault = Some(format!("{e}。開けるまで待っています (出力を選び直せます)"));
                     opening = None;
-                    // ponytail: 既定のデバイスが固まり続けると、試すたびに出力スレッドが 1 本残る。気になれば間隔を延ばす
-                    retry_at = Some(Instant::now() + Duration::from_secs(2));
+                    // 固まったデバイスは試すたびに出力スレッドが 1 本残るので、間を空ける
+                    let wait = Duration::from_secs(if hung { 60 } else { 2 });
+                    retry_at = Some(Instant::now() + wait);
                 }
             }
         }
@@ -1727,6 +1735,9 @@ pub fn time_seed() -> u64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// [`DEFAULT_DEVICE`] を使うテストを 1 つずつ流す
+    static DEFAULT_LOCK: Mutex<()> = Mutex::new(());
 
     /// 再開位置は、その位置を含む小節の頭に丸める (曲頭より前・最初の小節の前は曲頭)
     #[test]
@@ -2144,6 +2155,7 @@ mod tests {
             retry_output: true,
             ..Config::default()
         };
+        let _guard = DEFAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         DEFAULT_DEVICE.store(1, Relaxed);
         let e = Engine::start(cfg, Box::new(move |_| Ok(song.clone()))).unwrap();
         let wait = |f: &dyn Fn(&Status) -> bool| {
@@ -2163,9 +2175,25 @@ mod tests {
         assert_eq!((st.device.as_str(), at, st.transitions), ("", Some(0.0), 0));
         DEFAULT_DEVICE.store(2, Relaxed);
         let st = wait(&|st| st.transitions >= 1);
-        DEFAULT_DEVICE.store(0, Relaxed);
         assert!(st.error.is_none(), "{st:?}");
         assert_eq!(st.device, NULL_DEVICE);
+
+        // 固まったデバイスは 2 秒では試し直さず、手で選び直したらすぐ試す
+        DEFAULT_DEVICE.store(3, Relaxed);
+        e.send(Command::SetDevice(None));
+        wait(&|st| {
+            st.error
+                .as_deref()
+                .is_some_and(|e| e.contains("応答しません"))
+        });
+        DEFAULT_DEVICE.store(2, Relaxed);
+        std::thread::sleep(Duration::from_secs(4));
+        assert_eq!(e.status().device, "");
+        e.send(Command::SetDevice(None));
+        let t0 = Instant::now();
+        wait(&|st| st.device == NULL_DEVICE);
+        assert!(t0.elapsed() < Duration::from_secs(2));
+        DEFAULT_DEVICE.store(0, Relaxed);
         e.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -2200,6 +2228,8 @@ mod tests {
     /// 別のデバイスに切り替えられ、終了も待たされない
     #[test]
     fn hung_device_does_not_stall_engine() {
+        let _guard = DEFAULT_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        DEFAULT_DEVICE.store(0, Relaxed);
         let song = Score::from_yaml(include_str!("../../../tests/fixtures/mini_b.yaml")).unwrap();
         let dir = std::env::temp_dir().join(format!("infinity-bgm-hang-{}", std::process::id()));
         let cfg = |d: &str| Config {

@@ -2876,8 +2876,6 @@ fn set_min_window_size(w: f64, h: f64) {
 #[cfg(not(target_os = "macos"))]
 fn set_min_window_size(_w: f64, _h: f64) {}
 
-/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--genre a,b,...] [--transition 種類] [--priority low|normal] [--render-threads N] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms]`。
-/// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
 /// 読めなかったプラグインのファイル (下端の赤い行に最初の 1 件と件数。全部は標準エラーに出ている)
 fn plugin_error() -> Option<String> {
     let e: Vec<&String> = crate::plugins::errors()
@@ -2891,6 +2889,8 @@ fn plugin_error() -> Option<String> {
     })
 }
 
+/// `infinity-bgm [gui] [譜面.yaml ...] [--device 名|null] [--volume 0〜1] [--mute] [--resume] [--genre a,b,...] [--transition 種類] [--priority low|normal] [--render-threads N] [--save-dir DIR] [--no-viz] [--quit-after 秒] [--size 幅x高さ] [--display-offset ms]`。
+/// 譜面を指定すると、最初にそれらを順に再生してから作曲に移る
 pub fn run(args: &[String]) -> Result<(), String> {
     let mut cfg = Config {
         seed: engine::time_seed(), // 起動のたびに違う曲順

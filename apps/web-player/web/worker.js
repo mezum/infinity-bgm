@@ -131,12 +131,22 @@ function kick() {
   }
 }
 
+// wasm を読み終わる前に来た画面の操作。init の終わりに順に流す
+const NEEDS_WASM = ["options", "skip", "regen", "transition", "seek"];
+const held = [];
+
 onmessage = async (e) => {
   const m = e.data;
+  if (!w && NEEDS_WASM.includes(m.type)) {
+    held.push(e);
+    return;
+  }
   try {
     switch (m.type) {
       case "init": {
-        const buf = await (await fetch(m.wasm)).arrayBuffer();
+        const res = await fetch(m.wasm);
+        if (!res.ok) throw new Error(`プレイヤーを読み込めません (HTTP ${res.status})。ページを再読み込みしてください`);
+        const buf = await res.arrayBuffer();
         w = (await WebAssembly.instantiate(buf, {})).instance.exports;
         w.init(m.seed[0], m.seed[1]);
         setOptions(m.genres, m.mood);
@@ -147,6 +157,7 @@ onmessage = async (e) => {
         w.set_transition(put(m.transition));
         postMessage({ type: "genres", groups: json(w.genres()) });
         postMessage({ type: "transitions", kinds: json(w.transitions()) });
+        for (const h of held.splice(0)) onmessage(h);
         wake.port2.postMessage(0);
         break;
       }

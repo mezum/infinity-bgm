@@ -45,7 +45,6 @@ genre-uplifting = { path = "../genres/uplifting" }
 ibgm-compose-std = { workspace = true, features = ["probe"] }
 # test_jobs と render_stems
 ibgm-core = { workspace = true, features = ["test-util"] }
-ibgm-sdk.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
 

@@ -17,22 +17,9 @@ macro_rules! params {
                 true
             }
 
-            /// オートメーションできる数値プロパティの名前 (並びが [`Self::set_at`] の番号)
+            /// オートメーションできる数値プロパティの名前
             #[allow(dead_code)]
             pub const PARAMS: &'static [&'static str] = &[$(stringify!($f)),*];
-
-            /// `PARAMS[i]` を v にする (範囲外なら何もしない)
-            #[allow(dead_code, unused_assignments)]
-            pub fn set_at(&mut self, i: usize, v: f32) {
-                let mut k = 0;
-                $(
-                    if i == k {
-                        self.$f = v;
-                        return;
-                    }
-                    k += 1;
-                )*
-            }
 
             /// 名前で数値プロパティを読む (未知の名前なら None)
             #[allow(dead_code)]
@@ -94,6 +81,10 @@ mod wasm;
 compile_error!(
     "wasm32 では feature static-builtin を有効にしてビルドする (wasmtime は wasm32 で動かない。docs/web_player.md)"
 );
+
+// 静的な構成をネイティブで検査するときの「使っていない依存」の警告を止める (Cargo.toml の target の条件に feature は書けない)
+#[cfg(all(feature = "static-builtin", not(target_arch = "wasm32")))]
+use wasmtime as _;
 
 pub use render::{RenderMeta, Rendered, Renderer, SAMPLE_RATE, render};
 pub use score::Score;

@@ -1236,7 +1236,7 @@ pub trait Instrument: Send {
   譜面の音源の定義 (`score::Instrument::{Synth, Drum}` と `SynthParams`・`DrumParams`) は「譜面の型」として残し、`new_instrument` が実行時の音源を作る。
 - オートメーションは番号で渡す (エフェクトと同じ。WASM の境界を文字列が毎回渡らない)。譜面を読むときに `param_index` で名前を番号に直し、
   名前の検証もここで済む (以前は検証のために音源を作って値を書き換え、作り直していた)。番号の並びはシンセが本体の数値のプロパティ・`filter.`・`env2.`・
-  `lfo1.`・`lfo2.`・`mods.<i>.depth`、ドラムが数値のプロパティ (`params!` が作る `PARAMS`・`set_at`)。
+  `lfo1.`・`lfo2.`・`mods.<i>.depth`、ドラムが数値のプロパティ (`params!` が作る `PARAMS`)。
   検査 `inst_param_index_matches_names` (名前での書き換えと番号での書き換えが同じ結果、番号が重ならない)。
 - ノートオンの `pre` (ドラムの前打ち) は今の意味のまま trait の引数に残した。
 

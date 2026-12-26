@@ -3,6 +3,7 @@
 // 次の曲の作り直し (regenerate。つなぎの最中は効かない)、つなぎ方の固定 (set_transition)、ジャンルの説明 (blurb)。
 // 流し方: cargo xtask web && node apps/web-player/check.mjs [target/web-player/infinity-bgm.wasm] [ジャンル]
 import { readFileSync } from "node:fs";
+import vm from "node:vm";
 
 const path = process.argv[2] ?? new URL("../../target/web-player/infinity-bgm.wasm", import.meta.url);
 const genre = process.argv[3] ?? "j-core";
@@ -32,6 +33,33 @@ const run = (f) => f(); // パニックは理由を残さず止まる (immediate
     });
   }
   for (const v of vars.keys()) ok(seen.has(v), `--${v} が表にある`);
+}
+
+// worker.js: wasm を読み終わる前の操作は捨てずに、init のあとで順に効く (wasm は呼び出しを記録するだけの偽物)
+{
+  const calls = [], out = [];
+  const memory = { buffer: new TextEncoder().encode("{}").buffer }; // 文字列はどれも 0 番地の "{}"
+  const exports = new Proxy({}, { get: (_, k) => k === "memory" ? memory : (...a) => { calls.push([k, ...a]); return k === "out_len" ? 2 : 0; } });
+  let loaded;
+  const c = vm.createContext({
+    TextDecoder, TextEncoder, performance, setTimeout, clearTimeout,
+    MessageChannel: class { port1 = {}; port2 = { postMessage() {} }; },
+    WebAssembly: { instantiate: async () => ({ instance: { exports } }), RuntimeError: WebAssembly.RuntimeError },
+    fetch: () => new Promise((r) => { loaded = () => r({ ok: true, arrayBuffer: async () => null }); }),
+    postMessage: (m) => out.push(m),
+  });
+  vm.runInContext(readFileSync(new URL("web/worker.js", import.meta.url), "utf8"), c);
+  const send = (data) => c.onmessage({ data });
+  const init = send({ type: "init", wasm: "", seed: [0, 1], genres: [], mood: 99, transition: "" });
+  send({ type: "options", genres: [], mood: 2 });
+  send({ type: "regen" });
+  ok(calls.length === 0, "wasm を読む前は呼ばない");
+  loaded();
+  await init;
+  const at = (k) => calls.filter((x) => x[0] === k);
+  ok(at("set_options").map((x) => x[2]).join() === "99,2", "読む前に変えた明るさが init のあとで効く");
+  ok(at("regenerate").length === 1, "読む前の作り直しも 1 回効く");
+  ok(!out.some((m) => m.type === "error"), `worker.js のエラー: ${JSON.stringify(out)}`);
 }
 
 ok(Object.keys(WebAssembly.Module.imports(new WebAssembly.Module(readFileSync(path)))).length === 0, "import が 0 個");
