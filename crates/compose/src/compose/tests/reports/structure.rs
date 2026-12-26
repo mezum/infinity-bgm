@@ -452,3 +452,20 @@ fn setup_mix_clash_report() {
         );
     }
 }
+
+/// ドロップのセクションごとに、キックがハーフタイムの小節の最長の連続 (0 はハーフタイム無し)
+fn half_time_runs(s: &Score) -> Vec<u32> {
+    let half = half_time_bars(s);
+    s.sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop)
+        .map(|x| {
+            let (mut run, mut best) = (0, 0);
+            for bar in x.at..x.at + x.bars {
+                run = if half.contains(&bar) { run + 1 } else { 0 };
+                best = best.max(run);
+            }
+            best
+        })
+        .collect()
+}

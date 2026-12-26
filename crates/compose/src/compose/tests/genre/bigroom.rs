@@ -55,7 +55,7 @@ fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) {
     // 行 (頭, 終わり)
     let mut rows: Vec<(u32, u32)> = vec![];
     for (i, x) in s.sections.iter().enumerate() {
-        if x.kind != SectionKind::Drop || x.name.contains("fake") {
+        if x.kind != SectionKind::Drop {
             continue;
         }
         match rows.last_mut() {

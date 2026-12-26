@@ -119,14 +119,9 @@ fn sound_chains() {
             );
         }
     }
-    // 曲ごとの個性: チップチューン以外はシードによってリードの音色が変わる
-    for g in [
-        Genre::PianoHouse,
-        Genre::Uplifting,
-        Genre::Bigroom,
-        Genre::Eurobeat,
-    ] {
-        if skip_genre(g) {
+    // 曲ごとの個性: シードによってリードの音色が変わる (チップチューンは矩形波だけ、j-core は FM でプリセットが無い)
+    for g in heavy_genres() {
+        if matches!(g, Genre::Chiptune | Genre::JCore) {
             continue;
         }
         let n = leads.iter().filter(|x| x.0 == g as u8).count();
@@ -229,7 +224,7 @@ fn new_sounds_sane() {
         let base = rms_db(&hit(format!("{{type: drum, kind: {kind}}}")));
         for kit in [
             "house", "trance", "bigroom", "euro", "chip", "techno", "deep", "dub", "retro",
-            "disco", "psy", "hard", "gabber", "break", "live",
+            "disco", "psy", "hard", "gabber", "break", "live", "hardcore", "raw", "808",
         ] {
             let noise = if kit == "chip" { "lfsr" } else { "white" };
             let x = hit(format!(
@@ -1995,22 +1990,18 @@ fn wind_chime_is_smooth() {
         let Some((seed, c)) = x else {
             // 構成の雛形のジャンルは、宣言に落ちサビ・ブリッジの行が無ければ上昇は出ない (melodic-dubstep。docs/form_per_genre.md 8 章)
             let d = g.def();
-            let no_up = if d.form_templates.is_empty() {
-                d.form.shape == form::Shape::Progressive
-            } else {
-                !d.form_templates
-                    .iter()
-                    .flat_map(|t| t.secs)
-                    .any(|x| matches!(x.part, Part::Quiet | Part::Bridge))
-            };
+            let no_up = !d
+                .form_templates
+                .iter()
+                .flat_map(|t| t.secs)
+                .any(|x| matches!(x.part, Part::Quiet | Part::Bridge));
             // 下降はブレイクの頭だけなので、宣言にブレイクの行が無い雛形のジャンルにも無い (minimal-techno。
             // docs/form_per_genre.md 13 章)
-            let no_down = !d.form_templates.is_empty()
-                && !d
-                    .form_templates
-                    .iter()
-                    .flat_map(|t| t.secs)
-                    .any(|x| x.part == Part::Break);
+            let no_down = !d
+                .form_templates
+                .iter()
+                .flat_map(|t| t.secs)
+                .any(|x| x.part == Part::Break);
             assert!(
                 (g == Genre::Eurobeat && track == "chime_down")
                     || (track == "chime_down" && no_down)

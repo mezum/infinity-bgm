@@ -4,6 +4,7 @@
 use crate::GENRES;
 use crate::compose::genre::data::*;
 use crate::compose::genre::{GenreDef, builtin};
+use crate::compose::{Options, Part, form, plan_for};
 
 pub(crate) const EXAMPLE: &str =
     include_str!("../../../../../examples/plugins/example/progressive/genres.yaml");
@@ -35,6 +36,65 @@ fn data_genre_example() {
     assert!(e.is_empty(), "{e:?}");
     assert_eq!(v[0].0.group, crate::compose::genre::Group::Other);
     trial(d).unwrap();
+}
+
+/// 雛形の無いジャンルの構成 (組み込みは全部が雛形なので、この道はデータのジャンルだけ): 見本を 4 つの型とフェイクドロップありに
+/// 変えて、60 シードで 15 種以上の並び、イントロ 3 通り、セクションは 8 / 16 / 32 小節、2〜5 分。`generate` の譜面では
+/// フェイクドロップだけがハーフタイム
+#[test]
+fn data_genre_forms() {
+    use form::{Shape, Var};
+    for shape in [
+        Shape::DropBreak,
+        Shape::Progressive,
+        Shape::Groove,
+        Shape::Song,
+    ] {
+        let mut d = example().clone();
+        d.form.shape = shape;
+        d.form.dance.as_mut().unwrap().fake = 0.3;
+        let d: &'static GenreDef = Box::leak(Box::new(d));
+        let mut kinds = std::collections::BTreeSet::new();
+        let mut intros = std::collections::BTreeSet::new();
+        let mut fakes = 0;
+        for seed in 1..=60 {
+            let p = plan_for(d, seed, &Options::default());
+            let v: Vec<(Part, u32)> = p.secs.iter().map(|s| (s.part, s.bars)).collect();
+            let id = format!("{shape:?} {seed}: {v:?}");
+            assert_eq!(v[0], (Part::Setup, 8), "{id}");
+            assert!(matches!(v.last(), Some((Part::Outro, 8 | 16))), "{id}");
+            assert!(v.iter().all(|x| [8, 16, 32].contains(&x.1)), "{id}");
+            assert!(v.iter().any(|x| x.0 == Part::Drop), "{id}");
+            let sec = (p.bars + super::super::ending::TAIL) as f64 * 240.0 / p.bpm;
+            assert!((120.0..=300.0).contains(&sec), "{id}: {sec} 秒");
+            intros.insert(if v[1].0 == Part::Intro { v[1].1 } else { 0 });
+            kinds.insert(v);
+            if p.secs.iter().any(|x| x.var == Var::Fake) && fakes < 4 {
+                fakes += 1;
+                let half = super::structure::half_time_bars(&super::super::generate(
+                    d,
+                    seed,
+                    &Options::default(),
+                ));
+                for x in p.secs.iter().filter(|x| x.part == Part::Drop) {
+                    let n = (x.at..x.end()).filter(|b| half.contains(b)).count() as u32;
+                    let want = if x.var == Var::Fake { x.bars } else { 0 };
+                    assert_eq!(n, want, "{id}: {} 小節目のハーフタイム", x.at);
+                }
+            }
+        }
+        println!(
+            "{shape:?}: 構成 {} 種、イントロ {intros:?}、フェイク {fakes}",
+            kinds.len()
+        );
+        assert!(kinds.len() >= 15, "{shape:?}: 構成 {} 種", kinds.len());
+        assert_eq!(intros.len(), 3, "{shape:?}: イントロ {intros:?}");
+        assert_eq!(
+            fakes > 0,
+            shape == Shape::DropBreak,
+            "{shape:?}: フェイク {fakes}"
+        );
+    }
 }
 
 /// 部品を借りる組み込みのジャンルは、ハイフン入りに揃える前の名前 (別名) でも引ける

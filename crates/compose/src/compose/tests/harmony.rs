@@ -89,21 +89,19 @@ fn harmony_variety_and_clashes() {
         // 最後まで回す (ユーザーの仕様。docs/genres/french-house.md 11 章) ので、彩りが無くてよい
         // 構成の雛形でドロップの直後のブレイク (sus2 の場所) が無く、ドロップの前が V で終わらないジャンルは場所が無いので 0
         // (psytrance。docs/genres/psytrance.md 4 章)
-        let post_drop_break = g.def().form_templates.is_empty()
-            || g.def().form_templates.iter().any(|t| {
-                t.secs
-                    .windows(2)
-                    .any(|w| w[0].part == Drop && w[1].part == Break)
-            });
+        let post_drop_break = g.def().form_templates.iter().any(|t| {
+            t.secs
+                .windows(2)
+                .any(|w| w[0].part == Drop && w[1].part == Break)
+        });
         // 構成の雛形で、ドロップの前のビルドがどれもドロップの直後 (またはビルドが無い) のジャンルは、サビ前の sus4
         // (ビルドの終わりの V。ヴァースの進行は V で終わるとは限らない) の置き場が無いので 1 種少なく (hard-techno・
         // minimal-techno・detroit-techno・acid-techno。docs/genres/hard-techno.md 14 章、docs/form_per_genre.md 13 章)
-        let pre_climax = g.def().form_templates.is_empty()
-            || g.def().form_templates.iter().any(|t| {
-                t.secs
-                    .windows(3)
-                    .any(|w| w[1].part == Build && w[0].part != Drop && w[2].part == Drop)
-            });
+        let pre_climax = g.def().form_templates.iter().any(|t| {
+            t.secs
+                .windows(3)
+                .any(|w| w[1].part == Build && w[0].part != Drop && w[2].part == Drop)
+        });
         let min = if matches!(g, Genre::PeakTime | Genre::Psytrance) {
             post_drop_break as usize
         } else if g == Genre::FrenchHouse {
@@ -345,7 +343,7 @@ fn modulation_keeps_bass_to_the_end() {
                 // ベースを鳴らさないビルドの最後の小節を見ない
                 if KICK_BASS.contains(&g)
                     && s.sections.iter().any(|x| {
-                        (x.kind == crate::score::SectionKind::Drop && !x.name.contains("fake")
+                        (x.kind == crate::score::SectionKind::Drop
                             || x.kind == crate::score::SectionKind::Build)
                             && x.at + x.bars == m
                     })
@@ -478,13 +476,7 @@ fn modulation_kinds_and_rates() {
         println!("{g} {k} {off:+}: {c} 曲 (例 {ex})");
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
-    for g in [
-        Genre::PianoHouse,
-        Genre::Uplifting,
-        Genre::Bigroom,
-        Genre::Eurobeat,
-        Genre::Chiptune,
-    ] {
+    for g in GENRES {
         // 一時転調の置き場 (ダンス系はブレイク、ユーロビートは C メロ・落ちサビ、チップチューンは主題 B) の行を宣言しない
         // 雛形のジャンルは見ない (eurobeat の構成の表には C メロ・落ちサビが無い。docs/genres/eurobeat.md 5 章)
         let d = g.def();
@@ -493,19 +485,23 @@ fn modulation_kinds_and_rates() {
             Family::Chip => x == ThemeB,
             Family::Dance => x == Break,
         };
-        if !d.form_templates.is_empty()
-            && !d
-                .form_templates
-                .iter()
-                .flat_map(|t| t.secs)
-                .any(|x| spot(x.part))
+        if !d
+            .form_templates
+            .iter()
+            .flat_map(|t| t.secs)
+            .any(|x| spot(x.part))
         {
             continue;
         }
         let g = format!("{g:?}");
         let r = rates[g.as_str()];
         let rate = r[2] as f64 / r[0] as f64;
-        assert!((0.05..=0.4).contains(&rate), "{g}: 一時転調 {rate:.2}");
+        let want = if d.harmony.away > 0.0 {
+            0.05..=0.4
+        } else {
+            0.0..=0.0
+        };
+        assert!(want.contains(&rate), "{g}: 一時転調 {rate:.2}");
     }
     // チップチューンの上げる転調は一部の曲だけ (`Lift::Chance(0.3)`。以前は全曲。docs/genres/chiptune.md 13 章)
     let r = rates["Chiptune"];
@@ -529,14 +525,7 @@ fn away_modulation_in_scale_and_end_key() {
     use crate::compose::internals::harmony::ModKind;
     let mut bad = vec![];
     let mut n = 0;
-    let genres = [
-        Genre::PianoHouse,
-        Genre::Uplifting,
-        Genre::Bigroom,
-        Genre::Eurobeat,
-        Genre::Chiptune,
-    ];
-    for g in genres {
+    for g in GENRES {
         let mut k = 0;
         for seed in 1..=80 {
             let p = plan_for(g.def(), seed, &Options::default());
@@ -768,8 +757,7 @@ pub(super) fn observe_builds(g: Genre, seed: u64) -> Vec<BuildObs> {
 fn build_progressions() {
     let mut bad = vec![];
     for g in heavy_genres() {
-        // グルーヴ型はビルドを使わない。漸進型はビルドが最後の山の前の 1 回だけなので、曲数を増やして同じ数ほど見る
-        // 雛形のジャンルは、宣言からの 1 曲あたりのビルドの数で、漸進型と同じ数ほど (150 個) 見る
+        // 宣言からの 1 曲あたりのビルドの数で、どのジャンルも同じ数ほど (150 個) 見る
         let d = g.def();
         let per_song = d
             .form_templates
@@ -777,14 +765,11 @@ fn build_progressions() {
             .map(|t| t.weight * t.secs.iter().filter(|x| x.part == Build).count() as f64)
             .sum::<f64>()
             / d.form_templates.iter().map(|t| t.weight).sum::<f64>();
-        let seeds = match d.form.shape {
-            // ビルドを宣言しない雛形のジャンル (detroit-techno・minimal-techno) は見ない (0 で割ると曲数が尽きない)
-            _ if !d.form_templates.is_empty() && per_song == 0.0 => continue,
-            _ if !d.form_templates.is_empty() => 1..=(150.0 / per_song).ceil() as u64,
-            form::Shape::Groove => continue,
-            form::Shape::Progressive => 1..=150,
-            _ => 1..=60,
-        };
+        // ビルドを宣言しないジャンル (detroit-techno・minimal-techno) は見ない (0 で割ると曲数が尽きない)
+        if per_song == 0.0 {
+            continue;
+        }
+        let seeds = 1..=(150.0 / per_song).ceil() as u64;
         let obs: Vec<BuildObs> = seeds.flat_map(|s| observe_builds(g, s)).collect();
         let n = obs.len() as f64;
         let share = |f: &dyn Fn(&BuildObs) -> bool| obs.iter().filter(|o| f(o)).count() as f64 / n;
@@ -808,12 +793,12 @@ fn build_progressions() {
         // テクノは和音の停滞 (1〜2 コード) が様式なので、根音の列の種類は少なくてよい (docs/genres.md「テクノ」)
         // 雛形でビルドが 8 小節以下だけのジャンル (psytrance の 8 / 4 小節) は根音の列が短いので peak-time と同じ 15
         // (docs/genres/psytrance.md 4 章。4 小節のビルドは段 C で足した。docs/form_per_genre.md 9 章)
-        let only8 = !d.form_templates.is_empty()
-            && d.form_templates
-                .iter()
-                .flat_map(|t| t.secs)
-                .filter(|x| x.part == Build)
-                .all(|x| x.bars.iter().all(|b| b.0 <= 8));
+        let only8 = d
+            .form_templates
+            .iter()
+            .flat_map(|t| t.secs)
+            .filter(|x| x.part == Build)
+            .all(|x| x.bars.iter().all(|b| b.0 <= 8));
         let min_shapes = if g == Genre::PeakTime || only8 {
             15
         } else {

@@ -23,7 +23,7 @@ fn psytrance_sound() {
     let mut bad = vec![];
     for &seed in &SEEDS {
         let s = generate(Genre::Psytrance, seed, &Options::default());
-        let real = |x: &crate::score::Section| x.kind == K::Drop && !x.name.contains("fake");
+        let real = |x: &crate::score::Section| x.kind == K::Drop;
         let (kick, n) = beat_hist_where(&s, "kick", real);
         if [0, 4, 8]
             .iter()
@@ -236,7 +236,7 @@ fn psy_metrics(s: &crate::score::Score) -> PsySrc {
     let mut drop_end = 0;
     for x in &s.sections {
         let range = x.at..x.at + x.bars;
-        if x.kind == SectionKind::Drop && !x.name.contains("fake") {
+        if x.kind == SectionKind::Drop {
             r.peaks += (drop_end != x.at) as u32 as f64;
             drop_end = x.at + x.bars;
             r.drops += 1.0;
@@ -334,7 +334,7 @@ fn drop_growth(s: &crate::score::Score) -> Option<[bool; 3]> {
     let drops: Vec<(u32, u32)> = s
         .sections
         .iter()
-        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+        .filter(|x| x.kind == SectionKind::Drop)
         .map(|x| (x.at, x.at + x.bars))
         .collect();
     let (&(a0, e0), &(a1, e1)) = (drops.first()?, drops.last()?);

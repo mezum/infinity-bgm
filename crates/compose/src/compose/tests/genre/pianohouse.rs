@@ -112,7 +112,6 @@ fn pianohouse_source() {
             let lead = stats::expand(&s, "lead");
             for (i, x) in s.sections.iter().enumerate() {
                 if x.kind != SectionKind::Drop
-                    || x.name.contains("fake")
                     || (!x.label.is_empty() && s.sections[i - 1].label == x.label)
                 {
                     continue;
@@ -140,7 +139,7 @@ fn pianohouse_source() {
             let ds: Vec<_> = s
                 .sections
                 .iter()
-                .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+                .filter(|x| x.kind == SectionKind::Drop)
                 .collect();
             for x in &ds {
                 let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);

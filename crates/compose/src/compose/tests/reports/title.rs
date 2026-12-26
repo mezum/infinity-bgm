@@ -16,7 +16,7 @@ fn title_report() {
         println!("  {t}");
     }
     // ジャンルごとのテーマの割合 (曲名の最後の語のテーマ)
-    for g in TITLE_GENRES {
+    for g in GENRES {
         let mut th: std::collections::BTreeMap<&str, usize> = Default::default();
         for seed in 0..200 {
             let s = generate(g, seed, &Options::default());
@@ -26,7 +26,7 @@ fn title_report() {
         println!("{g:?} {th:?}");
     }
     let each = std::env::var("TITLE_EACH").map_or(20, |v| v.parse().unwrap());
-    for g in TITLE_GENRES {
+    for g in GENRES {
         for bright in [true, false] {
             println!("{g:?} {}", if bright { "明" } else { "暗" });
             let mut got = 0;

@@ -47,7 +47,7 @@ fn euphoric_shape() {
             .filter(|c| c.clip == "hs_kick_trip")
             .count();
         eight += kick.clips.iter().filter(|c| c.clip == "hs_kick_8").count();
-        let real = |x: &crate::score::Section| x.kind == K::Drop && !x.name.contains("fake");
+        let real = |x: &crate::score::Section| x.kind == K::Drop;
         let (bass, _) = beat_hist_where(&s, "bass", real);
         if !bass.is_empty() {
             bad.push(format!("{seed}: ドロップにベースがある {bass:?}"));
@@ -152,7 +152,7 @@ fn src_metrics(s: &crate::score::Score, end: f32) -> Src {
     let mut heights = std::collections::BTreeSet::new();
     for x in &s.sections {
         match x.kind {
-            K::Drop if !x.name.contains("fake") => {
+            K::Drop => {
                 r.drops += 1.0;
                 r.mel_drops += (notes_in("lead", x) as f64 / x.bars as f64 > 0.5) as u32 as f64;
                 for b in 0..x.bars * 4 {
@@ -194,9 +194,10 @@ fn src_metrics(s: &crate::score::Score, end: f32) -> Src {
             .count();
         let per = line.iter().filter(|x| x.bar == c.bar).count();
         let t = (c.bar - 1) as f64 * 4.0 + 4.0 * k as f64 / per as f64;
-        let real = s.sections.iter().any(|x| {
-            x.kind == K::Drop && !x.name.contains("fake") && (x.at..x.at + x.bars).contains(&c.bar)
-        });
+        let real = s
+            .sections
+            .iter()
+            .any(|x| x.kind == K::Drop && (x.at..x.at + x.bars).contains(&c.bar));
         if real {
             let pc = (end + kick_tune_at(s, t + 0.1)).round() as i32;
             agree += ((pc - c.midi).rem_euclid(12) == 0) as u32;
@@ -386,11 +387,8 @@ fn spec_count(s: &crate::score::Score) -> Spec {
     let harm_bars = bars_of(&|n| n == "chords");
     let lead_bars = bars_of(&|n| n == "lead");
     let lead = expand(s, "lead");
-    let drops: Vec<&crate::score::Section> = s
-        .sections
-        .iter()
-        .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
-        .collect();
+    let drops: Vec<&crate::score::Section> =
+        s.sections.iter().filter(|x| x.kind == K::Drop).collect();
     // 連なりごとの (アンチクライマックスか) の並び
     let mut chains: Vec<Vec<bool>> = vec![];
     for (i, x) in drops.iter().enumerate() {
@@ -525,7 +523,7 @@ fn spec_count(s: &crate::score::Score) -> Spec {
         && chains[1..].iter().flatten().all(|&a| !a)) as u32;
     for x in &s.sections {
         match x.kind {
-            K::Drop if !x.name.contains("fake") => c.drop_bass += notes_in(&bass, x),
+            K::Drop => c.drop_bass += notes_in(&bass, x),
             K::Build => c.build_bass += notes_in(&bass, x),
             K::Intro | K::Outro => c.edge_bass += (notes_in(&bass, x) > 0) as u32,
             K::Verse => {

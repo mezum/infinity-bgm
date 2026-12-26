@@ -210,7 +210,7 @@ fn src_metrics(s: &Score) -> Src {
     let drops: Vec<_> = s
         .sections
         .iter()
-        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+        .filter(|x| x.kind == SectionKind::Drop)
         .collect();
     let mut last_row = drops.last().map_or(0, |x| x.at);
     for w in drops.windows(2).rev() {
@@ -223,11 +223,7 @@ fn src_metrics(s: &Score) -> Src {
         }
     }
     let (mut early, mut early_bars) = (0.0, 0u32);
-    for x in s
-        .sections
-        .iter()
-        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
-    {
+    for x in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
         let range = x.at..x.at + x.bars;
         let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
         let mut inn: Vec<&stats::Ev> = ev.iter().filter(|v| v.beat >= a && v.beat < e).collect();

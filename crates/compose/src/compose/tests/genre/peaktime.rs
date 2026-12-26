@@ -180,7 +180,7 @@ fn peaktime_source() {
         let drops: Vec<(u32, u32)> = s
             .sections
             .iter()
-            .filter(|x| x.kind == crate::score::SectionKind::Drop && !x.name.contains("fake"))
+            .filter(|x| x.kind == crate::score::SectionKind::Drop)
             .map(|x| (x.at, x.at + x.bars))
             .collect();
         let st = s.tracks.iter().find(|t| t.name == "stab_loop").unwrap();

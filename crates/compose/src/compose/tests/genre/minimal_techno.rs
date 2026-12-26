@@ -232,11 +232,7 @@ fn src_metrics(s: &Score) -> Src {
     let mut r = Src::default();
     let (mut db, mut with_lead, mut bass_bars, mut bass_n) = (0u32, 0.0, 0.0, 0.0);
     let (mut bk, mut b8) = (0.0, 0.0);
-    for x in s
-        .sections
-        .iter()
-        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
-    {
+    for x in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
         let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
         let inside = |v: &&stats::Ev| v.beat >= a - 1e-6 && v.beat < e - 1e-6;
         db += x.bars;
@@ -317,7 +313,7 @@ fn src_metrics(s: &Score) -> Src {
     r.break_bars = br.iter().map(|x| x.bars as f64).sum();
     let mut run = 0;
     for (i, x) in s.sections.iter().enumerate() {
-        if x.kind == SectionKind::Drop && !x.name.contains("fake") {
+        if x.kind == SectionKind::Drop {
             run = if i > 0 && s.sections[i - 1].kind == SectionKind::Drop {
                 run + x.bars
             } else {
@@ -497,11 +493,7 @@ fn minimal_techno_source() {
 fn odd_loop_beats(s: &Score) -> Vec<(u32, u32, u32)> {
     use crate::score::Token;
     let mut out = vec![];
-    for x in s
-        .sections
-        .iter()
-        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
-    {
+    for x in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
         // 打つ位置 (拍)。パーカッションとシンセを合わせる (パーカッションはスウィングの clip `…_sw` なので 16 分に丸める)
         let (mut on, mut len) = (vec![], 0.0);
         for track in ["perc", "chords"] {

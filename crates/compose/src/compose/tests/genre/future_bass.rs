@@ -75,11 +75,7 @@ fn future_bass_shape() {
             .find_map(|c| c.param.clone().filter(|p| p.starts_with("mods.")))
             .unwrap();
         // フェイクドロップ (谷の FakeBuild) はドラムだけの別の型なので除く
-        for d in s
-            .sections
-            .iter()
-            .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
-        {
+        for d in s.sections.iter().filter(|x| x.kind == K::Drop) {
             if !chords
                 .clips
                 .iter()
@@ -353,11 +349,7 @@ impl DropRhythm {
         let bass = crate::compose::stats::expand(s, "bass");
         let tops = chord_tops(s);
         let mel = crate::compose::stats::expand(s, "lead");
-        for x in s
-            .sections
-            .iter()
-            .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
-        {
+        for x in s.sections.iter().filter(|x| x.kind == K::Drop) {
             let depth = gate
                 .as_ref()
                 .and_then(|(prm, _)| auto_at(s, "chords", prm, x.at))
@@ -623,7 +615,7 @@ fn future_bass_main_rhythm() {
         for d in s
             .sections
             .iter()
-            .filter(|x| matches!(x.kind, K::Verse | K::Drop) && !x.name.contains("fake"))
+            .filter(|x| matches!(x.kind, K::Verse | K::Drop))
         {
             let st = &mut kst[(d.kind == K::Drop) as usize];
             for b in 0..d.bars {
@@ -660,11 +652,7 @@ fn future_bass_main_rhythm() {
                 st[6] += k.contains(&8) as usize;
             }
         }
-        for d in s
-            .sections
-            .iter()
-            .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
-        {
+        for d in s.sections.iter().filter(|x| x.kind == K::Drop) {
             for b in 0..d.bars {
                 let t0 = (d.at - 1 + b) as f64 * 4.0;
                 for (i, e) in ev.iter().enumerate() {
@@ -791,7 +779,7 @@ fn future_bass_kawaii() {
                         bad.push(format!("{seed}: {} の最後に水滴が無い", x.name));
                     }
                 }
-                K::Drop if !x.name.contains("fake") => {
+                K::Drop => {
                     for b in x.at..x.at + x.bars {
                         let back = (b - x.at) % 8 >= 4;
                         if sp.contains(&b) {
@@ -812,11 +800,7 @@ fn future_bass_kawaii() {
                 .collect()
         };
         let (sub, hi) = (on("bass"), on("bass_hi"));
-        for d in s
-            .sections
-            .iter()
-            .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
-        {
+        for d in s.sections.iter().filter(|x| x.kind == K::Drop) {
             let (a, e) = (
                 (d.at as i64 - 1) * 16,
                 (d.at as i64 - 1 + d.bars as i64) * 16,
@@ -1000,10 +984,7 @@ impl Spec {
                 .any(|w| w[1].0 - w[0].0 <= 1.0 + eps && w[2].0 - w[1].0 <= 1.0 + eps)
         };
         for (i, x) in s.sections.iter().enumerate() {
-            let next_drop = s
-                .sections
-                .get(i + 1)
-                .is_some_and(|y| y.kind == K::Drop && !y.name.contains("fake"));
+            let next_drop = s.sections.get(i + 1).is_some_and(|y| y.kind == K::Drop);
             if next_drop {
                 let a = (x.at + x.bars - 2) as f64 * 4.0;
                 self.kfill_pre.1 += 1;
@@ -1016,7 +997,7 @@ impl Spec {
                     self.build_hat.1 += 1;
                 }
             }
-            if x.kind != K::Drop || x.name.contains("fake") {
+            if x.kind != K::Drop {
                 continue;
             }
             for b in 0..x.bars {
@@ -1302,11 +1283,8 @@ impl Spec2 {
             _ => &[0, 2, 4, 7, 9],
         };
         let tonic = s.key[0].root.midi;
-        let drops: Vec<&crate::score::Section> = s
-            .sections
-            .iter()
-            .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
-            .collect();
+        let drops: Vec<&crate::score::Section> =
+            s.sections.iter().filter(|x| x.kind == K::Drop).collect();
         let in_drop = |t: f64| {
             drops.iter().any(|x| {
                 t >= (x.at - 1) as f64 * 4.0 - eps && t < (x.at + x.bars - 1) as f64 * 4.0 - eps
@@ -1398,7 +1376,7 @@ impl Spec2 {
         for x in s
             .sections
             .iter()
-            .filter(|x| matches!(x.kind, K::Drop | K::Verse) && !x.name.contains("fake"))
+            .filter(|x| matches!(x.kind, K::Drop | K::Verse))
         {
             for b in 0..x.bars {
                 let a = (x.at + b - 1) as f64 * 4.0;
@@ -1706,7 +1684,6 @@ fn future_bass_answers() {
         let in_drop = |t: f64| {
             s.sections.iter().any(|x| {
                 x.kind == K::Drop
-                    && !x.name.contains("fake")
                     && t >= (x.at - 1) as f64 * 4.0 - eps
                     && t < (x.at + x.bars - 1) as f64 * 4.0 - eps
             })

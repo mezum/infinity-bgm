@@ -139,11 +139,7 @@ fn dt_src(s: &Score) -> DtSrc {
         ..DtSrc::default()
     };
     let (mut nd, mut hb) = (0.0, 0.0);
-    for x in s
-        .sections
-        .iter()
-        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
-    {
+    for x in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
         let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
         let h = a + 4.0 * x.bars.min(8) as f64;
         let ev: Vec<&stats::Ev> = stab

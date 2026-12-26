@@ -30,13 +30,7 @@ fn stereo_width_and_mono() {
             }
         }
         // 改善前 (パンが控えめ) は dance 系 -12.4〜-7.0 dB、チップチューン -26 dB
-        // Eurobeat は仮に -11.0: 構成の雛形 (docs/genres/eurobeat.md 5 章) で落ちサビ (左に振った鍵盤とパッドだけの区間) が無くなり
-        // -10.53 dB。表に落ちサビを戻すかの質問の答えで見直す
-        let min_sm = match g {
-            Genre::Chiptune => -24.0,
-            Genre::Eurobeat => -11.0,
-            _ => -10.5,
-        };
+        let min_sm = if g == Genre::Chiptune { -24.0 } else { -10.5 };
         println!(
             "{id}: S/M {:.2} dB、モノラル化 {:.2} dB",
             x.sm_db, x.mono_db

@@ -156,7 +156,7 @@ fn src_metrics(s: &crate::score::Score) -> Src {
             .collect()
     };
     let in_sec = |x: &crate::score::Section, b: u32| (x.at..x.at + x.bars).contains(&b);
-    let real = |x: &&crate::score::Section| x.kind == K::Drop && !x.name.contains("fake");
+    let real = |x: &&crate::score::Section| x.kind == K::Drop;
     let mut r = Src {
         bpm: s.tempo[0].bpm,
         major: (s.key[0].scale.semis(2) == 4) as u32 as f64,
@@ -434,7 +434,7 @@ fn uplifting_source() {
             })
             .map(|t| t.weight)
             .sum();
-        d.form_templates.is_empty() || w * 2.0 >= total
+        w * 2.0 >= total
     };
     let near_pre = (1..gs.len())
         .filter(|&i| early(gs[i]))

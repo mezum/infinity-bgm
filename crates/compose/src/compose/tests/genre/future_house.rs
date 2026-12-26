@@ -203,11 +203,7 @@ fn src_metrics(s: &crate::score::Score) -> Src {
     let (mut r, mut drops) = (Src::default(), 0.0);
     let (mut cells, mut cell_n, mut on, mut off, mut lock, mut bars) =
         (0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
-    for d in s
-        .sections
-        .iter()
-        .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
-    {
+    for d in s.sections.iter().filter(|x| x.kind == K::Drop) {
         drops += 1.0;
         let (a, e) = ((d.at - 1) as f64 * 4.0, (d.at + d.bars - 1) as f64 * 4.0);
         let h8 = a + 4.0 * d.bars.min(8) as f64;
