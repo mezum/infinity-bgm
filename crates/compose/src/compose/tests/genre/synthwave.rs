@@ -19,7 +19,7 @@ pub(super) const LIMITS: Limits = Limits {
 /// ドロップの毎小節で他の拍には無い。スネアはゲートリバーブ: 1 発の 100〜180 ms がまだ頭の -20 dB 以内 (尾が残る) で、
 /// 300 ms 以降は -40 dB 以下 (ゲートで切れる)。ハットはストレート (スウィング無し) で、2 小節周期のフリックの型を使う。
 /// リードはモノのグライドのアナログリード。ベース・リード・アルペジオ・スタブの 3.2〜8 kHz に刺さる山が無く、
-/// ベース・リードの 4 kHz 以上は全体の -12 dB 以下。ドロップのうちフェイクドロップ (ハーフタイム) は除く
+/// ベース・リードの 4 kHz 以上は全体の -12 dB 以下。
 #[test]
 fn synthwave_sound() {
     use crate::score::SectionKind as K;
@@ -38,7 +38,6 @@ fn synthwave_sound() {
         {
             bad.push(format!("{seed}: ヴァースのキック {kick:?} / {n} 小節"));
         }
-        // フェイクドロップ (ハーフタイム) は除く
         let real = |x: &crate::score::Section| x.kind == K::Drop;
         let (kick, n) = beat_hist_where(&s, "kick", real);
         if [0, 4, 8, 12].iter().any(|b| kick.get(b) != Some(&n)) {
@@ -185,7 +184,7 @@ fn synthwave_shape() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 本場との照合の指標 (docs/genres/synthwave.md。1 曲の値。ドロップ = サビ、フェイクは除く)
+/// 本場との照合の指標 (docs/genres/synthwave.md。1 曲の値。ドロップ = サビ)
 #[derive(Debug, Default, Clone, Copy)]
 struct Src {
     /// テンポ、曲の長さ (秒)、最初のサビまでの小節、転調のある曲

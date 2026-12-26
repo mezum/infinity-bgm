@@ -339,13 +339,13 @@ fn late(row: (u32, u32)) -> u32 {
     row.0 + ((row.1 - row.0) / 2) / 4 * 4
 }
 
-/// ドロップ (フェイクを除く) の 303 でない上モノ (スタブは `drop` が置く) を、`mix` に合わせて外す (`Hooks::mixed`)。
+/// ドロップの 303 でない上モノ (スタブは `drop` が置く) を、`mix` に合わせて外す (`Hooks::mixed`)。
 /// `Bare` は全部、`Sparse` は前半を外す (ループの配置は後半の頭まで詰める)。`Climax` はスタブだけ
 fn thin_drops(b: &mut Builder, p: &Plan) {
     let cuts: Vec<(u32, u32)> = p
         .secs
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .filter(|s| s.part == Part::Drop)
         .filter_map(|s| match mix(p, s) {
             Mix::Bare => Some((s.at, s.end())),
             Mix::Sparse => Some((s.at, late(row_of(p, s).0).min(s.end()))).filter(|x| x.0 < x.1),
@@ -455,7 +455,7 @@ fn drop_pattern(rng: &mut Rng) -> String {
     out.join(" ")
 }
 
-/// ドロップの 303 (`Hooks::arranged`。ハモリ・スウィング・強弱の前に置く): ドロップ (フェイクを除く) の `bass` を、曲ごとの 4 小節のパターン ([`drop_pattern`]) の繰り返しに
+/// ドロップの 303 (`Hooks::arranged`。ハモリ・スウィング・強弱の前に置く): ドロップの `bass` を、曲ごとの 4 小節のパターン ([`drop_pattern`]) の繰り返しに
 /// 置き換える (和音の根音に付いて移る読み方 (`Follow::Root`) は今までのまま)。ほかのセクションの 303 (2 小節のライン) は変えない
 fn drop_line(b: &mut Builder, p: &Plan) {
     let clip = b.notes(
@@ -487,7 +487,7 @@ fn drop_line(b: &mut Builder, p: &Plan) {
     let drops: Vec<(u32, u32)> = p
         .secs
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .filter(|s| s.part == Part::Drop)
         .map(|s| (s.at, s.bars))
         .collect();
     for t in b.tracks.iter_mut().filter(|t| t.name == "bass") {

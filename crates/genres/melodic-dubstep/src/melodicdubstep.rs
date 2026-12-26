@@ -102,7 +102,7 @@ pub const DEF: GenreDef = GenreDef {
             ],
             verse16: 0.7,
             build16: 0.1,
-            fake: 0.05,
+            fake: 0.0,
             double: 0.3,
             tail_verse: 0.0,
             outro16: 0.4,
@@ -1723,13 +1723,11 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
 pub const WALL_HALL: f32 = 0.25;
 
 /// ドロップ: スーパーソーの和音の壁 (`wall`) を白玉で頭から鳴らし続ける (鍵盤のまばらな和音は置かない。
-/// docs/genres/melodic-dubstep.md 2 章)。フェイクドロップ (ドラムだけの型) には置かない。
+/// docs/genres/melodic-dubstep.md 2 章)。
 /// パッドは少し暗く (山のブロックだけ climax_block が開く) (`Hooks::drop`)
 fn drop(b: &mut Builder, _p: &Plan, s: &Sec, cb: Option<u32>) {
     let (a, n) = (s.at, s.bars);
-    if s.var != crate::compose::form::Var::Fake {
-        b.put("wall", "dub_wall", a, n);
-    }
+    b.put("wall", "dub_wall", a, n);
     if cb != Some(a) {
         b.hold("pad", "filter.cutoff", a, 2000.0);
     }

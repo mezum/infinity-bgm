@@ -789,14 +789,10 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     }
 }
 
-/// 主題を前半から外すドロップ (始まり, 終わり): 最後でなく、すぐ後にドロップが続かないもの (フェイクを除く。ダブルドロップの前を
+/// 主題を前半から外すドロップ (始まり, 終わり): 最後でなく、すぐ後にドロップが続かないもの (ダブルドロップの前を
 /// 外すと続けて作った主題の頭が浮く)。detroit-techno・minimal-techno と同じ規則
 fn bare_drops(p: &Plan) -> Vec<(u32, u32)> {
-    let drops: Vec<&Sec> = p
-        .secs
-        .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
+    let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == Part::Drop).collect();
     drops
         .windows(2)
         .filter(|w| w[0].end() != w[1].at)
@@ -852,7 +848,7 @@ pub fn themed(p: &Plan) -> bool {
     Rng::new(p.seed, "peak-time-theme").chance(THEME_SHARE)
 }
 
-/// ドロップのリフ (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとに 1 つ選んだ 1〜2 小節の型 ([`RIFF`]) を主音から
+/// ドロップのリフ (`Hooks::mixed`): ドロップの全小節に、曲ごとに 1 つ選んだ 1〜2 小節の型 ([`RIFF`]) を主音から
 /// 繰り返す (トラック `stab_loop`)。
 /// - 主題のある曲 ([`themed`]): 最後のドロップ (と、そこへ続くダブルドロップ) 以外では、主題 (`lead` と重ね `lead_*`) を前半 8 小節から
 ///   外して後半 8 小節で足し、オクターブ上の `lead2` は外す (tech-house の `drop_hook`・minimal-techno の `drop_loop` と同じ形)。
@@ -867,11 +863,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
     let (name, text) = &turn_riff(p, name, text, RIFF_START);
     let riff = b.notes(name, text);
     let themed = themed(p);
-    let drops: Vec<&Sec> = p
-        .secs
-        .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
+    let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == Part::Drop).collect();
     let bare = if themed {
         bare_drops(p)
     } else {

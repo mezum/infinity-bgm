@@ -105,7 +105,7 @@ fn uplifting_sound() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 本場との照合の指標 (docs/genres/uplifting.md の照合の章。1 曲の値、ドロップはフェイクを除く)
+/// 本場との照合の指標 (docs/genres/uplifting.md の照合の章。1 曲の値)
 #[derive(Debug, Default, Clone, Copy)]
 struct Src {
     /// テンポ、長調系か、曲の長さ (秒)

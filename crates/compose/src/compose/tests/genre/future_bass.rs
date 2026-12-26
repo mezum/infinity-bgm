@@ -74,7 +74,6 @@ fn future_bass_shape() {
             .iter()
             .find_map(|c| c.param.clone().filter(|p| p.starts_with("mods.")))
             .unwrap();
-        // フェイクドロップ (谷の FakeBuild) はドラムだけの別の型なので除く
         for d in s.sections.iter().filter(|x| x.kind == K::Drop) {
             if !chords
                 .clips

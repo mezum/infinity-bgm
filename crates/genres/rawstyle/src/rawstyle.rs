@@ -84,8 +84,7 @@ pub const DEF: GenreDef = GenreDef {
             verse16: 0.5,
             // 長いビルドのロングトーンは同じ音に留まりやすい (melody_quality)
             build16: 0.25,
-            // ハーフタイムはフェイクドロップだけ (ユーザーの決定)
-            fake: 0.3,
+            fake: 0.0,
             double: 0.35,
             tail_verse: 0.2,
             outro16: 0.5,
@@ -378,7 +377,7 @@ fn last_climax(p: &Plan) -> Option<(u32, u32)> {
     let anti = anti_drops(p);
     p.secs
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .filter(|s| s.part == Part::Drop)
         .map(|s| (s.at, s.end()))
         .rfind(|x| !anti.contains(x))
 }
@@ -415,7 +414,7 @@ fn kick_fill(r: u32, bars: u32) -> Option<KickFill> {
 /// セクション `s` の小節 `bar` のキックの変化 (本当のドロップと、ミッドイントロ = 16 小節のヴァースの後半の 4 小節目ごと)
 fn fill_at(s: &Sec, bar: u32) -> Option<KickFill> {
     match s.part {
-        Part::Drop if s.var != crate::compose::form::Var::Fake => kick_fill(bar - s.at + 1, s.bars),
+        Part::Drop => kick_fill(bar - s.at + 1, s.bars),
         Part::Verse if s.bars > 8 => {
             let h = s.at + s.bars / 2;
             (bar >= h && (bar - h + 1).is_multiple_of(4)).then_some(KickFill::Pitched)
@@ -435,7 +434,7 @@ fn kick_pitch(b: &mut Builder, p: &Plan) {
     let r2 = |x: f32| (x * 100.0).round() / 100.0;
     for s in &p.secs {
         let (pat, from) = match s.part {
-            Part::Drop if s.var != crate::compose::form::Var::Fake => {
+            Part::Drop => {
                 if anti.contains(&(s.at, s.end())) {
                     (None, s.at)
                 } else {
@@ -513,7 +512,7 @@ fn kick_pitch(b: &mut Builder, p: &Plan) {
 
 /// キックのロール (`Hooks::rework`): ビルドの最後の 2 小節を 8 分 → 16 分のロールに (最後の拍の止めは残す)。ドロップと
 /// ミッドイントロは 4・8 小節の終わりにキックの変化 ([`fill_at`]: 8 分のフィル・音程つきの 16 分・リバースキックの溜め・
-/// ロール。4 つ打ちのままの小節だけ。3 連は使わない)。ミッドイントロの頭にインパクト。ドロップ (フェイクを除く) の
+/// ロール。4 つ打ちのままの小節だけ。3 連は使わない)。ミッドイントロの頭にインパクト。ドロップの
 /// パッドを外す (アンチクライマックス: キック + スクリーチ + リバースベース)
 fn rework(b: &mut Builder, p: &Plan) {
     use crate::compose::transition::{Fx, fx_at};
@@ -552,7 +551,7 @@ fn rework(b: &mut Builder, p: &Plan) {
     let drops: Vec<(u32, u32)> = p
         .secs
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .filter(|s| s.part == Part::Drop)
         .map(|s| (s.at, s.end()))
         .collect();
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "pad") {
@@ -891,9 +890,7 @@ const ESCALATE: (f32, f32) = (1.0, 1.5);
 /// 2 回目の山のキック・スクリーチの歪みを強め、区間の後で戻す (`mixed`)
 fn escalate(b: &mut Builder, p: &Plan) {
     for s in p.secs.iter().filter(|s| {
-        s.part == Part::Drop
-            && s.var != crate::compose::form::Var::Fake
-            && s.tpl.is_some_and(|t| t.name != "アンチクライマックス 1")
+        s.part == Part::Drop && s.tpl.is_some_and(|t| t.name != "アンチクライマックス 1")
     }) {
         for (name, base, add) in [
             ("kick", KICK_CLIP.0, ESCALATE.0),

@@ -109,7 +109,7 @@ fn french_house_shape() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 本場との照合の指標 (docs/genres/french-house.md 10 章。1 曲の値、ドロップはフェイクを除く)
+/// 本場との照合の指標 (docs/genres/french-house.md 10 章。1 曲の値)
 #[derive(Debug, Default, Clone, Copy)]
 struct Src {
     /// ドロップの主題 (lead) の音数 / 小節、鳴る小節の割合、音程の種類、繰り返しの長さ (小節)

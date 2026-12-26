@@ -88,9 +88,9 @@ pub const DEF: GenreDef = GenreDef {
                 (Arc::Rising, 0.25),
             ],
             verse16: 0.4,
-            // ビルドは 8〜16 小節・フェイクは少なく・ダブルドロップあり
+            // ビルドは 8〜16 小節・ダブルドロップあり
             build16: 0.1,
-            fake: 0.1,
+            fake: 0.0,
             double: 0.25,
             tail_verse: 0.0,
             outro16: 0.4,

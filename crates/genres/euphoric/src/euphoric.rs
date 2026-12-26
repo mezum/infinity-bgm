@@ -102,7 +102,7 @@ pub const DEF: GenreDef = GenreDef {
             ],
             verse16: 0.6,
             build16: 0.4,
-            fake: 0.05,
+            fake: 0.0,
             double: 0.3,
             // クライマックスの後にキックとリバースベースだけのミッドイントロへ戻る
             tail_verse: 0.2,
@@ -510,7 +510,7 @@ fn build_sub(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// ドロップ (フェイクを除く) はリバースベースを抜き、低域をキックの長い尾 ([`drop_decay`]) だけにする (`Hooks::finish`。
+/// ドロップはリバースベースを抜き、低域をキックの長い尾 ([`drop_decay`]) だけにする (`Hooks::finish`。
 /// ユーザーの仕様 4: リバースベースはミッドイントロだけで使う。docs/genres/euphoric.md 11 章)。強弱の後で抜く (強弱の乱数の
 /// 引き方を変えず、ほかのパートの譜面を変えない)。ビルドも抜く (回答 6 通目の 4: ビルドの低域はスネアロールとライザーに譲る。
 /// リバースベースはイントロ・ミッドイントロ・アウトロだけ。docs/genres/euphoric.md 12 章)
@@ -533,11 +533,11 @@ fn finish(s: &mut Draft, p: &Plan) {
     }
 }
 
-/// 本当のドロップ (フェイクを除く) の (開始小節, 終わりの次の小節)
+/// 本当のドロップの (開始小節, 終わりの次の小節)
 fn real_drops(p: &Plan) -> Vec<(u32, u32)> {
     p.secs
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .filter(|s| s.part == Part::Drop)
         .map(|s| (s.at, s.end()))
         .collect()
 }
@@ -569,7 +569,7 @@ fn kick_tune(midi: i32) -> f32 {
     ((midi as f32 - KIT_END + 6.0).rem_euclid(12.0) - 6.0).round()
 }
 
-/// キックの尾の音程 (`tune` のオートメーション): クライマックス (フェイクを除くドロップ) は尾をコードの根音に合わせ、
+/// キックの尾の音程 (`tune` のオートメーション): クライマックス (ドロップ) は尾をコードの根音に合わせ、
 /// コードが変わる拍で動かす (尾がベースを兼ねてコード進行をなぞる。docs/genres/euphoric.md 10 章)。4 小節ごとに
 /// 1 つのオートメーション。ほかのセクションはその時のキーの主音
 fn kick_pitch(b: &mut Builder, p: &Plan) {
@@ -586,7 +586,7 @@ fn kick_pitch(b: &mut Builder, p: &Plan) {
     let long = (base * drop_decay(p.bpm) * 100.0).round() / 100.0;
     let anti = anti_drops(p);
     for s in &p.secs {
-        let real = s.part == Part::Drop && s.var != crate::compose::form::Var::Fake;
+        let real = s.part == Part::Drop;
         b.hold("kick", "decay", s.at, if real { long } else { base });
         if !real {
             b.hold("kick", "tune", s.at, kick_tune(p.root + p.key_off(s.at)));

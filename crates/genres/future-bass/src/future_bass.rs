@@ -104,7 +104,6 @@ pub const DEF: GenreDef = GenreDef {
             ],
             verse16: 0.5,
             build16: 0.1,
-            // フェイクドロップは使わない (曲の性格がハーフタイム)
             fake: 0.0,
             double: 0.25,
             tail_verse: 0.0,

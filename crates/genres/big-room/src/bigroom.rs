@@ -100,7 +100,7 @@ pub const DEF: GenreDef = GenreDef {
             ],
             verse16: 0.4,
             build16: 0.15,
-            fake: 0.2,
+            fake: 0.0,
             double: 0.3,
             tail_verse: 0.0,
             outro16: 0.4,
@@ -743,11 +743,9 @@ fn drop_motif(b: &mut Builder, p: &Plan) {
                 && !(stats::is_harm(&c.clip)
                     || stats::is_under(&c.clip)
                     || stats::is_spread(&c.clip))
-                && p.secs.iter().any(|s| {
-                    s.part == Part::Drop
-                        && s.var != Var::Fake
-                        && (s.at..s.end()).contains(&c.at.bar)
-                })
+                && p.secs
+                    .iter()
+                    .any(|s| s.part == Part::Drop && (s.at..s.end()).contains(&c.at.bar))
         })
         .cloned()
         .collect();

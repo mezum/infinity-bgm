@@ -491,11 +491,7 @@ fn drum_curve(s: &Sec, shut: bool) -> (f32, f32) {
 /// 主題 (`lead`) は、1 回目のドロップでは丸ごと外し (16 小節ずっとループだけ)、2 回目以降は前半 8 小節から外して後半 8 小節で足す
 /// (ユーザーの仕様、docs/genres/french-house.md 11 章)。主題を丸ごと外した 1 回目のドロップ (始まり, 終わり) を返す
 fn late_theme(b: &mut Builder, p: &Plan) -> Option<(u32, u32)> {
-    let drops: Vec<&Sec> = p
-        .secs
-        .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
+    let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == Part::Drop).collect();
     // (雛形の行ごと: 32 小節の行は 16 + 16 を 1 つの山として扱う)
     let bare = crate::compose::form::bare_rows(p);
     let first = bare.first().copied().filter(|x| x.0 == drops[0].at);

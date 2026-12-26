@@ -1,8 +1,8 @@
 (head) 0ca395531081d605
-arp c58a30161b050291
+arp 2e201c5bcbe61c85
 bass bdbfb726071852a4
 chime_down faf91343a6c298c6
-chords 5d33e148b848f43c
+chords 3f65b8b6dbcc0b36
 clap 3279def923c273ff
 crash 3d57b38ef633d4cb
 downlift e7a269fbfc6889b8
@@ -20,7 +20,7 @@ lead_oct 6681c37b994b962e
 lead_pluck d8a1f787736dda17
 master e0a9a986bb984c8c
 ohat 971542f25fe4648c
-pad 187e3529566c8511
+pad 694f80f0082ff6cb
 pad2 2d97e9581533c425
 perc e9ca02bde86dfd2e
 rev_clap 6bfc41b0a4930302

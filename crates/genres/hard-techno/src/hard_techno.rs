@@ -987,18 +987,14 @@ fn no_theme(p: &Plan) -> bool {
     })
 }
 
-/// ドロップのリフ (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとに 1 つ選んだ 1〜2 小節のリフ ([`RIFF`]) を主音で
+/// ドロップのリフ (`Hooks::mixed`): ドロップの全小節に、曲ごとに 1 つ選んだ 1〜2 小節のリフ ([`RIFF`]) を主音で
 /// 繰り返す (トラック `stab_loop`)。主題 (`lead`・ハモリ・オクターブ上の `lead2`) は [`Theme`] で選んだドロップにだけ残す
 /// (要素を後まで取っておく)。主題はビルド・ブレイクなどドロップ以外にも残る。ベースはドロップごとに [`DropBass`] で緩急を付ける
 fn drop_riff(b: &mut Builder, p: &Plan) {
     let (name, text, len) = *Rng::new(p.seed, "hard-techno-riff").pick(RIFF);
     let (name, text) = &turn_riff(p, name, text, RIFF_START);
     let riff = b.notes(name, text);
-    let drops: Vec<&Sec> = p
-        .secs
-        .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
+    let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == Part::Drop).collect();
     // 主題を残すドロップ: 最後のドロップと、そこへ続くダブルドロップ。ブレイク明け (ブレイクの後、ビルドを挟んでもよい) の
     // ドロップも残す型がある。残すドロップの直前に続くドロップも残す (ダブルドロップの前だけ外すと、続けて作った主題の
     // 後ろの頭が前の音を失って浮く。rawstyle の `anti_drops` と同じ理由)

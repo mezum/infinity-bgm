@@ -136,7 +136,7 @@ fn tech_house_shape() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 本場との照合の指標 (docs/genres/tech-house.md 10 章。1 曲の値、ドロップはフェイクを除く)
+/// 本場との照合の指標 (docs/genres/tech-house.md 10 章。1 曲の値)
 #[derive(Debug, Default, Clone, Copy)]
 pub(super) struct Src {
     /// ドロップの数と、そのうち前半 8 小節に主題 (lead) が小節あたり 0.5 音以下のもの

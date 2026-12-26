@@ -772,7 +772,7 @@ const HOOK: &[(&str, &str)] = &[
     ),
 ];
 
-/// ドロップのフック (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとに 1 つ選んだ 2 小節の型 ([`HOOK`]) を主音から
+/// ドロップのフック (`Hooks::mixed`): ドロップの全小節に、曲ごとに 1 つ選んだ 2 小節の型 ([`HOOK`]) を主音から
 /// 繰り返す (トラック `stab_loop`。共通の旋律の検査の対象外)。最後のドロップ (と、そこへ続くダブルドロップ) 以外では、主題 (`lead`・
 /// ハモリ) を前半 8 小節から外して後半 8 小節で足し (8 小節ごとに要素を足す)、オクターブ上の `lead2` と高域のパッド `pad2` は外す
 /// (上モノはフック・1 小節に 1 発のスタブ・後半の薄いパッドと主題。全部が揃うのは最後の山)。主題を丸ごと外すと 2 山の曲で
@@ -782,11 +782,7 @@ fn drop_hook(b: &mut Builder, p: &Plan) {
     let (name, text) = *Rng::new(p.seed, "tech-house-hook").pick(HOOK);
     let (name, text) = &turn_riff(p, name, text, HOOK_START);
     let hook = b.notes(name, text);
-    let drops: Vec<&Sec> = p
-        .secs
-        .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
+    let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == Part::Drop).collect();
     // 主題を減らすドロップ: 最後でなく、すぐ後にドロップが続かないもの (ダブルドロップの前を外すと、続けて作った主題の後ろの
     // 頭が前の音を失って浮く。hard-techno・rawstyle と同じ理由)
     // (雛形の行ごと: 32 小節の行は 16 + 16 を 1 つの山として、行の頭 8 小節)

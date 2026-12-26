@@ -1,5 +1,5 @@
 (head) 8ef501a216ff24df
-arp a1d6c1a12e71193c
+arp 3e6f33e24f5675d7
 bass d07f2aec016645ff
 chime_down d676a37fe445e739
 chords 8ccb0efc73343df3
@@ -17,7 +17,7 @@ lead dcf455db87ba562d
 lead2 e52b8f112a403933
 master 718e7e3cb75b6308
 ohat 29d774b4de78e80f
-pad 86eab01738f6666d
+pad e656fc8531bb44d9
 perc 189cb1613eb42365
 rev_clap ad8c9655622bf5a5
 rev_crash 6a03ac8c1c29dab6

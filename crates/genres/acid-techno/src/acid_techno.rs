@@ -977,7 +977,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// ドロップの主役 (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとの 4 小節の 303 のパターン ([`main_line`]) を
+/// ドロップの主役 (`Hooks::mixed`): ドロップの全小節に、曲ごとの 4 小節の 303 のパターン ([`main_line`]) を
 /// 繰り返す (トラック `acid_main`)。主題 (`lead`・ハモリ・オクターブ上の `lead2`) は最後のドロップにだけ残し、
 /// ほかのドロップからは外す。主題はビルド・ブレイクなどドロップ以外にも残る
 fn drop_line(b: &mut Builder, p: &Plan) {
@@ -985,11 +985,7 @@ fn drop_line(b: &mut Builder, p: &Plan) {
     let var = variation(&line);
     let clip = b.notes(MAIN_LINE, &line);
     let var = b.notes(MAIN_VAR, &var);
-    let drops: Vec<&Sec> = p
-        .secs
-        .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
+    let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == Part::Drop).collect();
     let spans: Vec<(u32, u32)> = drops.iter().map(|s| (s.at, s.end())).collect();
     let in_drop = |bar: u32| spans.iter().any(|&(a, e)| (a..e).contains(&bar));
     // 主題 (と重ね) は最後のドロップだけ (ユーザーの仕様 2 では長い旋律をずっとは鳴らさない)。ほかのドロップ (ダブルドロップの前半も)
