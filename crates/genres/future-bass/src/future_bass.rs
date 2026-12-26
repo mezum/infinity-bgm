@@ -1439,7 +1439,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let (lead_p, lead_g) = *crate::compose::sound::pick_timbre(
         &mut alt,
         "lead",
-        &[(Preset::TranceLead, 1.0), (Preset::FmBell, 1.3)],
+        &[(Preset::TranceLead, 1.0), (Preset::FmBell, 0.723)],
     );
     let mut lead_fx = vec![
         fx!(Eq {

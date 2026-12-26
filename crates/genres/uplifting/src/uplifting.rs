@@ -895,20 +895,21 @@ fn bass_psy() -> Instrument {
     synth(Some(Preset::PsyBass), |_| {})
 }
 
-/// ベースの系統と音量 (None = 今までの選択 (ほぼローリング) のまま)。重複は重み
+/// ベースの系統と音量の倍率 (None = 今までの選択 (ほぼローリング) のまま)。重複は重み。倍率は今までのベースの音量
+/// (編曲がオートメーションに書いた値) に掛ける
 pub const BASSES: &[Option<Tone>] = &[
     None,
     None,
-    Some((bass_off, 0.243)),
-    Some((bass_reese, 0.249)),
-    Some((bass_pluck, 0.508)),
-    Some((bass_psy, 0.27 * crate::compose::sound::PSY_ROLL_GAIN)),
+    Some((bass_off, 0.684)),
+    Some((bass_reese, 0.708)),
+    Some((bass_pluck, 1.0)),
+    Some((bass_psy, 1.0)),
 ];
 
 /// ベースの音源を曲ごとに選ぶ (専用の乱数 `uplift-bass`)。アシッドのパターンの曲は acid のまま。チェーンは今までのもの
 fn bass_family(b: &mut Builder, p: &Plan) {
     let i = Rng::new(p.seed, "uplift-bass").below(BASSES.len());
-    let Some((f, vol)) =
+    let Some((f, gain)) =
         *crate::compose::sound::timbre("bass", BASSES, i, |x| x.map_or(1.0, |x| x.1))
     else {
         return;
@@ -919,7 +920,24 @@ fn bass_family(b: &mut Builder, p: &Plan) {
     if matches!(&t.inst, Instrument::Synth(s) if s.preset == Some(Preset::Acid)) {
         return;
     }
-    (t.inst, t.volume) = (f(), vol);
+    t.inst = f();
+    if gain == 1.0 {
+        return;
+    }
+    // 編曲 (セットアップの盛り上げ) が音量のオートメーションを先に書くので、トラックの音量だけ替えても効かない
+    t.volume *= gain;
+    for pl in t
+        .clips
+        .iter_mut()
+        .filter(|c| c.param.as_deref() == Some("volume"))
+    {
+        let mut c = b.clips[&pl.clip].clone();
+        for p in c.env.iter_mut().flat_map(|e| &mut e.0) {
+            p.1 *= gain;
+        }
+        pl.clip = format!("{}_x{gain}", pl.clip);
+        b.clips.insert(pl.clip.clone(), c);
+    }
 }
 
 // 主旋律の層 (lead_layers の表。芯は上の系統): 広がり (全曲)・1 オクターブ上 (2 回目以降のドロップ)・空気 (2 オクターブ上の

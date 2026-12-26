@@ -417,8 +417,8 @@ pub const BELLS: &[Cand] = &[
 /// 残りは明るい FM エレピ。先頭の `fm_epiano` (重み 0、引かない) は音量の基準 (今までの音色)
 pub const KEYS: &[Cand] = &[
     (fm_epiano, 0.0, 1.0),
-    (piano_house, 0.5, 0.85),
-    (piano_bright, 0.45, 1.84),
+    (piano_house, 0.5, 0.566),
+    (piano_bright, 0.45, 0.84),
     (fm_epiano_bright, 0.05, 1.0),
 ];
 
@@ -738,6 +738,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // ブレイクの後半からビルドの 16 分のピアノのアルペジオ (`break_arp` が置く): 鍵盤と同じ音色 (同じ系列で引く)、コードに付いて
     // スケールの音だけで動く (単音の線なので `chord_scale`。melody_stays_in_scale)。リバーブは足さない (上限 7 本。ディレイだけ)
     let (inst, gain) = pick_fm(p, "keys", KEYS);
+    // 鍵盤の音量合わせ ([`KEYS`] の倍率) はこのトラックに掛けない (ピアノは合わせる前の倍率のまま)
+    let gain = match &inst {
+        Instrument::Synth(s) if s.preset == Some(Preset::HousePiano) => 0.85,
+        Instrument::Synth(s) if s.preset == Some(Preset::GrandPiano) => 1.84,
+        _ => gain,
+    };
     b.track(
         "keys_arp",
         inst,

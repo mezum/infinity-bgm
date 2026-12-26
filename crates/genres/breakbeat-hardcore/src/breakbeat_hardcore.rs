@@ -166,7 +166,7 @@ fn retune(b: &mut Builder, name: &str, f: impl FnOnce(&mut SynthParams)) {
 /// レトロ・レイヴ感。スーパーソーは使わない)
 const LEADS: &[(Preset, f64, f32)] = &[
     (Preset::SynthBrass, 0.35, 0.2),
-    (Preset::HouseOrgan, 0.3, 0.2),
+    (Preset::HouseOrgan, 0.3, 0.123),
     (Preset::HardHoover, 0.35, 0.15),
 ];
 /// サビの 8 分裏のスタブの候補 (等確率): (プリセット, 音量)。オルガン / シンセブラス / ハウスのスタブ

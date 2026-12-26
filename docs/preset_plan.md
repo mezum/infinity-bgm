@@ -93,6 +93,8 @@ fm4 の音色を足すとき [事実]: `jcore.rs` に関数を 1 つと候補の
    `IBGM_TIMBRE=electro-house:bass IBGM_TEST_JOBS=8 scripts/heavy.sh cargo test --release -p ibgm-compose --features reports -- --ignored timbre_gain_report --nocapture`
    (トラックを省くとそのジャンルの全部の表、`IBGM_TIMBRE_SEEDS` で曲の数)
 3. 表の「写す値」を倍率に写す。もう一度流して「今の差」がほぼ 0 になれば終わり
+   写しても差が変わらないときは、編曲が書いた音量のオートメーションがトラックの音量を上書きしている (uplifting のベースは全曲そうなので、
+   表の値は今までのベースの音量に掛ける倍率にして、オートメーションにも掛ける)
 4. 「注意」と帯域の列を見る。音量を揃えた後の基準との差なので、`<120` が大きく負なら低域が足りない、`2k–8k`・`>8k` が大きく正なら耳に痛い。
    倍率ではなく音源の値 (サブ・カットオフ) で直す。「注意」の境目 (6 dB) は憶測の目安
 5. `IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest` で譜面のダイジェストを書き直し、自分のジャンルだけが変わったことを見る
