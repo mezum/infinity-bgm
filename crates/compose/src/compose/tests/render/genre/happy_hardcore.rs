@@ -43,17 +43,5 @@ fn happy_hardcore_loudness() {
 /// ベースの低域) が +3 dB 以下 (裏打ちのベースが裏で主役)、頭のぶつかり (ベース / キック) が -6 dB 以下
 #[test]
 fn happy_hardcore_low_end() {
-    let g = Genre::HappyHardcore;
-    if skip_genre(g) {
-        return;
-    }
-    let mut bad = vec![];
-    for seed in 1..=6 {
-        let (mud, clash) = super::jcore::low_overlap(&generate(g, seed, &Options::default()));
-        println!("seed {seed}: 濁り {mud:.1} dB / ぶつかり {clash:.1} dB");
-        if mud > 3.0 || clash > -6.0 {
-            bad.push(format!("seed {seed}: 濁り {mud:.1} / ぶつかり {clash:.1}"));
-        }
-    }
-    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    super::jcore::low_ends(Genre::HappyHardcore, 3.0, -6.0);
 }

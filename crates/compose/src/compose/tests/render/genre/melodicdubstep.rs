@@ -247,6 +247,29 @@ fn melodicdubstep_talking_bass() {
                 .map(|v| (v * 4.0).round() as u8)
                 .collect()
         };
+        // `talk` と、そのサイドチェインの検出元だけを描く
+        let keep: Vec<String> = s
+            .tracks
+            .iter()
+            .filter(|t| t.name == "talk")
+            .flat_map(|t| t.fx.iter().filter_map(|f| f.source().map(String::from)))
+            .chain(["talk".into()])
+            .collect();
+        let s = &{
+            let mut x = s.clone();
+            // トラックの並びは変えない (音源の乱数がトラックの番号で変わる)
+            for t in x.tracks.iter_mut().filter(|t| !keep.contains(&t.name)) {
+                t.clips.clear();
+                t.fx.clear();
+            }
+            x.oscs.retain(|o| keep.contains(&o.track));
+            for b in &mut x.buses {
+                b.from.retain(|t| keep.contains(t));
+                b.sends.retain(|s| keep.contains(&s.track));
+            }
+            x.prune_buses();
+            x
+        };
         let group: Vec<usize> = s
             .tracks
             .iter()
@@ -320,9 +343,9 @@ fn melodicdubstep_talking_bass() {
         let t = fm.tracks.iter_mut().find(|t| t.name == "talk").unwrap();
         (t.inst, t.fx, t.volume) = (b2.inst, b2.fx, b2.volume);
         let ((a, la), (b, lb)) = std::thread::scope(|sc| {
-            let h = sc.spawn(|| measure(&fm));
-            let b = measure(&s);
-            (h.join().unwrap(), b)
+            let h = crate::test_jobs::spawn(sc, || measure(&fm));
+            let b = crate::test_jobs::spawn(sc, || measure(&s));
+            (h.join().unwrap(), b.join().unwrap())
         });
         println!("seed {seed}: 応答の RMS {la:.1} → {lb:.1} dB");
         if (lb - la).abs() > 3.0 {
