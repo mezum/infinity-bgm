@@ -852,7 +852,7 @@ pub fn quiet_last_sabi_bars(p: &Plan) -> Option<(u32, u32)> {
 /// 転調しない曲の最後のサビの前半 8 小節を落ちサビ風にする (ユーザーの決定 2026-12-19、issue #14 の指摘 2。
 /// docs/genres/eurobeat.md 12 章): サビ 2 と同じサビが 32 小節続いて聞こえないよう、ドラム・ベース・刻む伴奏を抜いて
 /// 主旋律・パッド・アルペジオだけで歌い、最後の 4 小節はスネアロール (4 分 → 32 分、音量とハイパスを上げる) とライザーで
-/// 後半のフル編成へ渡す (戻る小節の頭にクラッシュ)。以前の文法の落ちサビ (`Part::Quiet`) と j-core の `Trick::Roll` と同じ形。
+/// 後半のフル編成へ渡す (戻る小節の頭のクラッシュは共通の編曲の「8 小節後の 1 発」)。以前の文法の落ちサビ (`Part::Quiet`) と j-core の `Trick::Roll` と同じ形。
 /// 楽器を足し終えた後 (`Hooks::instruments` の最後) に抜く。乱数は使わない
 fn quiet_last_sabi(b: &mut Builder, p: &Plan) {
     let Some((a, m)) = quiet_last_sabi_bars(p) else {
@@ -892,9 +892,6 @@ fn quiet_last_sabi(b: &mut Builder, p: &Plan) {
         let r = crate::compose::riser(b, 4);
         b.put("riser", &r, m - 4, 1);
         b.sweep("riser", "fx.phaser.freq", m - 4, 4, 400.0, 6000.0);
-    }
-    if b.has("crash") {
-        b.put("crash", "hit", m, 1);
     }
 }
 

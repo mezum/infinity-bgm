@@ -560,6 +560,9 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     sound::step::song(&mut b, &plan);
     // 3 連のセクションの音を 3 連の格子へ (全トラック。編曲・強弱の後)
     grid::apply(&mut b, &plan);
+    for (track, over) in YIELDS {
+        b.yield_to(track, over);
+    }
     let mut score = b.finish(&plan);
     if let Some(f) = genre.hooks.finish {
         f(&mut score, &plan);
@@ -580,6 +583,16 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     }
     score
 }
+
+/// 同じトラックで重ねて鳴らす clip (トラック, 上に重ねる clip の名前の頭)。同じ時刻の下の音は休ませる ([`Builder::yield_to`])
+const YIELDS: [(&str, &str); 3] = [
+    // スネアのフィルと 4 拍目のバックビート
+    ("snare", "fill"),
+    // ブレイクビーツのフィルとゴースト
+    ("brk", "fill"),
+    // ドロップのリフをなぞるサブのアウフタクトと、手前のベース (future-house)
+    ("bass", "hook"),
+];
 
 /// 旋律のように聞こえる単音の伴奏 (アルペジオ `arp` と、その音を写すピチカート `pizz`) は、dim / sus 以外の
 /// 非ダイアトニックなコードの上でスケール外の構成音を鳴らさない (`follow: chord_scale`。近くのスケール内の構成音に
@@ -3285,8 +3298,12 @@ fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                         x.len = x.len.min(cut - x.start);
                     }
                 }
+                // ルートを伸ばす型で 1 声目がこの音になっていれば、同じ高さなので足さない
+                let first = v.first().map(|x| x.step);
                 out[0].extend(v);
-                if let Some(&d) = ds.get(1) {
+                if let Some(&d) = ds.get(1)
+                    && first != Some(n.step + d)
+                {
                     let st = n.step + d;
                     out[1].push(Note {
                         step: st,
@@ -5397,6 +5414,108 @@ impl Builder {
         }
         self.tracks[t].clips.splice(i..=i, v);
         true
+    }
+
+    /// `track` で名前が `over` で始まる clip の音と同じ時刻に始まる、ほかの clip の音を休符にする (同じ音が 2 つ重なって
+    /// その打点だけ大きくならないように)。該当する繰り返しだけ clip を複製して割る。乱数は使わない
+    fn yield_to(&mut self, track: &str, over: &str) {
+        use crate::score::Token;
+        let tick = |b: f64| (b * 960.0).round() as i64;
+        // clip の中の音の (トークンの番号, 頭からの拍)。タイで続く音は除く
+        let notes = |c: &Clip| {
+            let (mut b, mut tied, mut v) = (-c.pickup, false, vec![]);
+            for (i, t) in c.notes.iter().flat_map(|n| &n.0).enumerate() {
+                match t {
+                    Token::Note { dur, tie, .. } => {
+                        if !tied {
+                            v.push((i, b));
+                        }
+                        b += dur;
+                        tied = *tie;
+                    }
+                    Token::Rest { dur } => {
+                        b += dur;
+                        tied = false;
+                    }
+                    Token::Bar => {}
+                }
+            }
+            v
+        };
+        let Some(ti) = self.tracks.iter().position(|t| t.name == track) else {
+            return;
+        };
+        let top = |p: &Placement| p.param.is_some() || p.clip.starts_with(over);
+        let mut hits = std::collections::BTreeSet::new();
+        for p in self.tracks[ti]
+            .clips
+            .iter()
+            .filter(|p| p.param.is_none() && top(p))
+        {
+            let c = &self.clips[&p.clip];
+            for k in 0..p.loops {
+                let at = beat_of(p.at) + k as f64 * c.body_len();
+                hits.extend(notes(c).iter().map(|x| tick(at + x.1)));
+            }
+        }
+        if hits.is_empty() {
+            return;
+        }
+        let mut out: Vec<Placement> = vec![];
+        for p in std::mem::take(&mut self.tracks[ti].clips) {
+            if top(&p) {
+                out.push(p);
+                continue;
+            }
+            let c = self.clips[&p.clip].clone();
+            let (body, ns) = (c.body_len(), notes(&c));
+            // 直前の繰り返しと同じ clip なら 1 つの配置にまとめる
+            let start = out.len();
+            for k in 0..p.loops {
+                let at = beat_of(p.at) + k as f64 * body;
+                let rest: Vec<usize> = ns
+                    .iter()
+                    .filter(|x| hits.contains(&tick(at + x.1)))
+                    .map(|x| x.0)
+                    .collect();
+                let mut clip = p.clip.clone();
+                if !rest.is_empty() {
+                    for i in &rest {
+                        clip += &format!("_y{i}");
+                    }
+                    let mut c = c.clone();
+                    let toks = &mut c.notes.as_mut().unwrap().0;
+                    for &i in &rest {
+                        // タイで続く音も一緒に休ませる
+                        for t in &mut toks[i..] {
+                            let Token::Note { dur, tie, .. } = *t else {
+                                continue;
+                            };
+                            *t = Token::Rest { dur };
+                            if !tie {
+                                break;
+                            }
+                        }
+                    }
+                    self.clips.insert(clip.clone(), c);
+                }
+                match out[start..].last_mut() {
+                    Some(l) if l.clip == clip => l.loops += 1,
+                    _ => out.push(Placement {
+                        clip,
+                        at: pos(at),
+                        loops: 1,
+                        ..p.clone()
+                    }),
+                }
+            }
+        }
+        // 同じ時刻なら上に重ねる方を後に (割った配置が前の配置に続いて並ぶ)
+        out.sort_by(|a, b| {
+            let key = |p: &Placement| (beat_of(p.at), top(p));
+            key(a).partial_cmp(&key(b)).unwrap()
+        });
+        self.tracks[ti].clips = out;
     }
 
     /// 配置を追加する。直前の配置の続きで同じ clip・同じ変換なら loop に合流させる

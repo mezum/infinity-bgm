@@ -2,7 +2,7 @@
 arp 7b4f4d8903446f15
 bass 84943572f0f82e50
 chords f08f067bba43c565
-crash fcfc2dbdc7e9678d
+crash 178a7473527b9009
 downlift 4b29d58f3a185ba6
 echo 62914764100ca20e
 gap_snare c4231095b4928c26
@@ -38,7 +38,7 @@ rev_clap 9eda6c9330999e9d
 rev_crash a47351520c58fef3
 riff 534cdb1db69b33ab
 riser 0285dee6c796c364
-snare 21daca20ab6d7e91
+snare 50d33baaf4c8d85f
 str 7b0796e39fc6ad65
 toms 649a1b6d8333371f
 verb_hall 4fbdcadfcd763c01

@@ -280,6 +280,57 @@ pub fn expand_roll(s: &Draft, track: &str) -> Vec<Ev> {
     expand_sel(s, track, Sel::Roll, false)
 }
 
+/// 同じトラックで同じ時刻に始まる同じ高さの音の組 (拍・MIDI・2 つの clip)。オシレータの位相が揃うと 6 dB、ずれると
+/// 3 dB ほど大きく鳴り、発音数も 2 倍になる
+pub fn doubled<'a>(s: &'a Draft, track: &str) -> Vec<(f64, i32, &'a str, &'a str)> {
+    let cx = Ctx::new(s);
+    let mut seen = std::collections::BTreeMap::new();
+    let mut out = vec![];
+    let clips = s.tracks.iter().filter(|t| t.name == track);
+    for p in clips.flat_map(|t| &t.clips) {
+        let clip = &s.clips[&p.clip];
+        let Some(seq) = &clip.notes else { continue };
+        let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
+        let tf = Transform {
+            transpose: p.transpose,
+            octave: p.octave,
+            follow: p.follow,
+        };
+        for k in 0..p.loops {
+            let mut b = at + k as f64 * clip.body_len() - clip.pickup;
+            let mut tied = false;
+            for tok in &seq.0 {
+                match tok {
+                    Token::Bar => {}
+                    Token::Rest { dur } => {
+                        b += dur;
+                        tied = false;
+                    }
+                    Token::Note {
+                        pitches, dur, tie, ..
+                    } => {
+                        let (root, scale) = cx.key(b + p.ahead);
+                        let chord = cx.chord(b + p.ahead);
+                        for &pt in pitches.iter().filter(|_| !tied) {
+                            let midi = match pt {
+                                Pitch::Hit => 60,
+                                _ => degree_to_midi(pt, root, scale, chord, tf),
+                            };
+                            let key = ((b * 960.0).round() as i64, midi);
+                            if let Some(o) = seen.insert(key, p.clip.as_str()) {
+                                out.push((b, midi, o, p.clip.as_str()));
+                            }
+                        }
+                        b += dur;
+                        tied = *tie;
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 /// 展開する clip の種類 (主旋律・ハモリ・ビルドのロール)
 #[derive(Clone, Copy, PartialEq)]
 enum Sel {
