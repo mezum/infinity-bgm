@@ -17,7 +17,7 @@ use crate::compose::Part;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::parts::detroit_techno::{RIDES, bare_drops};
 use crate::compose::sound::step::{StepDef, StepPart};
-use crate::compose::sound::{delay, duck, fx, sidechain, synth};
+use crate::compose::sound::{delay, duck, fx, gain_bars, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
@@ -702,9 +702,10 @@ pub fn safe_ninths(b: &mut Builder, p: &Plan, track: &str, pairs: &[(&str, &str)
             continue;
         }
         let ok = |bar: u32| {
+            // sus2 では 2 度と 3 度 (= sus の音) が同じ高さになる密集のパッドも抜いた版に (鳴る高さは同じ)
             p.chords
                 .get(bar as usize - 1)
-                .is_none_or(|c| ninth_ok(p, c))
+                .is_none_or(|c| ninth_ok(p, c) && !(track == "pad" && c.contains("sus2")))
         };
         let (a, e) = (pl.at.bar, pl.at.bar + pl.loops.max(1));
         let mut i = a;
@@ -775,7 +776,7 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
         .is_some_and(|x| x.at == a);
     b.put("chords", k.chords, a, n);
     b.hold("chords", "filter.cutoff", a, 1800.0);
-    b.put("pad", PAD9, a, n);
+    // パッドは共通の編曲が頭から置く (`arranged` が `PAD9` に替える)
     b.hold("pad", "filter.cutoff", a, 2400.0);
     let ca = if last {
         a
@@ -789,11 +790,21 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     put_extra(b, p, a, e, cb);
 }
 
+/// ドロップのパッドの音量の倍率 (同じ和音を 2 回重ねて鳴らしていた頃の大きさに揃えた)
+const DROP_PAD: f32 = 1.26;
+
 /// ドロップの頭は和音のリフ (`Hooks::mixed`): 最後でなく、すぐ後にドロップが続かないドロップ (フェイクを除く) では、主題 (`lead`) を
 /// 前半 8 小節から外して後半から足し、オクターブ上の `lead2` は外す (ドロップの頭は 7 度・9 度のスタブとストリングスのパッド・ベース・
 /// リズム)。最後のドロップ (とダブルドロップ) は頭から主題が揃う。tech-house の `drop_hook`・minimal-techno の `drop_loop` と同じ規則。
 /// docs/genres/detroit-techno.md 10 章
 fn mixed(b: &mut Builder, p: &Plan) {
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| matches!(s.part, Part::Drop | Part::Riff))
+    {
+        gain_bars(b, "pad", s.at, s.end(), DROP_PAD);
+    }
     let bare = bare_drops(p);
     for t in b
         .tracks

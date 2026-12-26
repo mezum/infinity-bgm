@@ -2206,3 +2206,40 @@ const OWN: &[(&str, &str, &str)] = &[
     // フィルタを開く入りの後も 1200 Hz のまま (戻すと曲ごとの音量のばらつきが上限を超える)
     ("melodic-dubstep", "bass", "filter.cutoff"),
 ];
+
+/// 同じトラックに、同じ時刻に始まる同じ高さの音が 2 つ無い (同じ clip を 2 回置くと 3 dB ほど大きく鳴る)
+#[test]
+fn no_doubled_notes() {
+    let mut bad = std::collections::BTreeMap::<String, (BTreeSet<u64>, usize, String)>::new();
+    // 意図した重なり (ジャンル, トラック): 周期が拍とずれるループを元のパーカッションに重ね、たまに同じ打点に来る
+    const LAYERED: &[(&str, &str)] = &[("minimal-techno", "perc")];
+    for g in heavy_genres() {
+        for seed in 1..=24 {
+            let d = generate_draft(g, seed, &Options::default());
+            for t in &d.tracks {
+                if LAYERED.contains(&(g.name(), t.name.as_str())) {
+                    continue;
+                }
+                for (b, m, x, y) in stats::doubled(&d, &t.name) {
+                    let e = bad
+                        .entry(format!("{} {}", g.name(), t.name))
+                        .or_insert_with(|| {
+                            let bar = b / 4.0 + 1.0;
+                            (
+                                BTreeSet::new(),
+                                0,
+                                format!("seed {seed} 小節 {bar} 高さ {m}: {x} / {y}"),
+                            )
+                        });
+                    e.0.insert(seed);
+                    e.1 += 1;
+                }
+            }
+        }
+    }
+    let bad: Vec<String> = bad
+        .iter()
+        .map(|(k, v)| format!("{k}: {} 曲 {} 音、例 {}", v.0.len(), v.1, v.2))
+        .collect();
+    assert!(bad.is_empty(), "同じ音が 2 つ鳴る:\n{}", bad.join("\n"));
+}

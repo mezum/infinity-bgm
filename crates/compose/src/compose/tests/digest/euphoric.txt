@@ -14,11 +14,11 @@ hat 13000b65f027ab3d
 impact a2e87491ef264299
 keys d5c642a3c2326555
 kick d5b0adfc17b02b6d
-lead 6a392aa796d46ebd
+lead 9c9f73ea6e56c7a6
 lead2 a915abb45ff2b33c
-lead_oct 896d5b0812ee999e
+lead_oct 25d3d194317d73fb
 lead_pluck c95ecd76bcf5ca61
-lead_wide 37804fc1ba838d3b
+lead_wide 27e65e2f54a8389b
 master f3c3b2de69b41d35
 ohat 05c8f4c756384d57
 orch 9fdbbad081e375bd

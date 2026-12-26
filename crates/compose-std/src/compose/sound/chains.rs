@@ -133,7 +133,7 @@ const GROUPS: &[&str] = &["lead", "pad", "chords", "keys", "arp", "vox"];
 fn group(name: &str) -> Option<&'static str> {
     Some(match name {
         "lead" | "rlead" | "riff" | "lead_alt" | "lead_wide" | "lead_oct" | "lead_dbl"
-        | "lead_sub" | "lead_pluck" | "lead_click" | "lead_air" => "lead",
+        | "lead_sub" | "lead_5th" | "lead_pluck" | "lead_click" | "lead_air" => "lead",
         "pad" | "str" => "pad",
         "chords" | "gtr" | "gtr2" | "str_stac" | "power_brass" | "power_pluck" | "chug" => "chords",
         "keys" | "rkeys" | "ep" | "pno" | "pno_comp" => "keys",

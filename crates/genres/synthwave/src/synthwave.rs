@@ -18,7 +18,7 @@ use super::{
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{
     POLY_PAD_GAIN, POLY_STAB_GAIN, SAW_BASS_GAIN, SQUARE_LEAD_GAIN, delay, drum, duck, fx,
-    move_secs, sidechain, synth, vibrato,
+    gain_bars, move_secs, sidechain, synth, vibrato,
 };
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
@@ -568,9 +568,19 @@ const FORMS: &[FormTemplate] = &[
 /// (docs/loudness_sweep.md 3 章)
 const PAD_WIDTH: [(&str, f32); 2] = [("pad", 1.1), ("pad2", 1.5)];
 
-/// 編曲の後の調整 (`Hooks::mixed`): サビのリフと、パッドの幅の戻し
+/// サビのパッドの音量の倍率 (同じ和音を 2 回重ねて鳴らしていた頃の大きさに揃えた)
+const DROP_PAD: f32 = 1.4;
+
+/// 編曲の後の調整 (`Hooks::mixed`): サビのリフと、サビのパッドの音量、パッドの幅の戻し
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_riff(b, p);
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| matches!(s.part, Part::Drop | Part::Riff))
+    {
+        gain_bars(b, "pad", s.at, s.end(), DROP_PAD);
+    }
     for (name, w) in PAD_WIDTH {
         let fx = b
             .tracks

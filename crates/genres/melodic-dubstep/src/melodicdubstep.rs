@@ -17,7 +17,7 @@ use super::{
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::parts::{growl, talking};
 use crate::compose::sound::{
-    AIR_PAD_GAIN, BELL_KEYS_GAIN, delay, drum, duck, fx, sidechain, synth,
+    AIR_PAD_GAIN, BELL_KEYS_GAIN, delay, drum, duck, fx, sidechain, synth, vol_at,
 };
 use crate::compose::transition::{Fx, SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
@@ -906,18 +906,6 @@ const DRUMS: &[&str] = &["kick", "kick_sc", "clap", "snare", "hat", "ohat", "brk
 const UPPER_DROP: f32 = 0.71;
 const LEAD_DROP: f32 = 0.84;
 const BASS_DROP: f32 = 1.19;
-
-/// `track` の `bar` 小節頭で効いている音量 (それまでの最後の volume の hold。無ければトラックの音量)
-fn vol_at(b: &Builder, track: &str, bar: u32) -> Option<f32> {
-    let t = b.tracks.iter().find(|t| t.name == track)?;
-    let v = t
-        .clips
-        .iter()
-        .filter(|c| c.param.as_deref() == Some("volume") && c.at.bar <= bar && c.at.beat == 1.0)
-        .max_by_key(|c| c.at.bar)
-        .and_then(|c| b.clips[&c.clip].env.as_ref().map(|e| e.0[0].1));
-    Some(v.unwrap_or(t.volume))
-}
 
 /// `bar` を含む 4 小節の格子の頭の小節 (1・5・9…)
 fn block(bar: u32) -> u32 {

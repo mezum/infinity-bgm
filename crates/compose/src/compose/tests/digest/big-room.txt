@@ -15,11 +15,11 @@ impact 13e05446643c4223
 keys 1638dd1ef36c0416
 kick eab08bcdf663e921
 kick_sc 90524cb63b26e7b4
-lead 3b727e23fed1a1d7
+lead 14ae066225201296
 lead2 153f99a85a222792
-lead_5th c5cf26f3da22a2a1
-lead_click e12906e403189821
-lead_oct 4ddb3acfdd753098
+lead_5th 04b85e5894d33837
+lead_click 75351b23fc50c26e
+lead_oct 361dbef923044ba3
 lead_pluck f9ea0838c1e394d9
 master 2ceeeb64af5fe246
 ohat 6a81a81e01a8f0ad
@@ -33,7 +33,7 @@ rev_kick bb490c26c61f3e5c
 ride 6d1043614c4d1a69
 riser 3000843089680c0c
 riser_short 92f8069880e7e0e3
-snare e79e111ba9cc1a3b
+snare 516b4d63e5c0e39c
 stab_hall 8109bf35fe5fe8c9
 stab_loop ee3b184899d8124b
 stab_loop_low db84c97c3335d22c

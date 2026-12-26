@@ -57,7 +57,7 @@
 
 - 和音: **ほぼ無い**。スタブは 1 小節に 1 発 (`thstab_and`・`thstab_two`・`thstab_push`、ジャンルのファイルで登録)、バッキングの
   `tech_one` (2 小節に 1 発) をヴァース 0.7・ドロップ 0.5。合いの手は入れない。パッドはブレイク・ビルドと、ドロップの山の 8 小節だけ
-  (共通の編曲がヴァースに置く `pad7` は `arranged` で外し、ドロップの `pad7` は後半 8 小節だけ残す)。高域のパッド `pad2` は山の 8 小節に重ねる。
+  (共通の編曲がヴァースに置く `pad7` は `arranged` で外し、ドロップの `pad7` は後半 8 小節だけ残す。山が後半ならパッドは足さず、その 8 小節の音量を上げる)。高域のパッド `pad2` は山の 8 小節に重ねる。
   パッドを全部外すと広がりが足りない (`stereo_width_and_mono` の Side / Mid が −12 dB、基準 −10.5) ので、この量に落ち着いた。
 - 上の重ね (`lead2`): TechnoPluck / TechnoFmPluck を半々 (peaktime と同じ候補。1 つに固定すると `preset_census` で 100 % になる)。
 - スタブの音色: DeepStab / TechnoStab / TechnoPercStab (1/3 ずつ)。

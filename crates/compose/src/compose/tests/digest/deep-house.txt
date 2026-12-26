@@ -9,13 +9,13 @@ echo d983c3492a1732e0
 hat 11fe49f553b64610
 impact 7a7d2df4f62a93da
 kick b0194e869523e7ae
-lead e7e9dca4703eb4cd
+lead 780dc6bc968d4002
 lead2 e299d1edf84b11dd
 lead_alt 2c2fd77fa505af22
 lead_click 29ecd4dfeb440184
 lead_dbl 63e83e94ae1f7a3b
-lead_oct d867ea9563917f9d
-lead_pluck 2c392aa50a72d505
+lead_oct 99d90f0e8f3dd9f7
+lead_pluck 2c0b57ce0582533d
 master 602195f1dab68976
 ohat d2cdd9ea85b08797
 pad 5e54399da28687b8
