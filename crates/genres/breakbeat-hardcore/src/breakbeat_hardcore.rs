@@ -18,7 +18,9 @@ use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::{Instrument, Scale};
-use crate::synth::{DrumKind, Preset, SynthParams, Wave};
+use crate::synth::{
+    DrumKind, EnvParams, FilterMode, ModDst, ModRoute, ModSrc, Preset, SynthParams, Wave,
+};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("breakbeat-hardcore"),
@@ -176,6 +178,37 @@ const STABS: &[(Preset, f32)] = &[
     (Preset::HouseStab, 0.09),
 ];
 
+/// ベースの候補: (重み, 音量, 変え方)。先頭が定番のサイン波のサブ。どれも 1 声のサブで、リース・fm4・スーパーソーは使わない
+/// (docs/genres/breakbeat-hardcore.md 18 章)
+type Bass = (f64, f32, fn(&mut SynthParams));
+const BASSES: &[Bass] = &[
+    (0.5, 0.35, |_| {}),
+    // 808 風: 頭の音程が落ちて、伸びは控えめ
+    (0.2, 0.337, |s| {
+        adsr(s, 0.002, 0.6, 0.4, 0.05);
+        s.env2 = EnvParams {
+            attack: 0.001,
+            decay: 0.035,
+            sustain: 0.0,
+            release: 0.03,
+        };
+        s.mods.push(ModRoute {
+            src: ModSrc::Env2,
+            dst: ModDst::Pitch,
+            depth: 7.0,
+        });
+    }),
+    // 倍音入り: 1 オクターブ上のサインを薄く
+    (0.2, 0.338, |s| {
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, 0.25, 12.0);
+    }),
+    // 丸い矩形: 24 dB のローパスで丸める
+    (0.1, 0.282, |s| {
+        s.osc = Wave::Square;
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 350.0);
+    }),
+];
+
 /// 音程のあるパートのトラック (`Hooks::tracks`): happy-hardcore のトラックを作り、音色を 90 年代前半に差し替える。
 /// ベースはサイン波のサブ (出典 [B1] [B2])、サビのスタブはレイヴ・スタブ、リードはレイヴ・スタブかフーバー。
 /// keys・lead2・vox は happy-hardcore と別の音源にする (`melody_parts_per_genre`)
@@ -184,11 +217,19 @@ fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     let (pre, vol) = *Rng::new(p.seed, "bh-stab").pick(STABS);
     retune(b, "stab", |s| *s = preset(pre));
     set_volume(b, "stab", vol);
+    let ws: Vec<(usize, f64)> = BASSES.iter().enumerate().map(|(i, c)| (i, c.0)).collect();
+    let (_, vol, shape) = *crate::compose::sound::timbre(
+        "bass",
+        BASSES,
+        *Rng::new(p.seed, "preset:breakbeat-hardcore:bass").weighted(&ws),
+        |c| c.1,
+    );
     retune(b, "bass", |s| {
         (s.osc, s.sub) = (Wave::Sine, 0.0);
         s.filter.env = 0.5;
+        shape(s);
     });
-    set_volume(b, "bass", 0.35);
+    set_volume(b, "bass", vol);
 
     let mut r = Rng::new(p.seed, "bh-lead");
     let ws: Vec<(usize, f64)> = LEADS.iter().enumerate().map(|(i, c)| (i, c.1)).collect();

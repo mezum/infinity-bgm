@@ -38,3 +38,9 @@ fn trap_loudness() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 808 の候補ごとの低域。808 はキックと同じ拍で鳴る主役の低域なので、定番の値 (濁り -15〜-12 dB、ぶつかり -5〜-3 dB) を基に境目を置く
+#[test]
+fn trap_bass_low_ends() {
+    super::jcore::bass_low_ends(Genre::Trap, 2, 4, f64::MIN..=-6.0, -1.0);
+}
