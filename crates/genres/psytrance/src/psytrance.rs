@@ -416,7 +416,7 @@ pub fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     let nth = p
         .secs
         .iter()
-        .filter(|x| x.part == Part::Drop && x.var != crate::compose::form::Var::Fake && x.at < a)
+        .filter(|x| x.part == Part::Drop && x.at < a)
         .count()
         .min(3) as f32;
     let hi = SEQ_HI * (1.1 + 0.3 * nth);
@@ -549,11 +549,7 @@ const SWEEP_VOL: f32 = 0.24;
 const TEX_VOL: f32 = 0.12;
 
 fn lead_late(b: &mut Builder, p: &Plan) {
-    let drops: Vec<&Sec> = p
-        .secs
-        .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
+    let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == Part::Drop).collect();
     // すぐ続くドロップの連なり (32 小節の山は 16 + 16) ごとに、最後でない連なりの頭の 8 小節から主題を外す
     let mut runs: Vec<Vec<&Sec>> = vec![];
     for &s in &drops {
@@ -617,9 +613,7 @@ fn gap_feedback(b: &mut Builder, p: &Plan) {
         let nth = p
             .secs
             .iter()
-            .filter(|x| {
-                x.part == Part::Drop && x.var != crate::compose::form::Var::Fake && x.at < next.at
-            })
+            .filter(|x| x.part == Part::Drop && x.at < next.at)
             .count()
             .min(3) as f32;
         let bar = s.end() - 1;

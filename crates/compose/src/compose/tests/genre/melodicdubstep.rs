@@ -577,7 +577,7 @@ fn src_row(s: &crate::score::Score) -> Src {
         .sections
         .iter()
         .enumerate()
-        .filter(|&(i, x)| x.kind == K::Drop && !x.name.contains("fake") && !heavy(i))
+        .filter(|&(i, x)| x.kind == K::Drop && !heavy(i))
         .map(|x| x.1)
         .collect();
     let span =
@@ -714,7 +714,7 @@ fn four_floor_share(g: Genre, n: u64) -> BTreeMap<String, f64> {
     for seed in 1..=n {
         let s = generate(g, seed, &Options::default());
         let kicks = stats::kick_beats(&s);
-        for x in s.sections.iter().filter(|x| !x.name.contains("fake")) {
+        for x in &s.sections {
             for i in 0..x.bars {
                 let a = (x.at - 1 + i) as f64 * 4.0;
                 let four = (0..4).all(|k| kicks.iter().any(|&b| (b - a - k as f64).abs() < 1e-6));

@@ -1301,7 +1301,7 @@ const RIFF: &[(&str, &str, u32)] = &[
     ),
 ];
 
-/// サビのシンセリフ ([`mixed`]、リフが主役の曲だけ): ドロップ (フェイクを除く) の主題 (`lead`・`lead2`・重ね `lead_*`) を外し、
+/// サビのシンセリフ ([`mixed`]、リフが主役の曲だけ): ドロップの主題 (`lead`・`lead2`・重ね `lead_*`) を外し、
 /// 曲ごとに 1 つ選んだ短いリフ ([`RIFF`]、トラック `stab_loop`) をドロップの全小節で繰り返す。和音はブラスの厚い和音 (`chords`)
 /// とパッドのまま。ビルド・ブレイクの主題の断片、アウトロ・ブレイクのサックスは残る
 fn drop_riff(b: &mut Builder, p: &Plan) {
@@ -1324,7 +1324,7 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
     let drops: Vec<(u32, u32)> = p
         .secs
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .filter(|s| s.part == Part::Drop)
         .map(|s| (s.at, s.end()))
         .collect();
     for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {

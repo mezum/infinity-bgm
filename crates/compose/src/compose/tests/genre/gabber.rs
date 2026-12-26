@@ -10,7 +10,7 @@ pub(super) const LIMITS: Limits = Limits {
     ..Limits::DEFAULT
 };
 
-/// ドロップ (フェイクを除く) の区間か
+/// ドロップの区間か
 fn real_drop(x: &crate::score::Section) -> bool {
     x.kind == crate::score::SectionKind::Drop
 }
@@ -41,7 +41,7 @@ fn drop_tunes(s: &crate::score::Score) -> std::collections::BTreeSet<&str> {
 
 /// ガバらしい形 (20 曲、docs/genres/gabber.md): 175〜190 BPM、2:00〜5:00、セットアップ 8 小節と 8 小節単位のセクション、
 /// 転調しない。キックはキット gabber で 2 段のハードクリップ・ビットクラッシュを通り、尾の減衰はテンポで短くなり、ドロップで
-/// 音程 (`tune`) が動く。主旋律はフーバーかスーパーソー。ドロップ (フェイクを除く) に和音・パッドが無い。ビルドの終わりに 16 分の
+/// 音程 (`tune`) が動く。主旋律はフーバーかスーパーソー。ドロップに和音・パッドが無い。ビルドの終わりに 16 分の
 /// キックのロール。同じ seed で同じ譜面、書き出し → 読み込みで同じ
 #[test]
 fn gabber_shape() {

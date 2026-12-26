@@ -724,7 +724,7 @@ fn arranged(b: &mut Builder, p: &Plan) {
     });
 }
 
-/// 拍からずれるループ (docs/genres/minimal-techno.md 12 章、ユーザーの回答 3): ドロップ (フェイクを除く) に、曲ごとに
+/// 拍からずれるループ (docs/genres/minimal-techno.md 12 章、ユーザーの回答 3): ドロップに、曲ごとに
 /// 3 / 5 / 7 拍の周期で 1 打ずつ弱く重ね、周期が小節とずれて回る。打つのは拍の頭でない 16 分 (キックの間)。
 /// 回答 2 通目 (13 章) で、全部をパーカッションの乾いたクリック (@60) にせず、1 打おきに短いシンセのクリック (スタブの音色の
 /// 根音を @40。`chords` のトラック。トラックは増やさない) を混ぜる。周期の頭で位相を戻し、収まらない最後の周期は鳴らさない:
@@ -762,11 +762,7 @@ fn odd_loop(b: &mut Builder, p: &Plan) {
     };
     let short = make(4);
     let long = if n == 7 { make(8) } else { short.clone() };
-    for s in p
-        .secs
-        .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-    {
+    for s in p.secs.iter().filter(|s| s.part == Part::Drop) {
         let main = s.bars / long.0 * long.0;
         let rest = s.bars - main;
         for (track, a, z) in [("perc", &long.1, &short.1), ("chords", &long.2, &short.2)] {
@@ -785,11 +781,9 @@ const POLY: &str = "mt_poly";
 fn hat_vary(b: &mut Builder, p: &Plan) {
     use crate::score::Token;
     let drop = |bar: u32| {
-        p.secs.iter().any(|s| {
-            s.part == Part::Drop
-                && s.var != crate::compose::form::Var::Fake
-                && (s.at..s.end()).contains(&bar)
-        })
+        p.secs
+            .iter()
+            .any(|s| s.part == Part::Drop && (s.at..s.end()).contains(&bar))
     };
     let Some(ti) = b.tracks.iter().position(|t| t.name == "hat") else {
         return;
@@ -902,7 +896,7 @@ const LOOP: &[(&str, &str)] = &[
     ("mt_loop_d", ".:16 1 . 1 . . . . . . . . 8 . . ."),
 ];
 
-/// ドロップのループ (`Hooks::mixed`): ドロップ (フェイクを除く) の全小節に、曲ごとに 1 つ選んだ 1 小節の型 ([`LOOP`]) を主音から
+/// ドロップのループ (`Hooks::mixed`): ドロップの全小節に、曲ごとに 1 つ選んだ 1 小節の型 ([`LOOP`]) を主音から
 /// 繰り返す (トラック `stab_loop`。共通の旋律の検査の対象外)。最後のドロップ (と、そこへ続くダブルドロップ) 以外では、主題 (`lead`)
 /// を前半 8 小節から外して後半 8 小節で足し、オクターブ上の `lead2` は外す (ドロップの頭はループ・スタブ・リズムだけ。主題を丸ごと
 /// 外すと 2 山の曲で主旋律が足りない (`melody_quality`))。tech-house の `drop_hook` と同じ形。docs/genres/minimal-techno.md 10 章
@@ -910,11 +904,7 @@ fn drop_loop(b: &mut Builder, p: &Plan) {
     let (name, text) = *Rng::new(p.seed, "minimal-techno-loop").pick(LOOP);
     let (name, text) = &turn_riff(p, name, text, LOOP_START);
     let lp = b.notes(name, text);
-    let drops: Vec<&Sec> = p
-        .secs
-        .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
+    let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == Part::Drop).collect();
     // 主題を減らすドロップ: 最後でなく、すぐ後にドロップが続かないもの (ダブルドロップの前を外すと続けて作った主題の頭が浮く)
     let mut bare: Vec<(u32, u32)> = drops
         .windows(2)

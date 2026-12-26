@@ -74,8 +74,7 @@ pub const DEF: GenreDef = GenreDef {
             ],
             verse16: 0.4,
             build16: 0.25,
-            // ハーフタイムはフェイクドロップだけ (ユーザーの決定)
-            fake: 0.25,
+            fake: 0.0,
             double: 0.4,
             tail_verse: 0.2,
             outro16: 0.5,
@@ -408,7 +407,7 @@ const MELODIC: &[&str] = &["lead", "lead2", "arp", "keys", "vox"];
 /// 仮にドロップの半分ほどに (最後のドロップは除くので、最後でないドロップの 8 割) — 憶測
 const BARE: f64 = 0.8;
 
-/// ドロップの頭の旋律の無い区間 (開始小節, 終わりの次の小節): 最後でない本当のドロップ (フェイクを除く) の 8 割で、頭の 4 小節
+/// ドロップの頭の旋律の無い区間 (開始小節, 終わりの次の小節): 最後でない本当のドロップの 8 割で、頭の 4 小節
 /// (8 小節のドロップ)・4 か 8 小節 (16 小節)・4 か 8 小節・まれにその倍 (32 小節)。リフを休ませてキックだけで押し、戻ったときに効かせる。
 /// 最後のドロップは主旋律の山 (共通の検査 `climax_alignment`) なので外さない。乱数は専用の系列 (ドロップごとに必ず 3 回引く)
 /// 構成の雛形の 32 小節のドロップ (16 + 16 の 2 セクション) は 1 つのドロップとして頭だけ (後半の頭で旋律を切ると、前半の
@@ -416,11 +415,7 @@ const BARE: f64 = 0.8;
 fn bare_heads(p: &Plan) -> Vec<(u32, u32)> {
     let mut rng = Rng::new(p.seed, "gabber-bare");
     let mut real: Vec<(u32, u32)> = vec![];
-    for s in p
-        .secs
-        .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-    {
+    for s in p.secs.iter().filter(|s| s.part == Part::Drop) {
         // 直前のセクションが同じ雛形の行のドロップ (32 小節の後半)
         let half2 = p.secs.iter().any(|x| {
             x.part == Part::Drop
@@ -433,11 +428,7 @@ fn bare_heads(p: &Plan) -> Vec<(u32, u32)> {
         }
     }
     // 最後のドロップ (セクション) だけ外す: 最後の 32 小節の山は前半の頭に区間が入りうる (以前のダブルドロップと同じ)
-    let last = p
-        .secs
-        .iter()
-        .rfind(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .map(|s| s.at);
+    let last = p.secs.iter().rfind(|s| s.part == Part::Drop).map(|s| s.at);
     real.iter()
         .filter_map(|&(at, bars)| {
             let (on, long, rare) = (rng.chance(BARE), rng.chance(0.5), rng.chance(0.2));
@@ -499,7 +490,7 @@ fn drop_hats(b: &mut Builder, p: &Plan, bare: &[(u32, u32)]) {
     let real: Vec<(u32, u32)> = p
         .secs
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .filter(|s| s.part == Part::Drop)
         .map(|s| (s.at, s.end()))
         .collect();
     let last = real.last().map(|x| x.0);
@@ -565,7 +556,7 @@ pub fn kick_pitch(b: &mut Builder, p: &Plan, end: f32, prefix: &str) {
     let r2 = |x: f32| (x * 100.0).round() / 100.0;
     for s in &p.secs {
         match s.part {
-            Part::Drop if s.var != crate::compose::form::Var::Fake => {
+            Part::Drop => {
                 for blk in (s.at..s.end()).step_by(4) {
                     let mut v = vec![];
                     for bar in blk..(blk + 4).min(s.end()) {
@@ -613,7 +604,7 @@ pub fn kick_pitch(b: &mut Builder, p: &Plan, end: f32, prefix: &str) {
 }
 
 /// キックのロール (`Hooks::rework`、rawstyle の型を写す): ビルドの最後の 2 小節を 8 分 → 16 分のロールに、ドロップの
-/// 8 小節ごとの終わりを 4 分 3 発 + 8 分 2 発に (4 つ打ちのままの小節だけ)。ドロップ (フェイクを除く) のパッドを外す
+/// 8 小節ごとの終わりを 4 分 3 発 + 8 分 2 発に (4 つ打ちのままの小節だけ)。ドロップのパッドを外す
 fn rework(b: &mut Builder, p: &Plan) {
     let roll8 = b.notes("gb_kick_roll8", "x:8 x x x x:16 x x x x x x x");
     let roll = b.notes("gb_kick_roll", "x:16 x x x x x x x x x x x .:4");
@@ -624,7 +615,7 @@ fn rework(b: &mut Builder, p: &Plan) {
                 b.replace_bar("kick", s.end() - 2, &roll8, &["four"]);
                 b.replace_bar("kick", s.end() - 1, &roll, &["four_stop"]);
             }
-            Part::Drop if s.var != crate::compose::form::Var::Fake => {
+            Part::Drop => {
                 for k in (7..s.bars).step_by(8) {
                     if k + 1 < s.bars {
                         b.replace_bar("kick", s.at + k, &eight, &["four"]);
@@ -637,7 +628,7 @@ fn rework(b: &mut Builder, p: &Plan) {
     let drops: Vec<(u32, u32)> = p
         .secs
         .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
+        .filter(|s| s.part == Part::Drop)
         .map(|s| (s.at, s.end()))
         .collect();
     if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "pad") {

@@ -10,7 +10,7 @@ pub(super) const LIMITS: Limits = Limits {
     ..Limits::DEFAULT
 };
 
-/// ドロップ (フェイクを除く) の区間か
+/// ドロップの区間か
 /// スクリーチの系統のプリセット (`SCREECHES`。docs/genres/rawstyle.md 15 章)
 fn is_screech(p: Option<crate::synth::Preset>) -> bool {
     crate::compose::genre::rawstyle::SCREECHES
@@ -33,7 +33,7 @@ fn on(s: &crate::score::Score, name: &str, x: &crate::score::Section) -> bool {
 
 /// ロウスタイルらしい形 (20 曲、docs/genres/rawstyle.md): 150〜158 BPM、2:00〜5:00、セットアップ 8 小節と 8 小節単位の
 /// セクション、転調しない。キックはキット raw でハードクリップ・ビットクラッシュを通り、ドロップで音程 (`tune`) が動く。
-/// 主旋律はスクリーチ (`hard_screech`)。ドロップ (フェイクを除く) に和音・パッドが無い。ビルドの終わりに 16 分のキックの
+/// 主旋律はスクリーチ (`hard_screech`)。ドロップに和音・パッドが無い。ビルドの終わりに 16 分のキックの
 /// ロール、3 連のキックのフィル (euphoric) は無い。クライマックスなしの曲があり、そのドロップはスクリーチとキックの変化が主役。同じ seed で同じ譜面、書き出し → 読み込みで同じ
 #[test]
 fn rawstyle_shape() {
@@ -1002,7 +1002,7 @@ pub(super) struct Census {
     pub(super) roots: std::collections::BTreeMap<i32, u32>,
     /// メロディックなドロップの進行が続く seed と同じだった組の数
     pub(super) same_next: u32,
-    /// ドロップ (フェイクを除く) の小節のうち根音が主音 (1 度) の小節と、全部の小節
+    /// ドロップの小節のうち根音が主音 (1 度) の小節と、全部の小節
     pub(super) tonic: (u32, u32),
 }
 

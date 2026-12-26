@@ -131,7 +131,7 @@ fn minimal_techno_shape() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 本場との照合の指標 (docs/genres/minimal-techno.md 10 章。1 曲の値、ドロップはフェイクを除く)
+/// 本場との照合の指標 (docs/genres/minimal-techno.md 10 章。1 曲の値)
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct Src {
     /// ドロップの数と、そのうち前半 8 小節に主題 (lead) が小節あたり 0.5 音以下のもの
@@ -488,7 +488,7 @@ fn minimal_techno_source() {
     assert!(lens.len() >= 2, "周期が曲で変わらない: {lens:?}");
 }
 
-/// ドロップ (フェイクを除く) ごとの、拍からずれるループ (パーカッションの clip `mt_poly…` と、1 打おきに混ぜるシンセのクリックの
+/// ドロップごとの、拍からずれるループ (パーカッションの clip `mt_poly…` と、1 打おきに混ぜるシンセのクリックの
 /// `chords` の clip `mt_polys…`) の周期 (拍) と clip の長さ (小節)。ドロップの頭から両方が置かれていないドロップがあれば空を返す
 fn odd_loop_beats(s: &Score) -> Vec<(u32, u32, u32)> {
     use crate::score::Token;

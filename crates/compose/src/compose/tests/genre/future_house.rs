@@ -173,7 +173,7 @@ fn future_house_character() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// 本場との照合の指標 (docs/genres/future-house.md 10 章。30 曲の平均、ドロップはフェイクを除く)
+/// 本場との照合の指標 (docs/genres/future-house.md 10 章。30 曲の平均)
 #[derive(Debug, Default, Clone, Copy)]
 struct Src {
     /// 前半 8 小節にリフ (主旋律のトラック `lead`) が小節あたり 0.5 音を超えて鳴るドロップの割合

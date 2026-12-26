@@ -9,9 +9,9 @@ pub(super) const LIMITS: Limits = Limits {
     ..Limits::DEFAULT
 };
 
-/// ドロップ (フェイクを除く) の区間か
+/// ドロップの区間か
 fn real_drop(x: &crate::score::Section) -> bool {
-    x.kind == crate::score::SectionKind::Drop && !x.name.contains("fake")
+    x.kind == crate::score::SectionKind::Drop
 }
 
 /// トラック `name` の音の配置が区間 `x` の中にあるか
@@ -25,7 +25,7 @@ fn on(s: &crate::score::Score, name: &str, x: &crate::score::Section) -> bool {
 
 /// UK ハードコアらしい形 (20 曲、docs/genres/uk-hardcore.md): 168〜176 BPM、2:00〜5:00、セットアップ 8 小節と 8 小節単位の
 /// セクション、ブレイクは 16 小節まで。キックはキット hardcore + ハードクリップ、4 つ打ちだけ (ブレイクビーツの型が無い)。
-/// 主旋律・和音はスーパーソー系 (フーバー・ピアノを使わない。FM のピアノはブレイクの鍵盤 `keys` だけ、12 章)。ドロップ (フェイクを除く) に lead・chords がある。ブレイクのある曲が
+/// 主旋律・和音はスーパーソー系 (フーバー・ピアノを使わない。FM のピアノはブレイクの鍵盤 `keys` だけ、12 章)。ドロップに lead・chords がある。ブレイクのある曲が
 /// 9 割以上。同じ seed で同じ譜面、書き出し → 読み込みで同じ
 #[test]
 fn uk_hardcore_shape() {
@@ -180,7 +180,7 @@ fn uk_hardcore_character() {
     );
 }
 
-/// 本場との照合の指標 (docs/genres/uk-hardcore.md 11 章。1 曲の値、ドロップはフェイクを除く)
+/// 本場との照合の指標 (docs/genres/uk-hardcore.md 11 章。1 曲の値)
 #[derive(Debug, Default, Clone, Copy)]
 struct Src {
     /// lead の音色: スーパーソー系 (`supersaw`・`trance_lead`) / フーバー (`hard_hoover`)
@@ -207,7 +207,7 @@ struct Src {
     brk_keys: f64,
     /// ドロップの直前の小節にスネアロール (snare の 16 分以下の連打) がある割合
     roll: f64,
-    /// 最初のドロップまでの小節、ドロップ (フェイクを除く) の数、曲の長さ (秒)、長調系か
+    /// 最初のドロップまでの小節、ドロップの数、曲の長さ (秒)、長調系か
     intro: f64,
     drops: f64,
     secs: f64,
@@ -261,11 +261,7 @@ fn src_metrics(s: &crate::score::Score) -> Src {
             .is_some_and(|v| v.len() == 4 && v.iter().all(|x| x.fract() == 0.0))
     };
     let (mut db, mut nd, mut ln, mut ld) = (0u32, 0u32, 0.0, 0.0);
-    for x in s
-        .sections
-        .iter()
-        .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
-    {
+    for x in s.sections.iter().filter(|x| x.kind == K::Drop) {
         let range = x.at..x.at + x.bars;
         let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
         let ev: Vec<_> = lead.iter().filter(|v| v.beat >= a && v.beat < e).collect();
@@ -357,7 +353,7 @@ fn src_metrics(s: &crate::score::Score) -> Src {
     let snare = stats::expand_hits(s, "snare");
     let (mut pre, mut rolls) = (0.0, 0.0);
     for (i, x) in s.sections.iter().enumerate().skip(1) {
-        if x.kind != K::Drop || x.name.contains("fake") || s.sections[i - 1].kind == K::Drop {
+        if x.kind != K::Drop || s.sections[i - 1].kind == K::Drop {
             continue;
         }
         pre += 1.0;

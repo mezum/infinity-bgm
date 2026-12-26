@@ -13,14 +13,10 @@ pub const RIDES: &[(&str, &str)] = &[
     ),
 ];
 
-/// 主題を前半から外すドロップ (始まり, 終わり): 最後でなく、すぐ後にドロップが続かないもの (フェイクを除く。ダブルドロップの前を
+/// 主題を前半から外すドロップ (始まり, 終わり): 最後でなく、すぐ後にドロップが続かないもの (ダブルドロップの前を
 /// 外すと続けて作った主題の頭が浮く)
 pub fn bare_drops(p: &Plan) -> Vec<(u32, u32)> {
-    let drops: Vec<&Sec> = p
-        .secs
-        .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
+    let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == Part::Drop).collect();
     drops
         .windows(2)
         .filter(|w| w[0].end() != w[1].at)

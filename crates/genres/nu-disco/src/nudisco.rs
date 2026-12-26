@@ -822,11 +822,7 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
     let (name, text) = *Rng::new(p.seed, "nudisco-riff").pick(RIFF);
     let (name, text) = &turn_riff(p, name, text, RIFF_START);
     let riff = b.notes(name, text);
-    let drops: Vec<&Sec> = p
-        .secs
-        .iter()
-        .filter(|s| s.part == Part::Drop && s.var != crate::compose::form::Var::Fake)
-        .collect();
+    let drops: Vec<&Sec> = p.secs.iter().filter(|s| s.part == Part::Drop).collect();
     // (雛形の行ごと: 32 小節の行は 16 + 16 を 1 つの山として、行の頭 8 小節)
     let bare = crate::compose::form::bare_rows(p);
     for t in b.tracks.iter_mut().filter(|t| t.name.starts_with("lead")) {
