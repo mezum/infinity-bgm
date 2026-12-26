@@ -596,6 +596,15 @@ const STEP_CUT: f32 = 1.0;
 const STEP_RESO: f32 = 0.12;
 /// キックの減衰の倍率 (キット 808 の 120 Hz 未満 -20 dB まで 655 ms → 約 400 ms)
 const KICK_DECAY: f32 = 0.6;
+/// 303 の音色の候補 (変種, 重み, 音量の倍率)。先頭が基準 (docs/genres/acid-house.md 18 章)
+const BASS_303: &[(acid::Kind, f64, f32)] = &[
+    (acid::Kind::Saw, 0.4, 1.0),
+    (acid::Kind::Square, 0.25, 0.601),
+    (acid::Kind::Sub, 0.2, 0.589),
+    (acid::Kind::Steep, 0.15, 1.018),
+];
+/// 303 の音量 (倍率 1 のとき)
+const BASS_VOL: f32 = 0.32;
 /// 303 の閉じたときのカットオフ (Hz。音色の既定・ヴァース)
 const CLOSED: f32 = 380.0;
 
@@ -621,10 +630,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // 303 のベース: モノ・スライド、レゾナンスの高いローパス (曲ごとに波形・レゾナンス)。歪みは弱く、ステップ型 LFO を
     // カットオフ + レゾナンスへ (深さは掃引に合わせて `mixed` で書く。既定は閉じた値の深さ)
     let mut alt = Rng::new(p.seed, "preset:acid-house");
-    let osc = *alt.pick(&[Wave::Saw, Wave::Saw, Wave::Square]);
+    let weights: Vec<(usize, f64)> = (0..BASS_303.len()).map(|i| (i, BASS_303[i].1)).collect();
+    let pick = *alt.weighted(&weights);
+    let &(kind, _, gain) = crate::compose::sound::timbre("bass", BASS_303, pick, |x| x.2);
     let reso = (0.62 + 0.1 * alt.f()) as f32;
     let mut s = acid::synth(&acid::Voice {
-        osc,
+        osc: Wave::Saw,
         cutoff: CLOSED,
         reso,
         env: 2.2,
@@ -633,6 +644,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         glide: 0.06,
         accent: 1.5,
     });
+    kind.shape(&mut s);
     let k = depth_k(CLOSED);
     step::apply(
         &mut s,
@@ -640,11 +652,10 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         STEP_CUT * k,
         STEP_RESO * k,
     );
-    let gain = if osc == Wave::Square { 0.85 } else { 1.0 };
     b.track(
         "bass",
         Instrument::Synth(s),
-        0.32 * gain,
+        BASS_VOL * gain,
         0.0,
         vec![
             fx!(Eq {
@@ -1006,6 +1017,8 @@ fn break_echo(b: &mut Builder, p: &Plan) {
     if breaks.is_empty() {
         return;
     }
+    // 返しの大きさは 303 の音色の音量の倍率に合わせる
+    let vol = ECHO_VOL * t.volume / BASS_VOL;
     let inst = t.inst.clone();
     let clips: Vec<_> = t
         .clips
@@ -1017,7 +1030,7 @@ fn break_echo(b: &mut Builder, p: &Plan) {
     b.track(
         "acid_echo",
         inst,
-        ECHO_VOL,
+        vol,
         0.0,
         vec![
             fx!(Eq { hp: 250.0 }),

@@ -473,6 +473,16 @@ fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
 const STEP_CUT: f32 = 1.2;
 const STEP_RESO: f32 = 0.15;
 
+/// 主役の 303 (`lead`・`acid_main`) の音色の候補 (変種, 重み, `lead` の音量の倍率, `acid_main` の音量の倍率)。先頭が基準
+/// (docs/genres/acid-techno.md 19 章)
+const ACID_303: &[(acid::Kind, f64, f32, f32)] = &[
+    (acid::Kind::Saw, 0.35, 1.0, 1.0),
+    (acid::Kind::Square, 0.2, 0.752, 0.715),
+    (acid::Kind::Stack, 0.2, 1.295, 1.167),
+    (acid::Kind::Dirty, 0.15, 0.841, 0.864),
+    (acid::Kind::Steep, 0.1, 1.017, 1.012),
+];
+
 /// アシッドテクノの音程のあるパートのトラック
 pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     let mut rng = Rng::new(p.seed, "acid-techno-sound");
@@ -504,11 +514,16 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
 
     // 主役の 303: 曲ごとに波形 (saw / square)・レゾナンス・歪みの量、16 分のステップ型 LFO をカットオフ + レゾナンスへ
     let mut alt = Rng::new(p.seed, "preset:acid-techno");
-    let osc = *alt.pick(&[Wave::Saw, Wave::Saw, Wave::Square]);
+    let weights: Vec<(usize, f64)> = (0..ACID_303.len()).map(|i| (i, ACID_303[i].1)).collect();
+    let pick = *alt.weighted(&weights);
+    // 主題の 303 と主役の 303 は同じ変種 (音量の倍率はチェーンが違うので別々)
+    let &(kind, _, gain, _) = crate::compose::sound::timbre("lead", ACID_303, pick, |x| x.2);
+    let &(main_kind, _, _, main_gain) =
+        crate::compose::sound::timbre("acid_main", ACID_303, pick, |x| x.3);
     let reso = (0.78 + 0.1 * alt.f()) as f32;
     let drive = (3.0 + 1.5 * alt.f()) as f32;
     let mut s = acid::synth(&acid::Voice {
-        osc,
+        osc: Wave::Saw,
         cutoff: 500.0,
         reso,
         env: 3.0,
@@ -518,13 +533,13 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         glide: 0.0,
         accent: 2.0,
     });
+    kind.shape(&mut s);
     step::apply(
         &mut s,
         &mut Rng::new(p.seed, "step:lead"),
         STEP_CUT,
         STEP_RESO,
     );
-    let gain = if osc == Wave::Square { 0.85 } else { 1.0 };
     b.track(
         "lead",
         Instrument::Synth(s),
@@ -553,6 +568,10 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         ],
         (Follow::None, lo),
     );
+    // ざらつく変種は歪みの直後にクリップ (`drive` の後。自動化は `fx.drive.amount` なので当たらない)
+    if let Some(d) = kind.dirt() {
+        b.tracks.last_mut().unwrap().fx.insert(2, d);
+    }
 
     // 2 本目の 303 (オクターブ上の 16 分のパターン): 細く、歪みは軽く、左右に振るディレイ
     let mut s2 = acid::synth(&acid::Voice {
@@ -595,7 +614,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     // ドロップの主役の 303 (主題の 1 オクターブ下で、和音が動いても曲の主音のままパターンを繰り返す): モノ・グライドでスライド、
     // 主題の 303 と同じ波形・歪み
     let mut s3 = acid::synth(&acid::Voice {
-        osc,
+        osc: Wave::Saw,
         cutoff: 500.0,
         reso,
         env: 3.0,
@@ -604,6 +623,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         glide: 0.06,
         accent: 2.0,
     });
+    main_kind.shape(&mut s3);
     step::apply(
         &mut s3,
         &mut Rng::new(p.seed, "step:main"),
@@ -613,7 +633,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     b.track(
         "acid_main",
         Instrument::Synth(s3),
-        0.23 * gain,
+        0.23 * main_gain,
         0.0,
         vec![
             fx!(Eq { hp: 90.0 }),
@@ -635,6 +655,9 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         ],
         (Follow::None, lo - 1),
     );
+    if let Some(d) = main_kind.dirt() {
+        b.tracks.last_mut().unwrap().fx.insert(2, d);
+    }
 
     // ドローン / パッド (広がり。暗いローパスをゆっくり揺らす)。ドロップでは鳴らさない (ユーザーの仕様 2) ので、曲の S/M はほぼこれが作る:
     // 幅 2.0・音量 0.15 (1.5・0.1 では共通の検査 `stereo_width_and_mono` の S/M が −12.6 dB。docs/genres/acid-techno.md 13.1)

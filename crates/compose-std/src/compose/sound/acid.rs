@@ -8,8 +8,10 @@
 //! - 乱数は呼ぶ側が渡す専用の系列 (既存の系列を引かない)
 
 use crate::compose::Rng;
+use crate::compose::parts::rawstyle::hardclip_os;
+use crate::fx::FxSpec;
 use crate::score::{NoteSeq, Token};
-use crate::synth::{ModDst, ModSrc, Preset, SynthParams, Wave};
+use crate::synth::{FilterMode, ModDst, ModSrc, Preset, SynthParams, Wave};
 
 /// アクセントの音のベロシティ (`melody::REPEAT_VEL` に無い値)
 pub const ACCENT_VEL: u8 = 122;
@@ -133,6 +135,49 @@ pub fn synth(v: &Voice) -> SynthParams {
         m.depth = v.accent;
     }
     s
+}
+
+/// 303 の音色の変種 (曲ごとに 1 つ。どれも 303 の範囲。重みと音量の倍率はジャンルの表)
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Kind {
+    Saw,
+    Square,
+    /// SH-101 風: 矩形波 + 1 オクターブ下の矩形波のサブ
+    Sub,
+    /// 24 dB/oct: 切れが鋭い (エンベロープは少し深く短く)
+    Steep,
+    /// saw + 同じ高さの細いパルス (50 % の矩形波だと基音が saw と打ち消し合う)
+    Stack,
+    /// saw のまま、トラックの歪みの後に非対称のクリップ ([`Kind::dirt`]) を足してざらつかせる
+    Dirty,
+}
+
+impl Kind {
+    /// [`synth`] (`osc: Saw`) の音色をこの変種にする
+    pub fn shape(self, s: &mut SynthParams) {
+        match self {
+            Kind::Saw | Kind::Dirty => {}
+            Kind::Square => s.osc = Wave::Square,
+            Kind::Sub => {
+                s.osc = Wave::Square;
+                (s.sub, s.sub_wave) = (0.35, Wave::Square);
+            }
+            Kind::Steep => {
+                s.filter.mode = FilterMode::Lp24;
+                s.filter.env += 0.4;
+                s.filter.decay *= 0.75;
+            }
+            Kind::Stack => {
+                (s.osc2, s.osc2_level, s.osc2_pitch, s.duty) = (Wave::Pulse, 0.5, 0.0, 0.2);
+            }
+        }
+    }
+
+    /// [`Kind::Dirty`] のクリップ (トラックの `drive` の直後に入れる)。声の内側の `filter.drive` はフィルタの前なので
+    /// レゾナンスの山が歪まず、声を 4 倍レートで回すので、後段のこちらにした
+    pub fn dirt(self) -> Option<FxSpec> {
+        (self == Kind::Dirty).then(|| hardclip_os(2.0, 0.7, 0.3))
+    }
 }
 
 /// アシッドハウスの 303 のベース (低域で動く。根音とオクターブが主、音を減らしてスライドを多めに。和音は 7 度のヴァンプなので

@@ -66,7 +66,7 @@ docs/new_genres.md N3.4・N4.2・N5 #7 の案を出発点に、実装の値で�
 | `acid::synth(&Voice)` | 303 の音色 (`techno_acid` が土台): 波形 (saw / square)・声数・グライド・カットオフ・レゾナンス・フィルタのエンベロープと減衰・アクセントの深さ (velocity → cutoff) |
 | `acid::ACCENT_VEL`・`PLAIN_VEL` | 122・86 (`melody::REPEAT_VEL` に無い値) |
 
-- **主役の 303 (`lead`)**: 波形 saw 2/3・square 1/3、レゾナンス 0.78〜0.88、カットオフ 500 Hz・エンベロープ +3 oct (0.2 秒)、2 声。チェーン: EQ (hp 120) →
+- **主役の 303 (`lead`)**: 音色は 5 種 (19 章)、レゾナンス 0.78〜0.88、カットオフ 500 Hz・エンベロープ +3 oct (0.2 秒)、2 声。チェーン: EQ (hp 120) →
   `drive` (3.0〜4.5、mix 0.55) → EQ (lp 7 kHz、1.8 kHz +1.5) → サイドチェイン → 3/16 か 8 分のディレイ → 薄いホール。曲ごとの値は専用の乱数 `preset:acid-techno`。
 - **2 本目の 303 (`arp`)**: `acid::pattern` で曲ごとに作る 2 小節の 16 分のパターン (clip `acid_line`、専用の乱数 `acid-line`)。モノ・グライド 50 ms
   (スライドはタイのレガート)、レゾナンス 0.8、軽い歪み (2.0)、左右に振る (Notepan)、follow: root で 1 オクターブ上の帯域。ヴァースの後半・ビルド・ドロップで鳴る。
@@ -532,3 +532,27 @@ clap −7.5 → −6.4、snare −9.7 → −10.8、perc −20.3 → −20.1、l
 - MusicRadar の 303 などの外付けエフェクトの組み方 (El Capistan はテープディレイの模倣) https://musicradar.com/tuition/tech/how-to-create-outboard-fx-chains-for-your-synths-with-stompboxes-623561
 - Sound On Sound「Vintage FX: Faking Tape Loop Echo」(遅れた音の高さをわずかに揺らす。検索の要約だけで読んだ) https://www.soundonsound.com/techniques/vintage-fx-faking-tape-loop-echo
 - 読めなかったもの: ask.audio の TB-03 の記事 (403) https://ask.audio/articles/getting-started-with-the-roland-tb03-synth
+
+## 19. 303 の音色の候補 (2026-12-26、#30)
+
+主役の 303 (`lead` と `acid_main`) の音色は、曲ごとに下の 5 種から 1 つを選び、2 つのトラックで同じにする (`ACID_303`。重みは憶測で、定番の
+saw を一番多く)。変種の中身は `sound::acid::Kind`。音量の倍率はトラックごと (`timbre_gain_report`)。旋律・ほかの音色の選択は動かない。
+2 本目の 303 (`arp`) は変えない。
+
+| 候補 | 重み | 作り | 根拠 |
+|---|---:|---|---|
+| saw | 0.35 | 今までの saw | 303 の波形は saw か square (本文: MusicRadar の 303 の手引き) |
+| square | 0.2 | 今までの square | 同上 |
+| saw + square | 0.2 | saw に同じ高さの細いパルス (デューティ 20 %) 0.5 を重ねる (50 % の矩形波は基音が saw と打ち消し合い、低域が抜けた) | 2 本を重ねて太くする ([A4])。1 つの音色にまとめるのは**推測** |
+| ざらつく | 0.15 | 歪み (`drive`) の直後に非対称の `hardclip` | 歪んだアシッドのベース (本文: Attack Magazine)。段の位置と値は**推測** |
+| 24 dB | 0.1 | `lp24`、エンベロープ +0.4 oct・減衰 0.75 倍 | **要約だけ**。値は**推測** |
+
+- 音量を揃えた後の帯域の差は、`acid_main` の saw + 細いパルスの 2 kHz より上が +2 dB 以内で、ほかは saw と同じか少ない。
+- ざらつく変種に声の内側の `filter.drive` を使わなかった理由: これはフィルタの前の歪みなので、レゾナンスの山は歪まない。声を 4 倍のレートで
+  回すので重くもなる。後段の `hardclip` はレゾナンスの山ごと潰し、トラックに 1 段足すだけで済む。
+- 聴こえ方: saw + square は中身が詰まって太い。ざらつく曲はアクセントの音が割れ気味になる。24 dB の曲は切れがはっきりする。
+
+出典:
+- https://www.musicradar.com/news/producers-guide-roland-tb-303
+- https://www.attackmagazine.com/technique/tutorials/tearing-acid-techno-bassline-with-synthmaster2/
+- [A4] は 11.7
