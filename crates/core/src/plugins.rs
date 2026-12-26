@@ -94,8 +94,8 @@ pub fn errors() -> &'static [String] {
     STORE.get().map_or(&[], |s| &s.errors)
 }
 
-/// 作曲 (ibgm-compose) が名前で引く組み込み (euphoric のキックの `hardclip`、J-core の `fm4`)
-const COMPOSE_USES: &[&str] = &["hardclip", "fm4"];
+/// 作曲 (ibgm-compose-std・ジャンルの crate) が名前で引く組み込み (漏れはテスト `compose_uses_lists_all` が見つける)
+const COMPOSE_USES: &[&str] = &["fm4", "hardclip", "ott", "wavetable"];
 
 /// 見つからない組み込みの種類のうち、本体が名前で直接引くもの (譜面の型が前提にしているシンセ・ドラム、型のあるエフェクト 17 種、
 /// 作曲が使うもの)。空でなければ main が止める (無いまま描くと鳴らないかパニックする)。
@@ -986,6 +986,39 @@ mod tests {
     fn plugin_data_missing_dir_is_empty() {
         let st = read_dirs(&["/nonexistent/ibgm/plugins".into()], false);
         assert!(st.presets.is_empty() && st.kits.is_empty() && st.errors.is_empty());
+    }
+
+    /// 作曲のソースが名前で引くプラグイン (`plugin("…"`・`.node("…"`) は、起動時に有無を確かめる一覧にある
+    #[test]
+    fn compose_uses_lists_all() {
+        fn scan(dir: &Path, found: &mut std::collections::BTreeSet<String>) {
+            for e in std::fs::read_dir(dir).unwrap() {
+                let p = e.unwrap().path();
+                if p.is_dir() {
+                    scan(&p, found);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    let src = std::fs::read_to_string(&p).unwrap();
+                    for call in ["::plugin(", ".node(", ".effect(", ".instrument("] {
+                        for arg in src.split(call).skip(1) {
+                            if let Some(s) = arg.trim_start().strip_prefix('"') {
+                                found.insert(s.split('"').next().unwrap().into());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let mut found = Default::default();
+        scan(&crates.join("compose-std/src"), &mut found);
+        scan(&crates.join("genres"), &mut found);
+        assert!(!found.is_empty());
+        for n in &found {
+            assert!(
+                COMPOSE_USES.contains(&n.as_str()) || crate::fx::BUILTIN.contains(&n.as_str()),
+                "COMPOSE_USES に {n} がない"
+            );
+        }
     }
 
     /// feature static-builtin (Web 版) の一覧 (wasm_static.rs の BUILTIN と Cargo.toml の feature) に、plugins-src/builtin/ の

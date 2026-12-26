@@ -16,6 +16,7 @@ use crate::render::{Renderer, SAMPLE_RATE};
 use crate::score::{GenreId, Score};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::collections::VecDeque;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -142,6 +143,9 @@ pub struct Config {
     pub display_offset: f64,
     /// 最初の曲をこの位置 (秒、曲の時間) を含む小節の頭から、フェードインで始める (前回の続きから再開する用)
     pub resume_at: Option<f64>,
+    /// 出力デバイスを開くのを待たずに始める。開けない間は曲を進めず、開けるまで試し続ける (GUI)。
+    /// false なら、開けないときは [`Engine::start`] がエラーを返す
+    pub retry_output: bool,
 }
 
 impl Default for Config {
@@ -158,9 +162,13 @@ impl Default for Config {
             supply: SupplyOptions::default(),
             display_offset: 0.0,
             resume_at: None,
+            retry_output: false,
         }
     }
 }
+
+/// 曲のエラー (次の曲で再挑戦するもの) を出しておく時間
+const NOTICE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 30 });
 
 /// 再開のフェードインの長さ (秒)
 const RESUME_FADE: f64 = 1.0;
@@ -218,7 +226,8 @@ pub struct Status {
     pub queued: usize,
     /// 最後に保存した譜面
     pub saved: Option<PathBuf>,
-    /// 最後のエラー (供給・レンダリング・デバイス)
+    /// いまのエラー (供給・レンダリング・デバイス)。出力のエラーは開けたら消え、曲のエラーと既定のデバイスに替えた知らせは
+    /// [`NOTICE`] で消える
     pub error: Option<String>,
     /// 出力の遅延の見積もり (秒): (リングバッファに溜まっている分, デバイス側 = cpal が最後に受け取った
     /// コールバックのバッファの残り + その先頭が鳴るまでの時間 (playback − callback))。
@@ -277,7 +286,7 @@ pub struct Engine {
 }
 
 impl Engine {
-    /// スレッドを起動する。出力デバイスを開けなければエラー
+    /// スレッドを起動する。出力デバイスを開けなければエラー ([`Config::retry_output`] なら開けなくても始める)
     pub fn start(cfg: Config, supplier: Supplier) -> Result<Engine, String> {
         let (tx, rx) = mpsc::channel();
         let status = Arc::new(Mutex::new(Status::default()));
@@ -630,7 +639,19 @@ impl Worker {
                 if self.sh.cancels.load(Relaxed) != cancels {
                     break;
                 }
-                match self.next_song(&after, cancels) {
+                // 作曲・描画の panic でこのスレッドが死ぬと、次の曲が永久に来ない。エラーにして次の曲へ進む
+                let next = catch_unwind(AssertUnwindSafe(|| self.next_song(&after, cancels)))
+                    .unwrap_or_else(|e| {
+                        let m = e
+                            .downcast_ref::<String>()
+                            .map(String::as_str)
+                            .or_else(|| e.downcast_ref::<&str>().copied());
+                        Err(format!(
+                            "作曲・レンダリングの内部エラー: {}",
+                            m.unwrap_or("理由不明")
+                        ))
+                    });
+                match next {
                     Ok(Some(song)) => {
                         let path = self.last_saved.take();
                         let _ = self
@@ -819,6 +840,9 @@ struct Output {
 /// テスト用: 開く処理が返ってこないデバイスを模す名前
 #[cfg(test)]
 const HANG_DEVICE: &str = "__hang__";
+/// テスト用: OS の既定のデバイスの代わり (0 = 本物、1 = 開けない、2 = [`NULL_DEVICE`])
+#[cfg(test)]
+static DEFAULT_DEVICE: AtomicU32 = AtomicU32::new(0);
 
 /// 出力を開く。ドライバの中で固まることがある (macOS の Steam Streaming Speakers など) ので、
 /// デバイスの検索からストリームの開始までを出力スレッドで行い、結果をチャネルで返す。
@@ -833,6 +857,12 @@ fn open_output(name: Option<String>, sh: Arc<Shared>) -> Receiver<Result<Output,
             if name.as_deref() == Some(HANG_DEVICE) {
                 std::thread::sleep(Duration::from_secs(3600));
             }
+            #[cfg(test)]
+            let name = match DEFAULT_DEVICE.load(Relaxed) {
+                1 if name.is_none() => Some("__none__".into()),
+                2 if name.is_none() => Some(NULL_DEVICE.into()),
+                _ => name,
+            };
             let (keep, closed) = mpsc::channel();
             match build_output(name.as_deref(), &sh) {
                 Err(e) => {
@@ -1253,16 +1283,19 @@ fn run(
         .display_offset
         .clamp(-MAX_DISPLAY_OFFSET, MAX_DISPLAY_OFFSET);
     let mut device = cfg.device.clone();
-    let mut out = match open_output_blocking(device.clone(), sh.clone()) {
-        Ok(o) => Some(o),
-        Err(e) => {
-            let _ = ready.send(Err(e));
-            return;
+    let mut out = None;
+    if !cfg.retry_output {
+        match open_output_blocking(device.clone(), sh.clone()) {
+            Ok(o) => {
+                let mut st = status.lock().unwrap();
+                (st.device, st.sample_rate) = (o.name.clone(), o.rate);
+                out = Some(o);
+            }
+            Err(e) => {
+                let _ = ready.send(Err(e));
+                return;
+            }
         }
-    };
-    if let Some(o) = &out {
-        let mut st = status.lock().unwrap();
-        (st.device, st.sample_rate) = (o.name.clone(), o.rate);
     }
     let _ = ready.send(Ok(()));
 
@@ -1313,7 +1346,7 @@ fn run(
     let (mut last_status, mut last_cpu) = (Instant::now(), Instant::now());
     let (mut mix_ns, mut render_ns_prev) = (0u64, 0u64);
     let (mut render_cpu, mut mixer_cpu) = (0f32, 0f32);
-    let mut retry_at: Option<Instant> = None;
+    let mut retry_at = out.is_none().then(Instant::now);
     // 開いている途中の出力: (結果の受信口, 諦める時刻, 開こうとしているデバイス, 指定のデバイスが失敗した理由)。
     // エンジンのループは止めずに待つ (固まるデバイスでもコマンドや終了に応じられるように)
     type Opening = (
@@ -1323,6 +1356,9 @@ fn run(
         Option<String>,
     );
     let mut opening: Option<Opening> = None;
+    // 出力を開けていない理由 (開けたら消す) と、NOTICE で消すエラー
+    let mut fault: Option<String> = None;
+    let mut notice: Option<(String, Instant)> = None;
     let mut st = Status::default();
     let mut render_t0 = Instant::now();
 
@@ -1368,6 +1404,7 @@ fn run(
                     out = None;
                     opening = None;
                     retry_at = Some(Instant::now());
+                    notice = None;
                 }
                 Command::SetVisualizer(on) => {
                     viz_on = on;
@@ -1437,7 +1474,7 @@ fn run(
                     requested = false;
                     st.rendering = None;
                 }
-                FromWorker::Error(e) => st.error = Some(e),
+                FromWorker::Error(e) => notice = Some((e, Instant::now())),
             }
         }
         if dj.needs_next() && !requested && !stopped {
@@ -1452,7 +1489,7 @@ fn run(
         }
         // ストリームの異常 (切断など) → 作り直す
         if sh.stream_error.swap(false, Relaxed) {
-            st.error = Some("出力ストリームのエラー。開き直します".into());
+            fault = Some("出力ストリームのエラー。開き直します".into());
             out = None;
             retry_at = Some(Instant::now());
         }
@@ -1473,8 +1510,10 @@ fn run(
             match (result, failed) {
                 (None, _) => {}
                 (Some(Ok(o)), f) => {
+                    fault = None;
                     if let Some(e) = f {
-                        st.error = Some(format!("{e}。既定のデバイス {} で再生します", o.name));
+                        let m = format!("{e}。既定のデバイス {} で再生します", o.name);
+                        notice = Some((m, Instant::now()));
                     }
                     out = Some(o);
                     (opening, retry_at) = (None, None);
@@ -1485,11 +1524,13 @@ fn run(
                     opening = Some((rx, Instant::now() + OPEN_TIMEOUT, None, Some(e)));
                 }
                 (Some(Err(e)), f) => {
-                    st.error = Some(match f {
+                    let e = match f {
                         Some(f) => format!("{f} / {e}"),
                         None => e,
-                    });
+                    };
+                    fault = Some(format!("{e}。開けるまで待っています (出力を選び直せます)"));
                     opening = None;
+                    // ponytail: 既定のデバイスが固まり続けると、試すたびに出力スレッドが 1 本残る。気になれば間隔を延ばす
                     retry_at = Some(Instant::now() + Duration::from_secs(2));
                 }
             }
@@ -1657,6 +1698,10 @@ fn run(
             } else {
                 None
             };
+            notice = notice.filter(|(_, t)| t.elapsed() < NOTICE);
+            st.error = fault
+                .clone()
+                .or_else(|| notice.as_ref().map(|(e, _)| e.clone()));
             st.underruns = sh.underruns.load(Relaxed);
             st.xruns = sh.xruns.load(Relaxed);
             st.render_cpu = render_cpu;
@@ -2046,6 +2091,81 @@ mod tests {
             !st.stopped && !st.paused && calls.load(Relaxed) >= 3,
             "{st:?}"
         );
+        e.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 供給が 1 回 panic・1 回失敗しても、エラーを出して次の曲へ進み、エラーはしばらくして消える
+    #[test]
+    fn recovers_from_panic_and_error() {
+        let dir = std::env::temp_dir().join(format!("infinity-bgm-panic-{}", std::process::id()));
+        let song = Score::from_yaml(include_str!("../../../tests/fixtures/mini_b.yaml")).unwrap();
+        let cfg = Config {
+            device: Some(NULL_DEVICE.into()),
+            save_dir: Some(dir.clone()),
+            ..Config::default()
+        };
+        let mut calls = 0;
+        let sup: Supplier = Box::new(move |_| {
+            calls += 1;
+            match calls {
+                2 => panic!("テストの panic"),
+                3 => Err("テストの失敗".into()),
+                _ => Ok(song.clone()),
+            }
+        });
+        let e = Engine::start(cfg, sup).unwrap();
+        let wait = |f: &dyn Fn(&Status) -> bool| {
+            let t0 = Instant::now();
+            loop {
+                let st = e.status();
+                if f(&st) {
+                    return;
+                }
+                assert!(t0.elapsed() < Duration::from_secs(60), "{st:?}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        let has = |st: &Status, t: &str| st.error.as_deref().is_some_and(|e| e.contains(t));
+        wait(&|st| has(st, "テストの panic"));
+        wait(&|st| has(st, "テストの失敗"));
+        wait(&|st| st.transitions >= 1 && st.error.is_none());
+        e.shutdown();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 出力を開けなくても始める ([`Config::retry_output`]): 開けない間は曲を進めず、開けるようになったら自動で鳴り出す
+    #[test]
+    fn waits_for_output() {
+        let dir = std::env::temp_dir().join(format!("infinity-bgm-wait-{}", std::process::id()));
+        let song = Score::from_yaml(include_str!("../../../tests/fixtures/mini_b.yaml")).unwrap();
+        let cfg = Config {
+            save_dir: Some(dir.clone()),
+            retry_output: true,
+            ..Config::default()
+        };
+        DEFAULT_DEVICE.store(1, Relaxed);
+        let e = Engine::start(cfg, Box::new(move |_| Ok(song.clone()))).unwrap();
+        let wait = |f: &dyn Fn(&Status) -> bool| {
+            let t0 = Instant::now();
+            loop {
+                let st = e.status();
+                if f(&st) {
+                    return st;
+                }
+                assert!(t0.elapsed() < Duration::from_secs(60), "{st:?}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        // 次の曲まで用意できても、位置は曲頭のまま
+        let st = wait(&|st| st.next.is_some() && st.error.is_some());
+        let at = st.current.as_ref().map(|c| c.position);
+        assert_eq!((st.device.as_str(), at, st.transitions), ("", Some(0.0), 0));
+        DEFAULT_DEVICE.store(2, Relaxed);
+        let st = wait(&|st| st.transitions >= 1);
+        DEFAULT_DEVICE.store(0, Relaxed);
+        assert!(st.error.is_none(), "{st:?}");
+        assert_eq!(st.device, NULL_DEVICE);
         e.shutdown();
         let _ = std::fs::remove_dir_all(&dir);
     }
