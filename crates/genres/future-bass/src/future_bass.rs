@@ -287,6 +287,8 @@ pub const DEF: GenreDef = GenreDef {
             shimmer: &[("sparkle", 0.4, &[]), ("drip", 0.4, &[])],
             ..crate::compose::sound::space::ShareDef::STD
         }),
+        // 鍵盤がピアノの曲 (約 3 割) は必ず切る
+        cut: (1.0, &["keys"]),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -1575,7 +1577,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // 鍵盤 (ブレイクの和音・主題の予告): ベル寄りの FM の鍵盤 / 柔らかい鍵盤 / リリースを切ったピアノ (kawaii future bass の
+    // 鍵盤 (ブレイクの和音・主題の予告): ベル寄りの FM の鍵盤 / 柔らかい鍵盤 / リリースカットピアノ (kawaii future bass の
     // 定番。20 章) (曲ごと。専用の乱数)
     let keys = *Rng::new(p.seed, "preset:future-bass:keys").pick(&[
         Preset::FmEpiano,
@@ -1585,12 +1587,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     b.track(
         "keys",
         synth(Some(keys), |s| {
-            let rel = if keys == Preset::SoftPiano {
-                0.04
-            } else {
-                0.35
-            };
-            adsr(s, 0.002, 0.9, 0.25, rel);
+            adsr(s, 0.002, 0.9, 0.25, 0.35);
         }),
         0.3,
         -0.1,

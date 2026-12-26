@@ -2,11 +2,11 @@
 acid_echo 4a009a54d0065c5b
 bass 2db60e813279cbff
 chime_down 949b5ca504aed6d2
-chords 286f5fdb072aa2d1
+chords f5b480294c8bbb6a
 clap aa7700c579fb2b56
 crash 11063eaf811ca582
 downlift 44d4176c47995791
-echo 0d1d3f24654f32f6
+echo 6491b589b5b0371a
 hat a519c67e98ae7233
 impact 447403635b3eea52
 kick a9eff4b53006e999

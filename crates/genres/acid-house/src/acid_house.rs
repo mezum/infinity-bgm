@@ -12,7 +12,7 @@ use super::{
     TransitionDef, Valley, VaryDef,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{acid, delay, duck, fx, sidechain, step, synth};
+use crate::compose::sound::{acid, cut, delay, duck, fx, sidechain, step, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
@@ -238,6 +238,7 @@ pub const DEF: GenreDef = GenreDef {
             pump: 1.5,
             ..crate::compose::sound::space::ShareDef::HOUSE
         }),
+        cut: (0.3, &["chords"]),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -716,11 +717,17 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 
     // スタブ: ハウスのピアノ / オルガン / スタブの 7 度の和音 (候補の乱数は専用の系列)
-    let (stab_p, stab_v) = *Rng::new(p.seed, "preset:acid-house:chords").pick(&[
-        (Preset::HousePiano, 0.13),
-        (Preset::HouseOrgan, 0.08),
-        (Preset::HouseStab, 0.12),
-    ]);
+    // リリースカットピアノの曲はピアノ
+    let piano = (Preset::HousePiano, 0.13);
+    let (stab_p, stab_v) = if cut::chosen(p) {
+        piano
+    } else {
+        *Rng::new(p.seed, "preset:acid-house:chords").pick(&[
+            piano,
+            (Preset::HouseOrgan, 0.08),
+            (Preset::HouseStab, 0.12),
+        ])
+    };
     b.track(
         "chords",
         synth(stab_p, |s| {

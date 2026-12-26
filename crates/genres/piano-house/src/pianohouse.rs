@@ -10,7 +10,7 @@ use super::{
 use crate::compose::Rng;
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{BELL_LP, adsr, fm_epiano_keys, synth};
-use crate::compose::sound::{copy_notes, echo, fx, hp, sidechain, swap, track_preset};
+use crate::compose::sound::{copy_notes, cut, echo, fx, hp, sidechain, swap, track_preset};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::fx::FxSpec;
 use crate::score::Draft;
@@ -318,6 +318,8 @@ pub const DEF: GenreDef = GenreDef {
             pump: 1.35,
             ..crate::compose::sound::space::ShareDef::HOUSE
         }),
+        // ドロップのリフ (`stab_loop`) も同じ曲で切る (`drop_riff`)
+        cut: (0.3, &["chords"]),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -580,6 +582,7 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
             },
         );
     }
+    cut::cut(b, p, "stab_loop");
 }
 
 /// 音色の型 (`SoundDef::classic`)

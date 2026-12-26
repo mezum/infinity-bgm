@@ -546,6 +546,8 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     sound::vary::apply(&mut b, &plan);
     // エフェクトのチェーンの型 (役割ごとの専用の乱数)。値の揺らぎの後に掛けて、型で替えない段の値 (揺らぎ込み) を今のまま保つ
     sound::chains::apply(&mut b, &plan);
+    // リリースカットピアノ (リリースの揺らぎ・チェーンの型で上書きされないよう後に)
+    sound::cut::apply(&mut b, &plan);
     sound::stereo(&mut b, &plan);
     sound::balance(&mut b, &plan);
     sound::groove(&mut b, &plan);
