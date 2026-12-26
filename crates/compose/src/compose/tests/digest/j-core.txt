@@ -16,11 +16,11 @@ hat c2876956726f5f7f
 impact 01a02af7a83c93c7
 keys 74f1df53b7c4df82
 keys_arp daf57c8b029aa546
-kick 092cb7c8b62f8d4f
+kick 6b6b96c7d5e14072
 lead 99176559665052f0
 lead2 bf7e7e63b2a49f6d
 lead_wide bfc58d237c840327
-master 458852a6d99dc2ac
+master 413269df1b3838e2
 ohat f3feb863f1ec0d3d
 pad 9862b6567df7908f
 pad2 8a959c3a8d56aa60
@@ -31,8 +31,9 @@ rev_kick 8fe676a1b16db86d
 ride 049e7e05172cb3ac
 riser 1e0d638f19fd9f75
 riser_short c823219e6a1a80cc
-snare c665382d61594c88
+snare e4fecd3d8d3c6dd1
 subdrop 61a41fad3cb97245
+toms 116e41f8a7f06c16
 uplift 1e167e093e33bc6c
 verb_hall 87f52f4b35afa9c2
 verb_room b54987e7ea44adf0

@@ -7,7 +7,7 @@ crash 4be67ba3a068c16b
 downlift 1c0170882e7d10e6
 echo e6a3d363f6773146
 hat 831fb91cb6a94ec2
-kick 36a6f68b30823488
+kick 418388678cb425a2
 kick_sc 41b5c69130efd302
 lead b4ab45407333d344
 lead2 d0e2665a6fc56a42
@@ -19,7 +19,7 @@ rev_clap c00679804eee5ec6
 rev_crash 260621bac3f980a8
 rev_kick 0e9ff3151dada9ce
 riser_short 296b36bd2a394e79
-snare 2e811efce8cfeefa
+snare 16f428d09933eaa3
 stab_loop 5e2c096b1236f5b5
 verb_hall 2e5789b5b1db9a09
 verb_room a1fc649eb4afd2be

@@ -2279,3 +2279,106 @@ fn held_cutoffs_vary() {
     }
     assert!(bad.is_empty(), "固定した値が揺れない:\n{}", bad.join("\n"));
 }
+
+/// 区切りのドラムのフィル (`fills::vary`): 同じ型ばかりにならない、1 曲で何種類か使う、主旋律が混む小節では短い型か
+/// キック抜き、タムは表に書いたジャンルだけ。型はキックのリズム変化も 1 種類と数える (4 小節ごとに必ず入るキックの刻み `hs_kick_8`・`gb_kick_8` は除く)
+#[test]
+fn drum_fill_variety() {
+    use crate::compose::fills::FILLS;
+    const N: u64 = 48;
+    let mut bad = vec![];
+    for g in heavy_genres() {
+        let table = g.def().rhythm.fills;
+        let mut count = std::collections::BTreeMap::<String, u32>::new();
+        let (mut kinds, mut busy) = (0, (0, 0));
+        for seed in 1..=N {
+            let p = plan_for(g.def(), seed, &Options::default());
+            let d = generate_draft(g, seed, &Options::default());
+            let mut song = BTreeSet::new();
+            let mel: Vec<f64> = ["lead", "riff", "lead_alt", "keys", "vox"]
+                .iter()
+                .flat_map(|t| stats::expand(&d, t))
+                .map(|e| e.beat)
+                .collect();
+            for t in &d.tracks {
+                for c in t.clips.iter().filter(|c| c.param.is_none()) {
+                    // `_t3` は 3 連のセクションの版
+                    let name = c.clip.trim_end_matches("_t3");
+                    let kind = match t.name.as_str() {
+                        "snare" | "toms" if name.starts_with("fill") => name.trim_end_matches("_t"),
+                        "brk" if name.contains("fill") => "brk",
+                        "kick"
+                            if ["acc_", "roll", "stop", "suck", "pitch"]
+                                .iter()
+                                .any(|x| name.contains(x)) =>
+                        {
+                            name.split("_y").next().unwrap()
+                        }
+                        _ => continue,
+                    };
+                    let bar = c.at.bar;
+                    let Some(s) = p.secs.iter().find(|s| s.at <= bar && bar < s.end()) else {
+                        continue;
+                    };
+                    if !matches!(
+                        s.part,
+                        Part::Drop
+                            | Part::Verse
+                            | Part::AMelo
+                            | Part::Riff
+                            | Part::ThemeA
+                            | Part::ThemeB
+                    ) {
+                        continue;
+                    }
+                    *count.entry(kind.to_string()).or_default() += 1;
+                    song.insert(kind.to_string());
+                    let at = bar as f64 * 4.0 - 2.0;
+                    let on: BTreeSet<i64> = mel
+                        .iter()
+                        .filter(|&&b| b >= at - 1e-6 && b < at + 2.0 - 1e-6)
+                        .map(|b| (b * 4.0).round() as i64)
+                        .collect();
+                    // スネアの 16 分のまま残す小節 (キメ・転調の直前・ギャップ) は除く
+                    let kept = p.kime == Some(bar)
+                        || p.mod_at(bar + 1).is_some()
+                        || (bar + 1 == s.end() && matches!(s.var, form::Var::Gap(_)));
+                    if t.name != "kick" && on.len() >= 3 && kind.starts_with("fill") && !kept {
+                        busy.1 += 1;
+                        busy.0 +=
+                            ["fill_cut", "fill_1", "fill_2", "fill_332"].contains(&kind) as u32;
+                    }
+                }
+            }
+            let tom = table
+                .iter()
+                .any(|(n, _)| ["fill_snt", "fill_tom"].contains(n))
+                || [Genre::Synthwave, Genre::Eurobeat].contains(&g);
+            if !tom && d.tracks.iter().any(|t| t.name == "toms") {
+                bad.push(format!("{} {seed}: タムのトラックがある", g.name()));
+            }
+            kinds += song.len();
+        }
+        let all: u32 = count.values().sum();
+        let (top, n) = count.iter().max_by_key(|x| x.1).unwrap();
+        let share = *n as f64 / all as f64;
+        let per = kinds as f64 / N as f64;
+        println!(
+            "{}: 一番多い型 {top} {share:.2}、1 曲 {per:.1} 種、主旋律が混む小節の短い型 {}/{} {count:?}",
+            g.name(),
+            busy.0,
+            busy.1
+        );
+        assert!(
+            table
+                .iter()
+                .all(|(n, _)| FILLS.iter().any(|f| f.name == *n))
+        );
+        // 区切りのフィルそのものが少ない (1 曲に 4 回前後) ジャンル
+        let few = [Genre::MinimalTechno, Genre::TechHouse].contains(&g);
+        if share > 0.4 || per < if few { 3.5 } else { 4.0 } || busy.0 != busy.1 {
+            bad.push(format!("{}: {share:.2} {per:.1} {busy:?}", g.name()));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

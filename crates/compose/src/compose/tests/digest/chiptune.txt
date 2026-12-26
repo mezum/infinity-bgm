@@ -4,10 +4,10 @@ chip_fall d3987b19b930868d
 chip_sweep 7c69d0c3e1defc99
 crash 3ce92551bfa45d0d
 hat 11e8cebcc93f1627
-kick 95723ea3e47d3a32
+kick 82fce9efa4b09629
 lead 531e7940c8ddd7ac
 lead_alt d5abdceea4844d73
 master b8a03dabd41de005
 pulse2 1bfc298a79492278
-snare 105cf477b005816e
+snare 93e51863df4326ae
 tri 209db70a88bf3e4e

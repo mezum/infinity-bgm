@@ -146,6 +146,14 @@ pub const DEF: GenreDef = GenreDef {
         dense: ("bass_pump", "bass_house"),
         fill: 0.6,
         accent_scale: 0.8,
+        // 区切りのフィル: 初期のハウスの 16 分のスネア [F1] とキック抜き [F2]。軽い型は推測 (docs/structure.md 3.16)
+        fills: &[
+            ("fill", 0.45),
+            ("fill_cut", 0.55),
+            ("fill_1", 0.4),
+            ("fill_2", 0.3),
+            ("fill_332", 0.3),
+        ],
         accents: &[("332", 0.3), ("half332", 0.3), ("8th", 0.2), ("stop", 0.2)],
         drums: Some([
             HAT16,

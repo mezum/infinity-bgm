@@ -10,7 +10,7 @@ echo 867929e15c5612cd
 hat 6d40f8fab0b560f9
 impact 2031e6c586ee46c3
 keys a83598aaf75c9b7f
-kick 1cbbafccc7fbeee9
+kick fa9dda0eab293eef
 kick_sc a096bda7579e4225
 lead 65d961659e13e32f
 lead2 1446fb49a0bd35cd
@@ -29,7 +29,7 @@ rev_kick 0d9f66ea1d05d9de
 riser f732016934126ae4
 riser_short a204f15728a7b8eb
 shaker d45f48721a803334
-snare 61c6e7880b171083
+snare b4f2d23dd219d217
 sub c413407afe4733a9
 subdrop 95eb7e10e0168ecc
 uplift 1197fd8eeb39e3d2

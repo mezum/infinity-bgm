@@ -140,6 +140,16 @@ pub const DEF: GenreDef = GenreDef {
         dense: ("bass_sus", "bass_dot4"),
         fill: 0.35,
         accent_scale: 1.15,
+        // 区切りのフィル: 推測: トライバルなタムのキットなのでタムも使う
+        fills: &[
+            ("fill", 0.3),
+            ("fill_cut", 0.3),
+            ("fill_snt", 0.2),
+            ("fill_tom", 0.2),
+            ("fill_1", 0.4),
+            ("fill_2", 0.2),
+            ("fill_332", 0.4),
+        ],
         accents: &[("332", 0.3), ("dot8", 0.2), ("stop", 0.3), ("8th", 0.2)],
         drums: Some([HAT16, HAT8, CLAP, OFF2, &["perc_tribal", "perc_tribal2"]]),
         setup_bass: "bass_sus",

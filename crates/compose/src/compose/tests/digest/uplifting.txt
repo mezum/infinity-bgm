@@ -12,7 +12,7 @@ fall 2ce10c313b8a3cfa
 hat 7e54fc6378969bdc
 impact 7f17490c3792eed3
 keys 0ae375850fa36307
-kick ccb7965b81ccdbac
+kick 03ecd475caaa7221
 kick_sc e9a3835da2d868bf
 lead fb92a20e099ccd4c
 lead2 2ee47a940c778a67
@@ -35,7 +35,7 @@ ride 2a3ee0bb8e56cfc1
 riser ec0f04f8d1ddcf96
 riser_short ecda2fcf3ed4f060
 shaker 2ba74f9f7fc664e9
-snare 61ed4ffce1fe7378
+snare c6eac482dd744067
 str 5fb7181442fd3149
 sub 60467dd0776f3d49
 subdrop 0f4f5b99712d7800

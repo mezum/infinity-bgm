@@ -148,6 +148,14 @@ pub const DEF: GenreDef = GenreDef {
         fill: 0.5,
         // ディープハウスは 4 つ打ちを崩さない (リズムの変化は控えめ)
         accent_scale: 0.5,
+        // 区切りのフィル: 控えめ (推測): タムは使わず、最後の 2 打とキック抜きを多めに
+        fills: &[
+            ("fill", 0.2),
+            ("fill_cut", 0.8),
+            ("fill_1", 0.2),
+            ("fill_2", 0.5),
+            ("fill_332", 0.3),
+        ],
         accents: &[("half332", 0.4), ("stop", 0.35), ("332", 0.25)],
         drums: Some([HAT16, HAT8, CLAP, OFF, KEEP]),
         setup_bass: "bass_off",

@@ -12,11 +12,11 @@ gtr 3c273ed44d26ae8d
 hat dce1a765d482c688
 impact 9f5d6994f7a0726c
 keys c33fd28662b2f407
-kick 736421be96142d19
+kick 5490f0afc9c931a2
 kick_sc a2c9e5c64fd04a5b
 lead 9ec205b299940808
 lead2 73e562a69e5fbda9
-master 70cb1c91d08dd374
+master f76f9c337f993220
 ohat 2792da149df04f63
 pad 89222cb07a687ee1
 pad2 3791bba6b3b9d835
@@ -27,7 +27,8 @@ rev_kick 7e384b4eece59da4
 riser 9f9a9880b59dd5b6
 riser_short e5e4af47133360de
 shaker 002efb56ae033e54
-snare df19ac2397245de9
+snare d17e5bc36d35a000
 subdrop 4847589b536eadca
+toms b71bd602a1c7c258
 verb_hall f44caa177ffbbf0d
 verb_room fe742e716f886cf7

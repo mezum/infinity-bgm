@@ -12,7 +12,7 @@ gap_kick 3f3c6a9948c72a5c
 hat fbd4bea93b5dbc3d
 impact d0795b61e501640e
 keys 44fadfda842006fb
-kick 72cfdc1c4e3392b4
+kick 991db63a8c57b46d
 lead dcf455db87ba562d
 lead2 e52b8f112a403933
 master 718e7e3cb75b6308
@@ -25,7 +25,7 @@ rev_kick f81a1318f5a61e4e
 ride 95f1b041b3eb3e06
 riser e134cfe4cd7ea9d6
 riser_short 6984b7d0e1889aed
-snare f660ca0f78831786
+snare 2eeff55fa19c2f8f
 subdrop c55b6c81f97e8271
 uplift 92da45bfb0da0bd0
 verb_hall 49228d398e7fbd59

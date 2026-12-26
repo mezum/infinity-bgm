@@ -12,11 +12,11 @@ gap_snare 384f7c7382b84ba9
 hat 04ab92e60449098c
 impact f61de58ad0e01c7a
 keys efbe473dbba9237b
-kick 34ebaf814f4ad15d
+kick 9f109560cc5bef8e
 kick_sc c13a17d11e2b3739
 lead 7f5d3581d2c1acb8
 lead2 79f4e888edbd15a8
-master 860e0cc2a55e111e
+master 3c49c84d3ce6918c
 ohat d20767f04a37179c
 pad 1cf3acf306f92f3e
 perc ffb2a02eea838485
@@ -27,11 +27,12 @@ ride 1d69a943556791db
 riser 0951ac5143db65c3
 riser_short 8a16e63ac94d5463
 shaker 5c551af20a02a860
-snare 3879ee3deb6db191
+snare 9f25f4d3ab179e73
 stab_growl dd634f7bddab5118
 stab_loop 5116861e6884abcd
 stab_pluck 641d31c570e9065f
 subdrop 6248a99bb3bdada7
+toms 553ad41d295920cb
 uplift d019a11e7184fc0b
 verb_hall b6a141ad64b5de5f
 verb_room a7f0ebdd4c9de2fd

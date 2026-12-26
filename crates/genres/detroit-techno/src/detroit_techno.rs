@@ -113,6 +113,15 @@ pub const DEF: GenreDef = GenreDef {
         dense: ("bass_gallop16", "bass_oct16"),
         fill: 0.3,
         accent_scale: 0.5,
+        // 区切りのフィル: 初期のテクノの 16 分のスネア [F1]。タムへ下りる型は推測 (docs/structure.md 3.16)
+        fills: &[
+            ("fill", 0.35),
+            ("fill_cut", 0.45),
+            ("fill_snt", 0.2),
+            ("fill_1", 0.4),
+            ("fill_2", 0.3),
+            ("fill_332", 0.3),
+        ],
         accents: &[("stop", 0.45), ("332", 0.35), ("8th", 0.2)],
         drums: Some([HAT16, HAT8, CLAP, OFF2, KEEP]),
         setup_bass: "bass_off16",

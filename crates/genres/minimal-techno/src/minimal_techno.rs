@@ -108,6 +108,14 @@ pub const DEF: GenreDef = GenreDef {
         dense: ("bass_electro", "bass_dot8"),
         fill: 0.25,
         accent_scale: 0.4,
+        // 区切りのフィル: 控えめ (推測): タムは使わず、最後の 2 打とキック抜きを多めに
+        fills: &[
+            ("fill", 0.2),
+            ("fill_cut", 0.8),
+            ("fill_1", 0.2),
+            ("fill_2", 0.5),
+            ("fill_332", 0.3),
+        ],
         accents: &[("stop", 0.5), ("332", 0.3), ("8th", 0.2)],
         // ドロップのハットも 8 分が主 (16 分を刻む曲は 1/5)
         drums: Some([MIN_HAT, HAT8, CLAP, OFF2, &[]]),

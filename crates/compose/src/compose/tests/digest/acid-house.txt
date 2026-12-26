@@ -9,7 +9,7 @@ downlift 44d4176c47995791
 echo 6491b589b5b0371a
 hat a519c67e98ae7233
 impact 447403635b3eea52
-kick a9eff4b53006e999
+kick d4c758072c23f452
 lead 9792f8da9f7340c0
 lead2 d9b838a7fcd175bf
 master c90d0f158cb074b1
@@ -22,6 +22,6 @@ rev_crash 15374a198ed11ac2
 rev_kick 3ebf099abe039b87
 riser_short cc79bcb6ced8121b
 shaker 1105fb255d8c2598
-snare f34c26894cd69459
+snare 3fc1c71a80eb76bb
 verb_hall d73e27db14530880
 verb_room 9136c806019d592f

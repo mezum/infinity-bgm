@@ -31,7 +31,7 @@ rev_crash 04c953a090d47593
 rev_kick bef32f4c55b72208
 riser 7a40abf82a2646b1
 shaker fa324726c9d77f7c
-snare f440890fcce614bc
+snare 21605a6d3ff64747
 sweep c75338bce8835c12
 tex 42933a00e77d2087
 verb_hall 7d092e1077345a0c

@@ -108,6 +108,14 @@ pub const DEF: GenreDef = GenreDef {
         dense: ("bass_pump", "bass_off16"),
         fill: 0.3,
         accent_scale: 0.8,
+        // 区切りのフィル: 推測: タムは使わない (キックの連打がフィルを兼ねる)
+        fills: &[
+            ("fill", 0.5),
+            ("fill_cut", 0.5),
+            ("fill_1", 0.5),
+            ("fill_2", 0.2),
+            ("fill_332", 0.3),
+        ],
         accents: &[("stop", 0.5), ("8th", 0.3), ("332", 0.2)],
         // ハットは 8 分 (16 分の刻みは置かない)、裏のオープンハットが主
         drums: Some([HAT8, HAT8, CLAP, OFF, &["perc_tribal", "perc_tribal2"]]),

@@ -1,4 +1,4 @@
-(head) ac504eeb4dd84d27
+(head) e352a8ecac1adfe9
 bass e913ba55fc22d9d2
 chime_down 5a7ee00a0cc9f844
 chords 2bf981a12ac90477
@@ -8,7 +8,7 @@ downlift dbf11bf80209526c
 echo d983c3492a1732e0
 hat 11fe49f553b64610
 impact 7a7d2df4f62a93da
-kick b0194e869523e7ae
+kick 27d520af1c6e6057
 lead 780dc6bc968d4002
 lead2 e299d1edf84b11dd
 lead_alt 2c2fd77fa505af22
@@ -26,6 +26,6 @@ rev_crash 69d2848eea849300
 rev_kick d9528fc1f3d70053
 riser_short 87013737cbef8632
 shaker b0ea6fb7f61a29ee
-snare 4d33c7902bfb8433
+snare 194a5aa267033591
 verb_hall 441a562d74e8aba0
 verb_room 9136c806019d592f

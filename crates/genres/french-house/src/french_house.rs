@@ -117,6 +117,15 @@ pub const DEF: GenreDef = GenreDef {
         dense: ("bass_oct16", "bass_funk"),
         fill: 0.4,
         accent_scale: 0.8,
+        // 区切りのフィル: 推測: 元になるディスコの生ドラムのタムを、スネアの後に短く
+        fills: &[
+            ("fill", 0.3),
+            ("fill_cut", 0.3),
+            ("fill_snt", 0.4),
+            ("fill_1", 0.4),
+            ("fill_2", 0.3),
+            ("fill_332", 0.3),
+        ],
         accents: &[("8th", 0.4), ("stop", 0.35), ("332", 0.25)],
         drums: Some([HAT16, HAT8, BACK, OFF, KEEP]),
         setup_bass: "bass_oct",

@@ -26,7 +26,7 @@ rev_kick 056bb0097161490d
 riser 8e9427eeb1f79b0c
 riser_short 375be73681873abb
 screech 3f2ac53bcfc774f0
-snare bf79a6ec4c554190
+snare 3ae50817075aa08d
 subdrop 238a38560d50af28
 uplift e2dfb62f0a9f35aa
 verb_hall 278b413358d843d4

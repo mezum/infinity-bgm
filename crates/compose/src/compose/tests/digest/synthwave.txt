@@ -28,7 +28,7 @@ rev_kick cdb91044ab98160c
 riser fa791ffaa5498ac4
 riser_short ad74b77944ecac6c
 sax bfaca5721577812d
-snare 1785074b490793eb
+snare dc5b2922b94c0995
 stab_loop 8333f86a1e6cd667
 subdrop dddd8d2b1a96182e
 toms 2c99e2e5e98da874
