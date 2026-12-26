@@ -1,11 +1,11 @@
 (head) 623b42ede94bd391
 bass 15db77351b2b841d
 chime_down 71db2864837b46f8
-chords 739e72818b36fd4e
+chords 09a653c32c149291
 clap 5327281f680eb677
 crash f2628aa1ae95d7bd
 downlift 557a1689f1bd09f9
-echo 69112ac83eedbda8
+echo 21b6b4affd35f3c2
 ep a2095298870e7f64
 hat 8b837a83ae933050
 impact 56a5d2a3b41d7fc8
@@ -29,7 +29,7 @@ riser a6587294ae106518
 riser_short 30cdd604a777ace0
 shaker da0945c39ab8bfcd
 snare 8d9112f37c13b531
-stab_loop bf0e061bf9914517
+stab_loop 11f3ac93b7783101
 str ef853cab18069086
 sub 98ce84ac696324c2
 subdrop eeb5823dd9e23732
