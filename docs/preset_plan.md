@@ -1,5 +1,7 @@
 # 組み込みのプリセット・キットを増やす案 (調査、2026-12-14)
 
+**案の一部は実装済み。** 入れたものの記録は 4.2.1・5 章。ほかは着手前 (2026-12-14) の調査で、音色・キットの数は当時のもの。
+
 **この文書は調査と案だけで、作曲・音源のコードは変えていない。** 基準は main f0afebd。足したのは計測用の `#[ignore]` テスト
 `preset_census` (`crates/compose/src/compose/tests/reports/preset_census.rs`) だけ。
 **[事実]** = コード・計測で確かめたこと、**[推測]** = 見積り・判断、**(補)** = docs に無く一般的な知識で補ったジャンルの慣習。
@@ -9,7 +11,7 @@
 - [事実] 組み込みの音源は、シンセのプリセット 107 種 (`Preset`、`crates/core/src/synth.rs`)、ドラムのキット 13 種 (`DrumKit`)、
   fm4 の音色 5 種 (`genre/jcore.rs` の関数)。**キットはジャンルごとに 1 つに固定**で、曲ごとに変わるのは部品の変種 3 通り (`var`)
   とキックの音程だけ。キックの「2 曲で同じ音」の確率は 14 ジャンルとも 35%。
-- [事実] 計測 (14 ジャンル × 50 曲、作曲だけ、5.5 秒): 主なパートで 2 曲が同じ音色になる確率が高いのは
+- [事実] 計測 (14 ジャンル × 50 曲、作曲だけ): 主なパートで 2 曲が同じ音色になる確率が高いのは
   **jcore (ベース・コード・アルペジオ・鍵盤が 100%、しかも曲ごとの値の揺らぎも 0)**、**euphoric (ベース・コード・鍵盤・高域のパッド・
   ロングトーンが 100%)**、**bigroom のリード 64%・melodicdubstep のベース 62%**、2 種類しか無いリード (uplifting・proghouse・deephouse 54%、
   euphoric 50%)。proghouse は鍵盤とロングトーンが 100% で、リード・アルペジオ・ベースは uplifting と同じ候補を使い回している。
@@ -107,8 +109,8 @@ fm4 の音色を足すとき [事実]: `jcore.rs` に関数を 1 つと候補の
 
 ### 2.1 方法
 
-`IBGM_TEST_JOBS=2 cargo test --release -p ibgm-compose -- --test-threads=2 --ignored preset_census --nocapture` (`PRESET_SEEDS`、既定 50)。
-14 ジャンル × seed 1〜50 を `generate` するだけ (描画なし、5.5 秒)。トラックごとに:
+`IBGM_TEST_JOBS=2 cargo test --release -p ibgm-compose --features reports -- --test-threads=2 --ignored preset_census --nocapture` (`PRESET_SEEDS`、既定 50)。
+14 ジャンル × seed 1〜50 を `generate` するだけ (描画なし)。トラックごとに:
 
 - **プリセット種**: プリセットの名前 (無ければ波形、ドラムは種類 / キット、音源プラグインは種類) の種類
 - **音色種**: 似かよりの指紋の呼び名に、主の波形・フィルタの種類・歪みの強さ (2 倍刻みの段) の違いを足したもの

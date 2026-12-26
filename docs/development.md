@@ -13,7 +13,7 @@ README から移した説明。入口は [README](../README.md)。
 | `ibgm-xover` | `crates/xover` | 帯域分割 (4 次 Linkwitz-Riley の 2 帯域・3 帯域) の部品。`ott`・`width`・`saturate` が使う (`ibgm-dsp` に置くと全部の WASM の材料が変わるので分けた) |
 | `ibgm-limiter` | `crates/limiter` | 先読みのリミッタ (`LookaheadLimiter`)。マスターの `limiter` ノード (`ibgm-core`) と `maximizer` が使う (`ibgm-dsp` に置かないのは `ibgm-xover` と同じ理由) |
 | `ibgm-osc` | `crates/osc` | 組み込みのオシレータ 10 種 (シンセの `osc:` など。SDK の trait で書き、登録簿に入れる。`docs/plugins.md` 4.1.7) |
-| `fx-eq`・`inst-synth` など 25 個 | `plugins-src/builtin/{名前}` | 組み込みのプラグイン (1 プラグイン 1 クレート。エフェクト 17 種・`hardclip`・`ott`・`saturate`・`maximizer`・`transient`・`fm4`・`synth`・`drum`)。`cargo xtask wasm` が `plugins/builtin/{名前}/{名前}.wasm` にする。パッケージ名は種類の接頭辞 (`fx-`・`inst-`・`dj-`) + フォルダ名 |
+| `fx-eq`・`inst-synth` など | `plugins-src/builtin/{名前}` | 組み込みのプラグイン (1 プラグイン 1 クレート。エフェクト 17 種・`hardclip`・`ott`・`saturate`・`maximizer`・`transient`・`wavetable`・`fm4`・`synth`・`drum`)。`cargo xtask wasm` が `plugins/builtin/{名前}/{名前}.wasm` にする。パッケージ名は種類の接頭辞 (`fx-`・`inst-`・`dj-`) + フォルダ名 |
 | `dj-brake` | `plugins-src/builtin/brake` | 繋ぎ方プラグイン `brake` (WASM にはせず、`ibgm-player` がネイティブで組み込む) |
 | `fx-gain` | `plugins-src/example/basic` | 第三者の WASM プラグインの見本 (`examples/plugins/example/basic/gain.wasm`) |
 | `ibgm-core` | `crates/core` | `score`・`synth`・`fx`・`render`・`plugins`・`wasm` (譜面・音源・エフェクト・レンダラ、`plugins/` からの読み込みと WASM の実行) |
@@ -24,13 +24,14 @@ README から移した説明。入口は [README](../README.md)。
 | `ibgm-player` | `crates/player` | `stretch`・`dj`・`engine` (時間伸縮・DJ ミキサー・再生エンジン。cpal)・`startup` (2 つのアプリの起動時の共通の処理: プラグインの読み込みとデバッグビルドの警告) |
 | `infinity-bgm` | `apps/player` | GUI のアプリ (実行ファイル `infinity-bgm`)。`ui`・`resume`・`genre_prefs` (ジャンルの選び方の保存) |
 | `infinity-bgm-cli` | `apps/generator` | CLI のアプリ (実行ファイル `infinity-bgm-cli`。`play`・`render`・`mix`・`bench`・`generate`) |
+| `infinity-bgm-web` | `apps/web-player` | Web 版 (`.wasm` と画面)。wasm32 だけで中身があり、`cargo xtask web` で組む (docs/web_player.md 16 章) |
 | `xtask` | `crates/xtask` | 開発用の手順 (`cargo xtask wasm`・`plugins`・`dist`・`web`) と `cargo live` の監視 (`live.rs`)、`cargo web` の配信 (`serve.rs`)。依存は std だけ。別名 (`.cargo/config.toml`): `cargo xtask` = `cargo run -q -p xtask --`、`cargo live` = `cargo xtask live`、`cargo web` = `cargo xtask serve` |
 
 `examples/`・`tests/fixtures/`・`plugins/`・`rust-toolchain.toml`・`.cargo/config.toml`・`Cargo.lock` はルートに 1 つで、全クレートに効く。ルートの `Cargo.toml` はワークスペースだけ (パッケージを持たない)。
 
 ## 組み込みの音源・エフェクトの場所 (`plugins/`) と配布物
 
-組み込みのエフェクト 17 種・`hardclip`・`ott`・`saturate`・`maximizer`・`transient`・`fm4`・シンセ・ドラムは、本体に埋め込まず、起動時に `plugins/builtin/{名前}/{名前}.wasm` (1 つ 1 ファイル。`plugins/builtin/eq/eq.wasm` など) を読む
+組み込みのエフェクト 17 種・`hardclip`・`ott`・`saturate`・`maximizer`・`transient`・`wavetable`・`fm4`・シンセ・ドラムは、本体に埋め込まず、起動時に `plugins/builtin/{名前}/{名前}.wasm` (1 つ 1 ファイル。`plugins/builtin/eq/eq.wasm` など) を読む
 (第三者のプラグインと同じ手順。[score_format.md](score_format.md) の「データのプリセット・キット」)。1 つを差し替えるにはそのファイルを置き換える。探す場所は順に:
 
 1. `--plugin-dir DIR` で足した場所 (何回でも書ける。書いた順)
@@ -91,7 +92,7 @@ cargo test --release -- --ignored mood_report --nocapture                  # 計
 
 ```sh
 cargo test --release                                  # 回帰テスト
-cargo test --release -- --ignored <名前> --nocapture  # 計測レポート 1 つ (名前と指標の対応は docs/metrics.md)
+cargo test --release -- --ignored <名前> --nocapture  # 計測レポート 1 つ (名前の一覧の出し方は docs/metrics.md 7 章)
 cargo test --release -- --ignored                     # 計測レポート全部 (重い。最も長いのは track_cost)
 ```
 
@@ -101,6 +102,18 @@ cargo test --release -- --ignored                     # 計測レポート全部
 描画の時間や負荷は機械で変わるので、文書には数値を書かない。時間や負荷に効く変更をするときは、その都度、変更の前後を同じ機械で測って比べる (`infinity-bgm-cli bench`、時間を見るレポート)。
 
 デバッグビルドでは作曲・描画がとても遅いので、テストも `--release` で実行する。テスト名は関数名で指定する (部分一致。モジュールのパスは要らない)。
+
+### マージ前・リリース前に流すもの
+
+`scripts/check.sh` が全部を順に流す (fmt、clippy、ワークスペースの全テスト、`static-builtin` の構成のテスト、Web 版のビルドと `check.mjs`)。
+CI (`.github/workflows/release.yml`) はテストを流さないので、リリースのタグを打つ前は必ず引数なしで通す。
+
+- `cargo test --release` (`-p`・`--workspace` なし) だけでは足りない: `xtask`、feature `static-builtin` (Web 版と同じ、プラグインを静的につなぐ構成)、
+  wasm32 の Web 版が抜ける
+- 曲を変えた枝は、譜面のダイジェスト (`crates/compose/src/compose/tests/digest/`) が変わったジャンルに `IBGM_GENRES` で描画を絞ってよい。
+  描画の材料 (`crates/core`・`dsp`・`osc`・`sdk`、`plugins-src`) を変えた枝は全ジャンル
+- 曲も音も変えないはずの枝は、加えて `scripts/baseline.sh compare` で変更前のバイナリの出力との一致を見る
+- 重い描画は `scripts/sandbox.sh` でコンテナに回せる (docs/compose_parallel.md 14.1)。再生エンジンとアプリのテストは Mac で流す
 
 ### テストの置き場所
 
@@ -113,6 +126,7 @@ cargo test --release -- --ignored                     # 計測レポート全部
 | `crates/compose/src/compose/tests/genre/<名前>.rs` | ジャンル専用のテスト (固有の音・形) と、共通のテストが読むジャンルごとの基準 (`LIMITS`) |
 | `crates/compose/src/compose/tests/render/` | 曲全体を描画する重いテスト (ジャンル専用は `render/genre/<名前>.rs`)。`--skip tests::render` で除き、`IBGM_GENRES` でジャンルを絞る |
 | `crates/compose/src/compose/tests/digest.rs`・`digest/<ジャンル>.txt` | 譜面のダイジェスト (`score_digest`。変更がどのジャンルのどのパートを変えたか) |
+| `crates/compose/src/compose/tests/osc.rs` | 作曲の側からシンセにオシレータのプラグインを差す (`Draft::oscs`・`sound::wavetable`) |
 | `crates/compose/src/compose/tests/stereo.rs` | ステレオの広がり |
 | `crates/compose/src/compose/tests/expression.rs` | 強弱 (ベロシティ) とフィルタの動き |
 | `crates/compose/src/compose/tests/mood.rs` | 「暗さ・奇抜さ」の上限 (`mood_limits`) と明るさの設定 (`--mood`) |
@@ -128,7 +142,7 @@ cargo test --release -- --ignored                     # 計測レポート全部
 ### 新しいテストを足すとき
 
 - 作曲の回帰テストは、検査する領域のファイルに置く。複数の領域にまたがるなら、主に検査する側 (しきい値を決めた文書の領域) に置く。ファイルの末尾に足すと担当が重なったときに衝突しやすいので、関係の近いテストの隣に置く
-- 計測レポート (`#[ignore]` で表を出すもの) は `reports/` の同じ領域のファイルに置き、docs/metrics.md の対応表に名前と実行方法を足す。回帰テストのファイルにはレポートを置かない (レポートを読まなくても回帰テストを追えるように)
+- 計測レポート (`#[ignore]` で表を出すもの) は `reports/` の同じ領域のファイルに置き、実行方法を doc コメントに書く (名前の一覧は `--list` で出る。docs/metrics.md 7 章)。回帰テストのファイルにはレポートを置かない (レポートを読まなくても回帰テストを追えるように)
 - 補助関数は、1 つの領域でしか使わないならその領域のファイルに置く (`pub(super)` にすればレポートから `super::super::<領域>::*` で使える)。2 つ以上の領域で使うようになったら `common.rs` へ移す
 - テスト名 (関数名) は README・docs のコマンドで使うので、変えるときは文書も直す
 - 新しい領域のファイルを作るときは `crates/compose/src/compose/tests/mod.rs` (レポートは `reports/mod.rs`) に `mod` を足す

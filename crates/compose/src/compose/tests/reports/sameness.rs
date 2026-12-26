@@ -1,6 +1,6 @@
 //! 曲どうしの似かより (docs/variety.md): 曲の「指紋」を次元に分けて取り、次元ごとの選択肢の数と偏り、組み合わせの実効数、
 //! 2 曲の一致率、連続再生で直近の曲と同じものが来る割合を、ジャンルごとに数える (譜面だけ。描画はしない)。
-//! `cargo test --release -p ibgm-compose -- --ignored --nocapture sameness_report` (曲数は `SAMENESS_SEEDS`、既定 100)
+//! `cargo test --release -p ibgm-compose --features reports -- --ignored --nocapture sameness_report` (曲数は `SAMENESS_SEEDS`、既定 100)
 
 use super::super::sound::LAYERS;
 use crate::compose::fingerprint::{

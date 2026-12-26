@@ -1,5 +1,7 @@
 # テストと検証手順の見直し (調査、2026-12-14)
 
+**見直しは実施済み。** 入れたものは 10・11 章。1〜9 章は実施前 (2026-12-14) の調査。
+
 > ジャンルの名前の付け直し (2026-12-14): edm → `bigroom` (Big Room)、house → `pianohouse` (Piano House)、techno → `peaktime` (Peak Time Techno)、trance → `uplifting` (Uplifting Trance)、dubstep → `melodicdubstep` (Melodic Dubstep)、hardstyle → `euphoric` (Euphoric Hardstyle)。旧名の別名は無い。日付つきの調査・記録の本文は書いた時点の旧名のまま (テスト名・ファイル名・コマンド例は新しい名前に直した)。
 
 全テスト (`IBGM_TEST_JOBS=5 cargo test --release --no-fail-fast -- --test-threads=4`) が重いので、

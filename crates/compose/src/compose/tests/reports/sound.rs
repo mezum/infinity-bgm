@@ -1555,7 +1555,7 @@ fn bell_rows(g: Genre, seed: u64, names: &[&str]) -> Vec<String> {
 /// (<200 / 200–500 / 500–2k / 2k–8k / >8k、dB)・頭 (発音から 30 ms) と胴 (30〜300 ms) の差・-20 / -40 dB までの時間・発音から 200〜600 ms の平均の量 (頭 30 ms との差、残響の量)・幅 (Side / Mid)
 /// と、頭 250 ms のそれ以外のトラックとの差 (全体 / <200 / 200–500)、頭 30 ms の 4〜10 kHz の割合 (頭 30 ms の全体比、金属的な
 /// アタック)、曲のリバーブの本数 (`sound_chains` が数えるもの) を出す。
-/// `cargo test --release -p ibgm-compose -- --ignored euro_orch_song_report --nocapture`
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored euro_orch_song_report --nocapture`
 #[test]
 #[ignore]
 fn euro_orch_song_report() {
@@ -2391,7 +2391,7 @@ fn lead_timbre_report() {
 /// キックのキレ (docs/sound_design.md「キックのキレ」): ジャンルごとに seed 1 の kick トラックの 1 発 (`kick_feats`)、
 /// 曲の中のドロップ (最初の drop / sabi / theme) 8 小節のキックだけの帯域・クレスト・DJ の低域カットで残る量、
 /// 曲全体 (`SEEDS` の 5 曲) の RMS / peak・120 Hz 未満・モノラル化の差・4〜22 kHz。
-/// `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --ignored kick_report --nocapture`
+/// `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose --features reports -- --ignored kick_report --nocapture`
 #[test]
 #[ignore]
 fn kick_report() {
@@ -2620,7 +2620,7 @@ fn live_drum_report() {
 
 /// ドラムの部品の変種 (docs/sound_design.md「ドラムの部品の変種」): ジャンルごとに seed 1 の kick・clap・snare・hat・ohat の
 /// トラックを変種 0〜2 で 1 発ずつソロで描画し、RMS・peak (変種 0 との差 dB)・重心・-20 dB までの長さ。
-/// `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --ignored drum_var_report --nocapture`
+/// `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose --features reports -- --ignored drum_var_report --nocapture`
 #[test]
 #[ignore]
 fn drum_var_report() {
@@ -2656,7 +2656,7 @@ fn drum_var_report() {
 /// ミッドベース (bass・bass2) + サブの全体に対するエネルギーの割合と帯域別 (<120 / 120–500 / 500–2k / 2k–8k Hz) の割合、
 /// ミッドベースの「重心」(1/16 拍 (16 分音符の 1/4) ごとの RMS 周波数 = fs/2π·√(Σ差分²/Σx²)、スペクトル重心の代わり) の平均・標準偏差・
 /// 隣の枠との差の平均 (オクターブ。大きいほどうねりが深く速い)
-/// (`cargo test --release -p ibgm-compose -- --ignored melodicdubstep_bass_report --nocapture`)
+/// (`cargo test --release -p ibgm-compose --features reports -- --ignored melodicdubstep_bass_report --nocapture`)
 #[test]
 #[ignore]
 fn melodicdubstep_bass_report() {

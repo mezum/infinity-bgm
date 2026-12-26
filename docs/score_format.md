@@ -819,7 +819,7 @@ inst: {type: synth, preset: warm_pad, step: {glide: 0.15, values: [0, -1, 0, -1]
 同じ場所の `*.wasm` は WASM のエフェクト・音源で、譜面の `type: 作者名/プラグイン名/名前` で使える (見本は `plugins-src/example/basic` と
 [`examples/plugins/example/basic/gain.wasm`](../examples/plugins/example/basic/gain.wasm))。プラグインにはファイル・ネットワーク・時刻を渡さない。
 止まった (パニック・時間切れ) プラグインはその後ずっと無音になる。書き方は `docs/plugins.md` 3.5。
-組み込みのエフェクト 17 種・`hardclip`・`ott`・`saturate`・`maximizer`・`transient`・`fm4`・シンセ (`synth`)・ドラム (`drum`) も同じ形の WASM (`plugins/builtin/{名前}/{名前}.wasm`、1 つ 1 ファイル。元のソースは `plugins-src/builtin/{名前}/` の 1 クレート) で動く。
+組み込みのエフェクト 17 種・`hardclip`・`ott`・`saturate`・`maximizer`・`transient`・`wavetable`・`fm4`・シンセ (`synth`)・ドラム (`drum`) も同じ形の WASM (`plugins/builtin/{名前}/{名前}.wasm`、1 つ 1 ファイル。元のソースは `plugins-src/builtin/{名前}/` の 1 クレート) で動く。
 作者名の位置の `builtin` は組み込みの予約名で、このフォルダの `.wasm` だけは名前に接頭辞が付かない (`type: eq`・`type: synth`)。組み込みのエフェクト・音源のソース
 (`plugins-src/`) と共有の部品 (`crates/sdk`・`crates/dsp`・`crates/osc`) を変えたら `cargo xtask wasm` で作り直してコミットする (要るもの: `rustup target add wasm32-unknown-unknown`。
 作り直し忘れはテスト `wasm_builtin_matches_source` が捕まえる)。テストは、リポジトリの `plugins/` を読む (`ibgm-core` の feature `test-util`。カレントディレクトリに依らない)。

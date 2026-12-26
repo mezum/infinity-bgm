@@ -503,7 +503,7 @@ fn lead_rhythm_report() {
 /// ユーロビートの主旋律のトラックをセクションの種類ごとに数える (docs/melody.md 6.15): 打数/小節 (連打は 1 打ずつ)、
 /// 音の長さの分布 [16 分, 8 分, 付点 8 分〜4 分, それより長い]、和音になっている打の割合 (同じトラックのハモリか下支えが
 /// 鳴っている、または分散和音の打)、下支えの付いた打・分散和音の打の割合。シード `SEEDS` の 5 曲 (`EURO_LINES_SEEDS` で 1〜N)。
-/// `cargo test --release -p ibgm-compose -- --ignored euro_lines_report --nocapture`
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored euro_lines_report --nocapture`
 #[test]
 #[ignore]
 fn euro_lines_report() {
@@ -609,7 +609,7 @@ fn euro_lines_report() {
 /// メロディのコードに対する動きの似かより (docs/melody.md 6.16・docs/variety.md 13 章):
 /// 強拍・全音のコード内の位置、音程の 2-gram、2 小節の輪郭、コードの変わり目で同じ音を保つ割合をジャンルごとに平均し、
 /// 曲どうしの余弦類似度をジャンル内・ジャンル間で平均する。曲数は `MOTION_SEEDS` (既定 30、seed 1〜N)。
-/// `cargo test --release -p ibgm-compose -- --ignored --nocapture melody_motion_report`
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored --nocapture melody_motion_report`
 #[test]
 #[ignore]
 fn melody_motion_report() {
@@ -747,7 +747,7 @@ fn melody_motion_report() {
 /// ぶつかった数、強拍のコードトーンの割合、浮いた非和声音の割合 (`nct`、メロディのトラック全部)、半音の衝突の割合
 /// (`clashes`、シンセのトラック全部)。`PEAK_LIST=bigroom,1,2` でその曲の 7 度・9 度の場所 (小節・拍・根音からの半音) を出す。
 /// `PEAK_MODE=minor` で短調系の曲だけ (7 度・9 度には短調系の曲の 11 度・13 度を含む。`stats::peak_tones`)。
-/// `IBGM_TEST_JOBS=8 cargo test --release -p ibgm-compose -- --ignored --nocapture peak_tension_report`
+/// `IBGM_TEST_JOBS=8 cargo test --release -p ibgm-compose --features reports -- --ignored --nocapture peak_tension_report`
 #[test]
 #[ignore]
 fn peak_tension_report() {

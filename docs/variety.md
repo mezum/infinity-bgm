@@ -8,8 +8,8 @@
 作曲・合成・再生のコードは変えていない (計測だけ)。
 
 ```sh
-IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --ignored --nocapture sameness_report
-SAMENESS_SEEDS=300 cargo test --release -p ibgm-compose -- --ignored --nocapture sameness_report   # 曲数を変える
+IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose --features reports -- --test-threads=3 --ignored --nocapture sameness_report
+SAMENESS_SEEDS=300 cargo test --release -p ibgm-compose --features reports -- --ignored --nocapture sameness_report   # 曲数を変える
 ```
 
 コードは `crates/compose/src/compose/tests/reports/sameness.rs`。ジャンルは `GENRES` (= 登録簿 `compose::genres` の組み込みジャンル) を回すので、ジャンル・プリセットが
@@ -438,7 +438,7 @@ seed 1〜100 を順に聴き、次の曲が直近 5 曲と同じ値なら、ま�
 **似ている** = 直近 5 曲のどれかと「主旋律の音色が同じ」「進行が同じ」「ドラムの型が同じ」、または一致度が 0.5 以上。
 ドラムの型を比べる範囲だけジャンルで変える (`fingerprint::drums_recent`):
 
-- チップチューンは比べない (一致度の重みだけで見る)。2A03 の 3 声のドラムの型 (`chip_section`) が型として固定で (`rhythm::drum_choices` も対象外)、
+- チップチューンは比べない (一致度の重みだけで見る)。2A03 の 3 声のドラムの型 (`chip_section`) が型として固定で (ドラムの候補の表も対象外)、
   直近 5 曲に同じ型が 94%。比べると選び直しても 80% 残り、選び直しの平均 3.1 回・上限まで使う曲 12% になった
 - ユーロビートは直近 2 曲。ドロップの刻みの候補が少なく (ハット 1・クラップ 3・オープンハット 1・パーカッション 2)、直近 5 曲と比べると
   平均 3.2 回・上限まで 8% になった
@@ -460,7 +460,7 @@ seed 1〜100 を順に聴き、次の曲が直近 5 曲と同じ値なら、ま�
   最大 4 曲読み (`resume::before`)、再開した曲と一緒に履歴に入れる (`Endless::note`)。読めない譜面は飛ばす。GUI に渡した譜面ファイルも履歴に入る
 - 表示: 選び直したときだけ、`play` は `[  60.2s] 直近の曲と似ないよう選び直した: 3 回 (曲名)`、GUI は同じ文を標準エラーに 1 行出す
 
-**効果** (`IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --ignored --nocapture reroll_report`。seed 1 から 100 曲、
+**効果** (`IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose --features reports -- --test-threads=3 --ignored --nocapture reroll_report`。seed 1 から 100 曲、
 前の曲に重ねる繋ぎ (`After::of`)、描画なし。main 取り込み後 (ドラムの刻みの変種・上物の音色の型の後) の候補で。左 = 選び直しなし → 右 = あり):
 
 | | 直近 5 曲に同じ主旋律の音色 | 同じドラムの型 | 同じ進行 | 似ている | 一致度 中央値 | 上位 5% | 選び直し 平均 / 上限まで使った曲 | 作曲の合計 なし → あり / 1 曲の最大 |

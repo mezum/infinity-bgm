@@ -3,7 +3,7 @@
 //! 1 回の発音の音の数 (ブロックか単音か)、1 曲の中の 1 小節のリズムの型の種類の数、メロディの音の頭との一致・メロディの休みに
 //! 鳴る割合 (偶然の値と並べる) と、最頻の 1 小節の型のジャンル間の一致の確率 (genre_character_report の「間 / 内」と同じ出し方)。
 //! 作曲だけで描画はしない。
-//! `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --ignored --nocapture backing_rhythm_report`
+//! `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose --features reports -- --test-threads=3 --ignored --nocapture backing_rhythm_report`
 //! (曲数は `BACKING_SEEDS`、既定 40)
 
 use crate::compose::stats;
@@ -473,7 +473,7 @@ fn backing_rhythm_report() {
 
 /// バッキングを変えた後の音量 (docs/backing.md 8 章): 全ジャンル × seed 11・23・37 を描画して、RMS (-17〜-14 dBFS)・
 /// peak (-1.0 dBFS 以下)・モノラル化 (-1.5 dB 以内) を出す。WAV は書かない
-/// `IBGM_TEST_JOBS=2 cargo test --release -p ibgm-compose -- --test-threads=2 --ignored --nocapture backing_loudness_report`
+/// `IBGM_TEST_JOBS=2 cargo test --release -p ibgm-compose --features reports -- --test-threads=2 --ignored --nocapture backing_loudness_report`
 #[test]
 #[ignore]
 fn backing_loudness_report() {
@@ -499,7 +499,7 @@ fn backing_loudness_report() {
 }
 
 /// 聴きどころの一覧: ジャンルごとに seed 1〜3 で、作り直した型 (`bk_*`)・ストライド・キメ・合いの手・食いのある小節
-/// `cargo test --release -p ibgm-compose -- --ignored --nocapture backing_listen_report`
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored --nocapture backing_listen_report`
 #[test]
 #[ignore]
 fn backing_listen_report() {

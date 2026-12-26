@@ -20,7 +20,6 @@ use std::collections::VecDeque;
 use std::fmt::Write;
 use std::sync::Arc;
 
-const SR: f64 = SAMPLE_RATE as f64;
 /// 波形の表示用に残すミキサーの塊の記録の数 (先行して送る量より長く)
 const HIST_LEN: usize = 256;
 

@@ -1,5 +1,7 @@
 # Web 版 `apps/web-player` の調査 (壁と方針)
 
+**実装済み。** 今の作りは 15〜19 章。1〜14 章は実装の前の調査で、「いま」は当時のもの。
+
 作曲・描画・再生をすべてブラウザで動かす Web 版の、実装の前の調査。コードを読み、捨てる前提の小さな試しで確かめた事実と、
 それにもとづく方針の案をまとめる。**実装は、描画のノード配線への作り替え (docs/node_graph.md) が済んでから**。
 
@@ -364,7 +366,7 @@ dist/web-player/
 
 | どこ | 切り替え | 外れるもの・入るもの |
 |---|---|---|
-| `ibgm-core` | feature `static-builtin` (既定は無効) | 有効なら `src/wasm.rs` (wasmtime) の代わりに `src/wasm_static.rs` を `mod wasm` にする (`#[cfg_attr(…, path = …)]`)。組み込みのプラグインの crate (brake を除く 23 個) を rlib としてつなぎ、`register` を呼んで種類を作る。`plugins::read_dirs` はその種類を先頭に足し、`builtin/` の `.wasm` は読まず、第三者の `.wasm` はエラーにする |
+| `ibgm-core` | feature `static-builtin` (既定は無効) | 有効なら `src/wasm.rs` (wasmtime) の代わりに `src/wasm_static.rs` を `mod wasm` にする (`#[cfg_attr(…, path = …)]`)。組み込みのプラグインの crate (brake を除く全部) を rlib としてつなぎ、`register` を呼んで種類を作る。`plugins::read_dirs` はその種類を先頭に足し、`builtin/` の `.wasm` は読まず、第三者の `.wasm` はエラーにする |
 | `ibgm-core` | `target_arch = "wasm32"` | wasmtime の依存を外す (`[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`)。wasm32 で `static-builtin` が無ければ `compile_error!` で止める |
 | `ibgm-sdk` | feature `static-builtin` (`ibgm-core` の同名の feature が有効にする) | `export_plugin!` が `ibgm_*` を公開しない。切り替えは sdk の中の補助のマクロ (`__exports_unless_static!`) で決まるので、プラグインの crate (`src/lib.rs`・`Cargo.toml`) には何も足さない |
 | `ibgm-player` | feature `native-output` (既定で有効) | 外すと `engine`・`startup` と cpal・rtrb が外れ、`dj`・`stretch`・`view` だけになる |

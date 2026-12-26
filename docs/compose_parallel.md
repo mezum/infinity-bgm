@@ -1,5 +1,7 @@
 # 作曲の修正を並列に進めるための構造と仕組み (調査と設計案、2026-12-14)
 
+**9.1 の組み合わせは実施済み。** 今の決まりと手順は 13・14 章。1〜12 章は実施前 (2026-12-14) の調査。
+
 **この文書は調査と設計案だけで、コードは変えていない。** 基準は main 974a9d8。9.1 の最小の組み合わせは 2026-12-15 に入れた (結果・決まり・手順の確定版は 13 章)。
 「確かめた事実」には **[事実]**、見積り・判断には **[推測]** を付ける。数字は特に断りがなければ実測 (git の履歴、統括のログ
 `scratchpad/v43/test-*.txt`・`verify-*.log`、この調査で流したコマンド)。
@@ -531,31 +533,13 @@ expression.rs 2・stereo.rs 2・lead_layers.rs 1・title.rs 1。
   docs/genres.md には書かない。
 ```
 
-### 13.6 統括の検証の手順 (確定版)
+### 13.6 統括の検証の手順
 
-```sh
-git merge --no-ff <枝>
-# 衝突が crates/compose/src/compose/tests/digest/*.txt なら、同じジャンルを 2 つの枝が変えた → 後の枝の担当に戻す
-cargo build --release && cargo xtask plugins
-IBGM_TEST_JOBS=4 cargo test --release -p ibgm-compose -- --test-threads=4 --skip tests::render   # 作曲だけ全部 (ダイジェストを含む)
-C=$(git diff --name-only HEAD^1 HEAD -- crates/compose/src/compose/tests/digest/ | sed 's|.*/||; s|\.txt$||' | paste -sd, -)
-R=$(git diff --name-only HEAD^1 HEAD -- crates/core crates/dsp crates/osc crates/sdk plugins plugins-src crates/compose/src/compose/tests/render crates/compose/src/compose/tests/common.rs)
-if [ -n "$R" ]; then
-  IBGM_TEST_JOBS=4 cargo test --release -p ibgm-compose -- --test-threads=4 tests::render              # 描画の材料が変わった: 全ジャンル
-elif [ -n "$C" ]; then
-  IBGM_GENRES=$C IBGM_TEST_JOBS=4 cargo test --release -p ibgm-compose -- --test-threads=4 tests::render   # 変わったジャンルだけ
-else
-  BIN=$PWD/target/release/infinity-bgm JOBS=4 scripts/baseline.sh compare <基準のディレクトリ>   # 曲を変えない変更: 一致を見る
-fi
-cargo test --release -p ibgm-core && IBGM_TEST_JOBS=4 cargo test --release -p ibgm-player -- --test-threads=4 && cargo test --release -p infinity-bgm
-cargo clippy --workspace --all-targets && cargo fmt --check
-# push の前 (区切りごと) に 1 回: 全クレートの全テスト (描画は全ジャンル、IBGM_GENRES なし)
-IBGM_TEST_JOBS=4 cargo test --release -- --test-threads=4
-```
+[development.md](development.md) の「マージ前・リリース前に流すもの」(`scripts/check.sh`)。
 
-- 描画のテストの判定に使う `R` は、描画の材料と描画のテストそのもの (と共有の描画 `common.rs`)。ジャンル専用の基準 (`tests/genre/<名前>.rs`) だけの変更は作曲だけで足りる。
-- ダイジェストは指定したジャンルの曲だけを見るので、`BUILTIN` の並び (`next_genre`) が変わる変更 (新ジャンルの追加) では、ジャンル省略の曲・
-  連続再生の並びの変化は `verify.sh` の連続再生の曲で見る。
+- ダイジェストのファイル (`tests/digest/*.txt`) が衝突したら、同じジャンルを 2 つの枝が変えている。後の枝の担当に戻す。
+- ダイジェストは指定したジャンルの曲だけを見る。`BUILTIN` の並び (`next_genre`) が変わる変更 (新ジャンルの追加) では、ジャンル省略の曲・
+  連続再生の並びも変わる。
 
 ## 14. 重い処理の順番待ち (scripts/heavy.sh)
 

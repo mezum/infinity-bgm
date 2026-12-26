@@ -898,7 +898,7 @@ fn chord_duckers(s: &crate::score::Score) -> Vec<String> {
         .collect()
 }
 
-/// ユーザーの仕様 (docs/future-bass.md 12 章) の項目を数える。セクションの小節 (16 分 × 16) ごとに集める
+/// ユーザーの仕様 (docs/genres/future-bass.md 12 章) の項目を数える。セクションの小節 (16 分 × 16) ごとに集める
 #[derive(Default, Debug)]
 struct Spec {
     /// ドロップの小節数

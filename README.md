@@ -160,7 +160,7 @@ cargo test --release -p infinity-bgm                                # GUI・再�
   意図した変更なら `IBGM_BLESS=1 cargo test --release -p ibgm-compose score_digest` で書き直す ([docs/compose_parallel.md](docs/compose_parallel.md) 13 章)
 - **重い処理の順番待ち**: 複数の作業場所から同時に流すときは `scripts/heavy.sh <コマンド>` で包むと 1 つずつ走る (macOS の `lockf`。同 14 章)
 - **プラグインの作り直し**: `plugins-src/` を変えたら `cargo xtask wasm` (`plugins/builtin/` の `.wasm` を作り直し、`target/` の横にも置く)
-- **全体**: マージの前に `cargo test --release`・`cargo clippy --release --all-targets`・`cargo fmt --check`
+- **全体**: マージの前・リリースの前に `scripts/check.sh` (中身は [docs/development.md](docs/development.md) の「マージ前・リリース前に流すもの」)
 
 テストの置き場所、ビルドのキャッシュ (sccache)、Windows でのビルド、依存の選定などは [docs/development.md](docs/development.md)。
 計測のレポートと指標は [docs/metrics.md](docs/metrics.md)。

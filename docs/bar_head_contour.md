@@ -190,10 +190,10 @@ hard-techno seed 12 (drop 1、33 小節〜)。
 ## 再現
 
 ```
-IBGM_TEST_JOBS=4 cargo test --release -p ibgm-compose bar_head_contour_report -- --ignored --nocapture > out.md
+IBGM_TEST_JOBS=4 cargo test --release -p ibgm-compose --features reports bar_head_contour_report -- --ignored --nocapture > out.md
 ```
 
-曲数は `BAR_HEAD_SEEDS` (既定 40)。描画しないので 30 秒ほど。出力の 1〜7 章が上の表と例の元。
+曲数は `BAR_HEAD_SEEDS` (既定 40)。描画しない。出力の 1〜7 章が上の表と例の元。
 
 ## 直した結果 (2026-12-16)
 

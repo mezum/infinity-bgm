@@ -1,7 +1,7 @@
 //! 連続再生の選び直しの効果 (docs/variety.md 10 章): ジャンル固定 × 全ジャンルとおまかせで、連続 N 曲 (既定 100、`REROLL_SONGS`) を
 //! 選び直しあり / なしで作り (描画しない)、直近 5 曲に同じ主旋律の音色 / ドラムの型 / 進行がある割合、一致度の分布、
 //! 選び直しの回数、作曲の時間を出す。
-//! `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --ignored --nocapture reroll_report`
+//! `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose --features reports -- --test-threads=3 --ignored --nocapture reroll_report`
 
 use super::super::reroll::{Run, recent_rate, recent_sims, simulate};
 use crate::compose::*;
