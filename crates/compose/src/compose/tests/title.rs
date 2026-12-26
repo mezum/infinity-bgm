@@ -78,20 +78,13 @@ fn title_variety() {
     assert_eq!(generate(Genre::PianoHouse, 5, &opts).title, "Fixed");
 }
 
-pub(super) const TITLE_GENRES: [Genre; 5] = [
-    Genre::PianoHouse,
-    Genre::Uplifting,
-    Genre::Bigroom,
-    Genre::Eurobeat,
-    Genre::Chiptune,
-];
-
 /// 曲名と曲の明暗: 長調の曲の曲名に暗い語が無く、短調の曲の曲名に明るい語が無い。勢いのある曲に穏やかな語、
 /// 穏やかな曲に勢いのある語も無い。曲名は曲の中身を変えない (曲名を固定しても曲は同じ)
 #[test]
 fn title_matches_mood() {
-    let (mut major, mut minor) = (0, 0);
-    for g in TITLE_GENRES {
+    // ジャンルごとに並列。返すのは (長調, 短調) の曲数
+    let check = |g: Genre| {
+        let (mut major, mut minor) = (0, 0);
         for seed in 0..40 {
             let s = generate(g, seed, &Options::default());
             let (t, parts) = title::make_parts(&s, crate::GenreDef::of_score(&s), &[], &[]);
@@ -121,6 +114,19 @@ fn title_matches_mood() {
                 assert!(f == s, "{g:?} {seed}");
             }
         }
-    }
+        (major, minor)
+    };
+    let (mut major, mut minor) = (0, 0);
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .iter()
+            .map(|&g| crate::test_jobs::spawn(sc, move || check(g)))
+            .collect();
+        for h in hs {
+            let (a, b) = h.join().unwrap();
+            major += a;
+            minor += b;
+        }
+    });
     assert!(major >= 40 && minor >= 40, "{major} {minor}");
 }

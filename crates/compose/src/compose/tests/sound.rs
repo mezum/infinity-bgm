@@ -119,14 +119,9 @@ fn sound_chains() {
             );
         }
     }
-    // 曲ごとの個性: チップチューン以外はシードによってリードの音色が変わる
-    for g in [
-        Genre::PianoHouse,
-        Genre::Uplifting,
-        Genre::Bigroom,
-        Genre::Eurobeat,
-    ] {
-        if skip_genre(g) {
+    // 曲ごとの個性: シードによってリードの音色が変わる (チップチューンは矩形波だけ、j-core は FM でプリセットが無い)
+    for g in heavy_genres() {
+        if matches!(g, Genre::Chiptune | Genre::JCore) {
             continue;
         }
         let n = leads.iter().filter(|x| x.0 == g as u8).count();
@@ -229,7 +224,7 @@ fn new_sounds_sane() {
         let base = rms_db(&hit(format!("{{type: drum, kind: {kind}}}")));
         for kit in [
             "house", "trance", "bigroom", "euro", "chip", "techno", "deep", "dub", "retro",
-            "disco", "psy", "hard", "gabber", "break", "live",
+            "disco", "psy", "hard", "gabber", "break", "live", "hardcore", "raw", "808",
         ] {
             let noise = if kit == "chip" { "lfsr" } else { "white" };
             let x = hit(format!(

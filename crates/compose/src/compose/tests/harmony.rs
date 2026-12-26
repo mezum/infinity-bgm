@@ -476,13 +476,7 @@ fn modulation_kinds_and_rates() {
         println!("{g} {k} {off:+}: {c} 曲 (例 {ex})");
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
-    for g in [
-        Genre::PianoHouse,
-        Genre::Uplifting,
-        Genre::Bigroom,
-        Genre::Eurobeat,
-        Genre::Chiptune,
-    ] {
+    for g in GENRES {
         // 一時転調の置き場 (ダンス系はブレイク、ユーロビートは C メロ・落ちサビ、チップチューンは主題 B) の行を宣言しない
         // 雛形のジャンルは見ない (eurobeat の構成の表には C メロ・落ちサビが無い。docs/genres/eurobeat.md 5 章)
         let d = g.def();
@@ -502,7 +496,12 @@ fn modulation_kinds_and_rates() {
         let g = format!("{g:?}");
         let r = rates[g.as_str()];
         let rate = r[2] as f64 / r[0] as f64;
-        assert!((0.05..=0.4).contains(&rate), "{g}: 一時転調 {rate:.2}");
+        let want = if d.harmony.away > 0.0 {
+            0.05..=0.4
+        } else {
+            0.0..=0.0
+        };
+        assert!(want.contains(&rate), "{g}: 一時転調 {rate:.2}");
     }
     // チップチューンの上げる転調は一部の曲だけ (`Lift::Chance(0.3)`。以前は全曲。docs/genres/chiptune.md 13 章)
     let r = rates["Chiptune"];
@@ -526,14 +525,7 @@ fn away_modulation_in_scale_and_end_key() {
     use crate::compose::internals::harmony::ModKind;
     let mut bad = vec![];
     let mut n = 0;
-    let genres = [
-        Genre::PianoHouse,
-        Genre::Uplifting,
-        Genre::Bigroom,
-        Genre::Eurobeat,
-        Genre::Chiptune,
-    ];
-    for g in genres {
+    for g in GENRES {
         let mut k = 0;
         for seed in 1..=80 {
             let p = plan_for(g.def(), seed, &Options::default());
