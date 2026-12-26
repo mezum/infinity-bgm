@@ -1,5 +1,5 @@
 (head) d36db64c1508ea12
-bass 6584e13d82494cf4
+bass d2e5eeecb0c6e291
 chime_down fddc81b5cad6420e
 chords 284538b68da9b6ce
 clap c60e7dcb0f9108db
@@ -14,7 +14,7 @@ impact f61de58ad0e01c7a
 keys 2c9dd5dee9db5679
 kick b67cf65ac5d086bb
 kick_sc c13a17d11e2b3739
-lead 06b8928d6d97029b
+lead f65e433fa8af78dc
 lead2 79f4e888edbd15a8
 master 860e0cc2a55e111e
 ohat d20767f04a37179c
@@ -29,7 +29,7 @@ riser_short 8a16e63ac94d5463
 shaker 5c551af20a02a860
 snare 2b4600438853b673
 stab_growl dd634f7bddab5118
-stab_loop dfda9f2dd9972246
+stab_loop 5116861e6884abcd
 stab_pluck 641d31c570e9065f
 subdrop 6248a99bb3bdada7
 uplift d019a11e7184fc0b

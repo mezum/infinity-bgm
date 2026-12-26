@@ -37,3 +37,9 @@ fn future_house_loudness() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// サブの候補ごとの低域
+#[test]
+fn future_house_bass_low_ends() {
+    super::jcore::bass_low_ends(Genre::FutureHouse, 3, 3, f64::MIN..=-4.0, -9.0);
+}

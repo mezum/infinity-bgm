@@ -10,8 +10,13 @@ pub(super) const LIMITS: Limits = Limits {
     ..Limits::DEFAULT
 };
 
+/// 金属的なミッドベース
+const METAL: [&str; 2] = ["MetalMidBass", "ClangMidBass"];
+/// 金属的でないミッドベース (オルガンベース・ホロウ)
+const ROUND: [&str; 2] = ["HouseOrganBass", "HouseFmBass"];
+
 /// フューチャーハウスの形 (20 曲、docs/genres/future-house.md): 124〜128 BPM、2:00〜5:00。主旋律のトラック `lead` は
-/// 金属的な FM のミッドベース (`metal_mid_bass` / `clang_mid_bass`)。ドロップにパッドを置かない。同じ seed で同じ譜面
+/// ミッドベース (金属的な FM の [`METAL`] か、オルガンベース・ホロウの [`ROUND`])。ドロップにパッドを置かない。同じ seed で同じ譜面
 #[test]
 fn future_house_shape() {
     use crate::score::SectionKind as K;
@@ -32,7 +37,7 @@ fn future_house_shape() {
             bad.push(format!("{seed}: {sec:.0} 秒"));
         }
         let name = synth_name(&s, "lead").unwrap_or_default();
-        if !matches!(name.as_str(), "MetalMidBass" | "ClangMidBass") {
+        if !METAL.contains(&name.as_str()) && !ROUND.contains(&name.as_str()) {
             bad.push(format!("{seed}: lead が {name}"));
         }
         kinds.insert(name);
@@ -47,7 +52,8 @@ fn future_house_shape() {
             }
         }
     }
-    if kinds.len() < 2 {
+    // 金属的な 2 種はどちらも出て、金属的でない音も出る
+    if METAL.iter().any(|x| !kinds.contains(*x)) || kinds.len() < 3 {
         bad.push(format!("ミッドベースの候補 {kinds:?}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
@@ -83,7 +89,8 @@ fn drop_lead(s: &crate::score::Score) -> (f64, f64, f64) {
 /// 決め手が計測に出ている (30 曲、同じ seed の electro-house と比べる。`--nocapture` で値を出す):
 /// 長調系の曲が electro-house より多く 2 割以上、ドロップの主旋律の平均の音価が electro-house の 0.85 倍以下 (短い音価)、
 /// 8 分の裏の打点の割合が electro-house の 1.3 倍以上 (裏で跳ねる)、オクターブの跳躍がある。
-/// ミッドベースの単体の音 (2 種) は dirty_mid_bass より重心が高く (明るい・金属の倍音)、2k–8k の帯域が 3 dB 以上大きい
+/// ミッドベースの単体の音は、金属的な 2 種 ([`METAL`]) が electro-house の定番の dirty_mid_bass より重心が高く (明るい・金属の倍音)、
+/// 2k–8k の帯域が 3 dB 以上大きい。金属的でない 2 種 ([`ROUND`]) は明るさを見ない (丸い音として入れた。頭の音程の落ちは [`future_house_spec`])
 #[test]
 fn future_house_character() {
     let n = 30;
@@ -121,8 +128,7 @@ fn future_house_character() {
     }
     // 単体の音: 同じフレーズを主旋律のトラックの音色 (チェーン込み、サイドチェイン抜き) で
     let phrase = "1:16 . 8 . . . 5 . 1 . 8 . . . 3 . | .:1";
-    let solo = |g: Genre, seed: u64| {
-        let s = generate(g, seed, &Options::default());
+    let solo = |s: crate::score::Score| {
         let name = synth_name(&s, "lead").unwrap();
         let lead = s.tracks.iter().find(|t| t.name == "lead").unwrap();
         let lo = lead
@@ -133,14 +139,19 @@ fn future_house_character() {
         let h = hit_feats(&solo_pcm(&s, "lead", phrase, Follow::None, lo).unwrap());
         (name, h)
     };
-    let (_, dirty) = solo(Genre::ElectroHouse, 1);
+    // 比べる相手はいつも electro-house の定番の音色 (曲ごとの選択によらない)。`generate` は曲を使い回すので、強制が効くように作り直す
+    use crate::compose::internals::sound::TIMBRE_FORCE;
+    TIMBRE_FORCE.set(Some(("lead".into(), 0)));
+    let base = generate_draft(Genre::ElectroHouse, 1, &Options::default());
+    TIMBRE_FORCE.set(None);
+    let (_, dirty) = solo(base);
     println!(
         "DirtyMidBass: 重心 {:.0} Hz、帯域 {:.1?}、アタック {:.1} ms、-20 dB {:.0} ms",
         dirty.centroid, dirty.bands, dirty.attack_ms, dirty.t20_ms
     );
     let mut seen = std::collections::BTreeSet::new();
     for seed in 1..=20 {
-        let (name, h) = solo(Genre::FutureHouse, seed);
+        let (name, h) = solo(generate(Genre::FutureHouse, seed, &Options::default()));
         if !seen.insert(name.clone()) {
             continue;
         }
@@ -148,6 +159,9 @@ fn future_house_character() {
             "{name} (seed {seed}): 重心 {:.0} Hz、帯域 {:.1?}、アタック {:.1} ms、-20 dB {:.0} ms",
             h.centroid, h.bands, h.attack_ms, h.t20_ms
         );
+        if !METAL.contains(&name.as_str()) {
+            continue;
+        }
         if h.centroid <= dirty.centroid || h.bands[3] < dirty.bands[3] + 3.0 {
             bad.push(format!(
                 "{name}: 重心 {:.0} Hz・2k–8k {:.1} dB (dirty {:.0} Hz・{:.1} dB)",
@@ -155,7 +169,7 @@ fn future_house_character() {
             ));
         }
     }
-    assert!(seen.len() >= 2, "{seen:?}");
+    assert!(METAL.iter().all(|x| seen.contains(*x)), "{seen:?}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
@@ -279,7 +293,7 @@ fn future_house_source() {
 /// ユーザーの仕様 (docs/genres/future-house.md 12 章) の固定 (30 曲): 明るい曲 (長調・ミクソリディア) は 2〜3 割前後 (15〜40 %)。
 /// ドロップのサブ (`bass`) はミッドベースのリフ (`lead` の主旋律) と同じ打点で、同じ音のオクターブ下 (95 % 以上。逆にサブの音の
 /// 95 % 以上がリフの打点)、ドロップのサブの最低音は F1〜C2 の近く (4 半音以内)。ハットのスウィングは 53〜58 % で、56 % を超える
-/// 曲がある。ミッドベースの頭の音程の落ちは 12 / 24 半音 (両方出る)、減衰 (env2) は 20〜50 ms。`--nocapture` で値を出す
+/// 曲がある。ミッドベースの頭の音程の落ちはどの曲 (どの音色) にもあり、12 / 24 半音 (両方出る)、減衰 (env2) は 20〜50 ms。`--nocapture` で値を出す
 #[test]
 fn future_house_spec() {
     use crate::score::{Instrument, SectionKind as K};
@@ -328,13 +342,16 @@ fn future_house_spec() {
             if !(0.02..=0.05).contains(&p.env2.decay) {
                 bad.push(format!("{seed}: 音程の落ちの減衰 {} 秒", p.env2.decay));
             }
-            for m in p
+            let falls: Vec<i32> = p
                 .mods
                 .iter()
                 .filter(|m| m.src == ModSrc::Env2 && m.dst == ModDst::Pitch)
-            {
-                drops_semis.insert(m.depth as i32);
+                .map(|m| m.depth as i32)
+                .collect();
+            if falls.is_empty() {
+                bad.push(format!("{seed}: 頭の音程の落ちが無い ({:?})", p.preset));
             }
+            drops_semis.extend(falls);
         }
     }
     let (lo_sw, hi_sw) = swings

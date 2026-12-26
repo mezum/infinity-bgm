@@ -11,11 +11,13 @@ pub(super) const LIMITS: Limits = Limits {
 };
 
 /// エレクトロハウスの形と音 (20 曲、docs/genres/electro-house.md): 126〜130 BPM、2:00〜5:00。主旋律のトラック `lead` は
-/// ダーティなミッドベース (`dirty_mid_bass` を drive → hardclip)。ドロップにパッドを置かない。ミッドベースの単体の音は 300 Hz〜2 kHz に重心 (ミッドベースの帯域)
+/// ダーティなミッドベース (`dirty_mid_bass` を drive → hardclip)。ドロップにパッドを置かない。ミッドベースの単体の音は、
+/// 出てきた音色ごとに 300 Hz〜2 kHz に重心 (ミッドベースの帯域)。ドロップのリフ `stab_loop` も `lead` と同じ音色。音色は 3 種以上出る
 #[test]
 fn electro_house_shape() {
     use crate::score::SectionKind as K;
     let mut bad = vec![];
+    let mut seen = std::collections::BTreeSet::new();
     for seed in 1..=20 {
         let s = generate(Genre::ElectroHouse, seed, &Options::default());
         let bpm = s.tempo[0].bpm;
@@ -48,15 +50,37 @@ fn electro_house_shape() {
                 bad.push(format!("{seed}: ドロップ {} にパッド", d.at));
             }
         }
-        if seed == 1 {
+        let synth_of = |name: &str| match &s.tracks.iter().find(|t| t.name == name)?.inst {
+            crate::score::Instrument::Synth(p) => Some(p.clone()),
+            _ => None,
+        };
+        // 音色の見分け: 波形・フィルタの種類・LFO とステップの変調 (ほかの変調は強弱などで `lead` だけに足される)
+        let kind = |p: &crate::synth::SynthParams| {
+            use crate::synth::ModSrc::{Lfo1, Step};
+            let mods: Vec<_> = p
+                .mods
+                .iter()
+                .filter(|m| [Lfo1, Step].contains(&m.src))
+                .collect();
+            format!("{:?} {:?} {mods:?}", p.osc, p.filter.mode)
+        };
+        let mid = kind(&synth_of("lead").unwrap());
+        if synth_of("stab_loop").is_some_and(|x| kind(&x) != mid) {
+            bad.push(format!("{seed}: リフとミッドベースの音色が違う"));
+        }
+        // 音色ごとに最初の 1 曲だけ描画する
+        if seen.insert(mid) {
             let h = hit_feats(
                 &solo_pcm(&s, "lead", "1:8 1 8 1 . 1 8 1 | .:1", Follow::None, lo).unwrap(),
             );
-            println!("ミッドベース {h:?}");
+            println!("ミッドベース (seed {seed}) {h:?}");
             if !(300.0..=2000.0).contains(&h.centroid) {
-                bad.push(format!("ミッドベースの重心 {:.0} Hz", h.centroid));
+                bad.push(format!("{seed}: ミッドベースの重心 {:.0} Hz", h.centroid));
             }
         }
+    }
+    if seen.len() < 3 {
+        bad.push(format!("ミッドベースの音色 {} 種", seen.len()));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
