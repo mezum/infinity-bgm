@@ -20,7 +20,7 @@ use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Follow, SectionKind};
-use crate::synth::{DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Preset};
+use crate::synth::{DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Preset, SynthParams};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("trap"),
@@ -800,6 +800,26 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// 808 の候補: (重み, 音量, 歪み (amount, mix, 後段のローパス Hz), 変え方)。先頭が定番。どれも 808 の範囲で、サインとグライド
+/// 90 ms は共通 (docs/genres/trap.md 18 章)
+type Bass = (f64, f32, (f32, f32, f32), fn(&mut SynthParams));
+const BASSES: &[Bass] = &[
+    // 軽い歪み・長い
+    (0.4, 0.22, (2.2, 0.45, 2500.0), |_| {}),
+    // クリーン: ほぼサインのまま
+    (0.2, 0.278, (1.2, 0.2, 2500.0), |_| {}),
+    // 強い歪み: 倍音が多く、小さいスピーカーでも聞こえる
+    (0.2, 0.167, (4.0, 0.6, 3000.0), |_| {}),
+    // パンチ: 頭を 1 オクターブ上から落とし、早めに引く
+    (0.2, 0.263, (2.2, 0.45, 2500.0), |s| {
+        adsr(s, 0.003, 0.8, 0.35, 0.22);
+        s.env2.decay = 0.03;
+        for m in &mut s.mods {
+            m.depth = 12.0;
+        }
+    }),
+];
+
 /// 音程のあるパートのトラック (`Hooks::tracks`)
 fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut alt = Rng::new(p.seed, "preset:trap");
@@ -813,6 +833,14 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             highcut: 8000.0
         })
     };
+
+    let ws: Vec<(usize, f64)> = BASSES.iter().enumerate().map(|(i, c)| (i, c.0)).collect();
+    let (_, bass_vol, (amount, mix, lp), shape) = *crate::compose::sound::timbre(
+        "bass",
+        BASSES,
+        *Rng::new(p.seed, "preset:trap:bass").weighted(&ws),
+        |c| c.1,
+    );
 
     // 808: サインのサブを長い減衰で伸ばし (持続 0.45 まで落ちて残る)、違う高さへのタイでグライド (90 ms)。
     // 頭で 2 半音上から落とす (808 の「ドン」)。軽い歪みで倍音を足し (小さいスピーカーでも音程が聞こえる)、
@@ -834,16 +862,17 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 dst: ModDst::Pitch,
                 depth: 2.0,
             });
+            shape(s);
         }),
-        0.22,
+        bass_vol,
         0.0,
         vec![
             fx!(Eq { hp: 28.0 }),
             fx!(Drive {
-                amount: 2.2,
-                mix: 0.45
+                amount: amount,
+                mix: mix
             }),
-            fx!(Eq { lp: 2500.0 }),
+            fx!(Eq { lp: lp }),
             sidechain(4.0, 8.0, 1.0, 140.0),
         ],
         (Follow::Root, -2),
