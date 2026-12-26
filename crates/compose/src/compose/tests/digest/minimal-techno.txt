@@ -1,6 +1,6 @@
 (head) 85a6c325b5e3aea3
 arp 6a39865eb22c5a39
-bass 7cba2213d31e3c6c
+bass 68f64e361a688294
 chords edbbc09cc1a83d14
 clap 003a14f8ded86e75
 crash 4be67ba3a068c16b
@@ -9,7 +9,7 @@ echo e6a3d363f6773146
 hat 831fb91cb6a94ec2
 kick 36a6f68b30823488
 kick_sc 41b5c69130efd302
-lead f836ab8395c3f9d5
+lead b4ab45407333d344
 lead2 d0e2665a6fc56a42
 master 11c1ee8609a16510
 ohat 4a0a267681133418
@@ -19,7 +19,7 @@ rev_clap c00679804eee5ec6
 rev_crash 260621bac3f980a8
 rev_kick 0e9ff3151dada9ce
 riser_short 296b36bd2a394e79
-snare 711dcf54ac7e66b8
+snare 2e811efce8cfeefa
 stab_loop 5e2c096b1236f5b5
 verb_hall 2e5789b5b1db9a09
 verb_room a1fc649eb4afd2be

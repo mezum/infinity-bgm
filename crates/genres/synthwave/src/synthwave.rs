@@ -388,8 +388,8 @@ const SONG: GenreDef = GenreDef {
         tracks: Some(tracks),
         rework: Some(verse_beat),
         arranged: None,
-        mixed: Some(drop_riff),
-        finish: Some(finish),
+        mixed: Some(mixed),
+        finish: None,
         verse: Some(verse),
         drop: None,
         build: None,
@@ -568,10 +568,11 @@ const FORMS: &[FormTemplate] = &[
 /// (docs/loudness_sweep.md 3 章)
 const PAD_WIDTH: [(&str, f32); 2] = [("pad", 1.1), ("pad2", 1.5)];
 
-/// パッドの幅を戻す (`Hooks::finish`)
-fn finish(s: &mut crate::score::Draft, _: &Plan) {
+/// 編曲の後の調整 (`Hooks::mixed`): サビのリフと、パッドの幅の戻し
+fn mixed(b: &mut Builder, p: &Plan) {
+    drop_riff(b, p);
     for (name, w) in PAD_WIDTH {
-        let fx = s
+        let fx = b
             .tracks
             .iter_mut()
             .find(|t| t.name == name)
@@ -1290,7 +1291,7 @@ const RIFF: &[(&str, &str, u32)] = &[
     ),
 ];
 
-/// サビのシンセリフ (`Hooks::mixed`、リフが主役の曲だけ): ドロップ (フェイクを除く) の主題 (`lead`・`lead2`・重ね `lead_*`) を外し、
+/// サビのシンセリフ ([`mixed`]、リフが主役の曲だけ): ドロップ (フェイクを除く) の主題 (`lead`・`lead2`・重ね `lead_*`) を外し、
 /// 曲ごとに 1 つ選んだ短いリフ ([`RIFF`]、トラック `stab_loop`) をドロップの全小節で繰り返す。和音はブラスの厚い和音 (`chords`)
 /// とパッドのまま。ビルド・ブレイクの主題の断片、アウトロ・ブレイクのサックスは残る
 fn drop_riff(b: &mut Builder, p: &Plan) {

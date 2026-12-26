@@ -436,7 +436,10 @@ fn anti_drone(b: &mut Builder, p: &Plan, anti: &[(u32, u32)]) {
                 let prev = t
                     .clips
                     .iter()
-                    .filter(|c| c.param.as_deref() == Some(param) && c.at.bar < a)
+                    // アンチドロップが続くとき、1 つ前の区間の値を「前の値」にしない
+                    .filter(|c| {
+                        c.param.as_deref() == Some(param) && c.at.bar < a && !inside(c.at.bar)
+                    })
                     .max_by(|x, y| {
                         x.at.bar
                             .cmp(&y.at.bar)

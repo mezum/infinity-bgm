@@ -4485,7 +4485,6 @@ fn kick_fade_in(b: &mut Builder, p: &Plan, s: &Sec) -> Option<KickFade> {
     let (a, n, e) = (s.at, s.bars, s.end());
     let back = e <= p.bars;
     let kick = b.tracks.iter().find(|t| t.name == "kick")?;
-    let vol = kick.volume;
     let hp = kick
         .fx
         .iter()
@@ -4499,9 +4498,9 @@ fn kick_fade_in(b: &mut Builder, p: &Plan, s: &Sec) -> Option<KickFade> {
         b.hold("kick", "fx.eq.hp", e, hp);
     }
     if kind == KickFade::HpVolume {
-        b.ramp("kick", "volume", a, n, vol * 0.4, vol, false);
+        b.ramp("kick", "volume", a, n, REST * 0.4, REST, false);
         if back {
-            b.hold("kick", "volume", e, vol);
+            b.hold("kick", "volume", e, REST);
         }
     }
     let ducks: Vec<(String, f32)> = b
@@ -4563,6 +4562,9 @@ fn fills(b: &mut Builder, s: &Sec, next: Option<Part>, rng: &mut Rng, p: f64) {
         bar += 8;
     }
 }
+
+/// ブレイクのパッドの幅 (元の幅に対する倍率)
+const BREAK_WIDTH: f32 = 1.15;
 
 fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &mut Rng) {
     let g = p.genre;
@@ -4627,17 +4629,17 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             b.put("pad", pad, a, n);
             b.sweep("pad", "filter.cutoff", a, n, 1200.0, 7000.0);
             // ビルド: パッドのリバーブを深くしていき、次のセクション (ドロップ) の頭でドライ寄りに戻す
-            b.ramp("pad", "fx.reverb.mix", a, n, 0.28, 0.45, false);
+            b.ramp("pad", "fx.reverb.mix", a, n, REST, 0.45, false);
             if e <= p.bars {
-                b.hold("pad", "fx.reverb.mix", e, 0.28);
+                b.hold("pad", "fx.reverb.mix", e, REST);
             }
             if g.arrange.build_arp {
                 b.put("arp", k.arp, a, n);
                 b.sweep("arp", "filter.cutoff", a, n, 1500.0, 7000.0);
                 // アルペジオのディレイも増やしていく
-                b.ramp("arp", "fx.delay.mix", a, n, 0.22, 0.4, false);
+                b.ramp("arp", "fx.delay.mix", a, n, REST, 0.4, false);
                 if e <= p.bars {
-                    b.hold("arp", "fx.delay.mix", e, 0.22);
+                    b.hold("arp", "fx.delay.mix", e, REST);
                 }
             }
             // ニューディスコ: ビルドの最後の小節の後半でストリングスが駆け上がってドロップへ
@@ -4669,10 +4671,10 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.sweep("riser", "fx.phaser.freq", a, n, 400.0, 6000.0);
                 // 次のセクションのフィルのために戻す
                 if e <= p.bars {
-                    b.hold("snare", "volume", e, 0.26);
+                    b.hold("snare", "volume", e, REST);
                     b.hold("snare", "fx.filter.cutoff", e, 200.0);
                     b.hold("snare", "tune", e, 0.0);
-                    b.hold("snare", "fx.reverb.mix", e, 0.15);
+                    b.hold("snare", "fx.reverb.mix", e, REST);
                 }
             }
         }
@@ -4727,12 +4729,12 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 }
             }
             // リードのディレイ: ドロップ中は控えめ、最後の小節の後半で「投げる」
-            b.hold("lead", "fx.delay.mix", a, 0.2);
-            let env = b.env("delay_throw", "0=0.2 2=0.2 2=0.5 4=0.5", false);
+            b.hold("lead", "fx.delay.mix", a, REST);
+            let env = b.env("delay_throw", "0=-1 2=-1 2=0.5 4=0.5", false);
             b.auto("lead", &env, e - 1, "fx.delay.mix");
             // 投げた後は次のセクションの頭で元に戻す (戻さないと次の配置まで直線で下がり続ける)
             if e <= p.bars {
-                b.hold("lead", "fx.delay.mix", e, 0.2);
+                b.hold("lead", "fx.delay.mix", e, REST);
             }
             fills(b, s, next, rng, 0.6);
         }
@@ -4752,15 +4754,15 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
             // ブレイク: 空間を広げる (パッドのリバーブと幅、主題を弾く鍵盤のリバーブ)。次のセクションで戻す
             let keys = if house { "lead" } else { "keys" };
             b.hold("pad", "fx.reverb.mix", a, 0.45);
-            b.hold("pad", "fx.width.amount", a, 1.7);
+            b.hold("pad", "fx.width.amount", a, REST * BREAK_WIDTH);
             b.hold(keys, "fx.reverb.mix", a, 0.38);
             if e <= p.bars {
-                // 次がビルドならビルドのランプ (0.28 から) が戻す
+                // 次がビルドならビルドのランプ (元の値から) が戻す
                 if next != Some(Build) {
-                    b.hold("pad", "fx.reverb.mix", e, 0.28);
+                    b.hold("pad", "fx.reverb.mix", e, REST);
                 }
-                b.hold("pad", "fx.width.amount", e, 1.3);
-                b.hold(keys, "fx.reverb.mix", e, if house { 0.2 } else { 0.3 });
+                b.hold("pad", "fx.width.amount", e, REST);
+                b.hold(keys, "fx.reverb.mix", e, REST);
             }
             if g.arrange.break_hat {
                 b.put("hat", "offbeat", a + half, n - half);
@@ -4813,7 +4815,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 b.ramp("snare", "volume", e - 4, 4, 0.12, 0.3, false);
                 b.ramp("snare", "fx.filter.cutoff", e - 4, 4, 300.0, 4000.0, true);
                 if e <= p.bars {
-                    b.hold("snare", "volume", e, 0.26);
+                    b.hold("snare", "volume", e, REST);
                     b.hold("snare", "fx.filter.cutoff", e, 200.0);
                 }
             } else {
@@ -4847,7 +4849,7 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
         b.ramp("snare", "volume", a, 4, 0.12, 0.3, false);
         b.ramp("snare", "fx.filter.cutoff", a, 4, 300.0, 4000.0, true);
         if e <= p.bars {
-            b.hold("snare", "volume", e, 0.26);
+            b.hold("snare", "volume", e, REST);
             b.hold("snare", "fx.filter.cutoff", e, 200.0);
         }
     }
@@ -5018,6 +5020,63 @@ pub fn beat_of(p: Pos) -> f64 {
 
 /// 値を保った hold から次の値へ移る直線の長さ (拍)。幅やフィルタの瞬時の切り替えによるクリックを避ける (138 BPM で ~27 ms)
 pub const HOLD_EDGE: f64 = 0.0625;
+
+/// オートメーションの値の印: トラックの静的な値 (音量・エフェクトなどに書いた値)。`REST * 1.1` ならその 1.1 倍。
+/// 編曲は音色やエフェクトの値が決まる前に走るので、「元に戻す」はこれで書き、[`Builder::finish`] で値に直す。
+/// 負の値を取らない param ([`rest_value`]) だけで使える
+pub const REST: f32 = -1.0;
+
+/// [`REST`] で書ける param の、いまの静的な値 (そのエフェクト・フィルタが無ければ None)
+fn rest_value(t: &Track, param: &str) -> Option<f32> {
+    let fx = |f: fn(&FxSpec) -> Option<f32>| t.fx.iter().find_map(f);
+    match param {
+        "volume" => Some(t.volume),
+        "filter.cutoff" => match &t.inst {
+            crate::score::Instrument::Synth(s) => Some(s.filter.cutoff),
+            _ => None,
+        },
+        "fx.reverb.mix" => fx(|f| match f {
+            FxSpec::Reverb(x) => Some(x.mix),
+            _ => None,
+        }),
+        "fx.delay.mix" => fx(|f| match f {
+            FxSpec::Delay(x) => Some(x.mix),
+            _ => None,
+        }),
+        "fx.width.amount" => fx(|f| match f {
+            FxSpec::Width(x) => Some(x.amount),
+            _ => None,
+        }),
+        _ => None,
+    }
+}
+
+/// 印 ([`REST`]) で書いた値を、いまの静的な値に直す
+fn resolve_rests(clips: &mut BTreeMap<String, Clip>, t: &mut Track) {
+    for i in 0..t.clips.len() {
+        let Some(param) = t.clips[i].param.as_deref() else {
+            continue;
+        };
+        let Some(rest) = rest_value(t, param) else {
+            continue;
+        };
+        let mut c = clips[&t.clips[i].clip].clone();
+        let Some(env) = c.env.as_mut().filter(|e| e.0.iter().any(|x| x.1 < 0.0)) else {
+            continue;
+        };
+        for x in env.0.iter_mut().filter(|x| x.1 < 0.0) {
+            // 静的な値そのものは丸めない
+            x.1 = if x.1 == REST {
+                rest
+            } else {
+                (x.1 / REST * rest * 1e4).round() / 1e4
+            };
+        }
+        let name = format!("{}_rest{rest}", t.clips[i].clip);
+        clips.insert(name.clone(), c);
+        t.clips[i].clip = name;
+    }
+}
 
 /// hold (値が一定の env の配置) を、同じ param の次の配置の頭 (の HOLD_EDGE 拍前) まで伸ばす。レンダラは配置を
 /// またいで点を直線で結ぶので、1 拍だけの hold のままだと次の配置まで値が動き続ける。同じ位置で後から上書きされる
@@ -5384,6 +5443,7 @@ impl Builder {
                     .partial_cmp(&(b.param.is_some(), beat_of(b.at)))
                     .unwrap()
             });
+            resolve_rests(&mut self.clips, t);
             extend_holds(&mut self.clips, &mut t.clips);
         }
         extend_holds(&mut self.clips, &mut self.master);

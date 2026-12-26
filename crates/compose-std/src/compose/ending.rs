@@ -1,7 +1,7 @@
 //! イントロとアウトロの型。DJ のミックスに合わせ、イントロは 1 小節目から、アウトロは前半の間は
 //! キックで拍を出し続ける (ビートの無い型も、キックを抜くのは最後の 2 小節だけ)。根拠は docs/endings.md
 
-use super::{Builder, Family, Plan, Rng, Sec};
+use super::{Builder, Family, Plan, REST, Rng, Sec};
 use crate::GenreDef;
 
 /// アウトロの後ろの終わりの小節数 (どのセクションにも入れない)。アウトロ (8 / 16 小節) は最後の小節まで拍を刻み、
@@ -326,11 +326,9 @@ pub fn setup_bass(b: &mut Builder, p: &Plan) {
     if let Some(t) = appr {
         approach(b, p, track, last, Some(t));
     }
-    if p.setup_bass == SetupBass::Swell
-        && let Some(v) = b.tracks.iter().find(|t| t.name == track).map(|t| t.volume)
-    {
-        b.ramp(track, "volume", s.at, n, v * 0.3, v, false);
-        b.hold(track, "volume", s.end(), v);
+    if p.setup_bass == SetupBass::Swell && b.has(track) {
+        b.ramp(track, "volume", s.at, n, REST * 0.3, REST, false);
+        b.hold(track, "volume", s.end(), REST);
     }
     // イントロの FilterOpen は頭の 150 Hz から開くので、セットアップも 150 Hz に揃える (次のオートメーションの点も 150 Hz なので保たれる)
     if p.intro == IntroKind::FilterOpen
@@ -393,7 +391,7 @@ pub fn dance_intro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pad: &str
         }
         IntroKind::FilterOpen => {
             b.put("bass", bass, a, n);
-            b.sweep("bass", "filter.cutoff", a, n, 150.0, 1200.0);
+            b.sweep("bass", "filter.cutoff", a, n, 150.0, REST);
             b.put("pad", pad, a, n);
             b.sweep("pad", "filter.cutoff", a, n, 200.0, 2500.0);
         }
@@ -426,7 +424,7 @@ pub fn dance_outro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pad: &str
             b.sweep("pad", "filter.cutoff", a, n, 3000.0, 400.0);
             if p.outro == OutroKind::Motif {
                 // 主題の断片の最後の小節でリードのディレイを深くして投げる
-                let env = b.env("delay_throw", "0=0.2 2=0.2 2=0.5 4=0.5", false);
+                let env = b.env("delay_throw", "0=-1 2=-1 2=0.5 4=0.5", false);
                 b.auto("lead", &env, a + half - 1, "fx.delay.mix");
             }
             final_hit(b, true);
@@ -439,7 +437,7 @@ pub fn dance_outro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pad: &str
             b.put("bass", k.bass, a, n);
             b.put("pad", pad, a, n);
             b.put("chords", k.chords, a, half);
-            b.sweep("bass", "filter.cutoff", a + half, half, 1500.0, 150.0);
+            b.sweep("bass", "filter.cutoff", a + half, half, REST, 150.0);
             b.sweep("pad", "filter.cutoff", a, n, 3000.0, 250.0);
             final_hit(b, true);
         }
@@ -482,7 +480,7 @@ pub fn dance_outro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pad: &str
             if b.has("pad2") {
                 b.put("pad2", "pad", a + half, half);
             }
-            b.ramp("pad", "fx.reverb.mix", a + half, half, 0.28, 0.6, false);
+            b.ramp("pad", "fx.reverb.mix", a + half, half, REST, 0.6, false);
             b.sweep("pad", "filter.cutoff", a, n, 3000.0, 900.0);
             // 終わりの合図はクラッシュと和音だけ (キックは鳴らさない)
             b.put("crash", "hit", last, 1);

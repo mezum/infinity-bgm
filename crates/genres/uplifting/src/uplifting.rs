@@ -921,23 +921,7 @@ fn bass_family(b: &mut Builder, p: &Plan) {
         return;
     }
     t.inst = f();
-    if gain == 1.0 {
-        return;
-    }
-    // 編曲 (セットアップの盛り上げ) が音量のオートメーションを先に書くので、トラックの音量だけ替えても効かない
     t.volume *= gain;
-    for pl in t
-        .clips
-        .iter_mut()
-        .filter(|c| c.param.as_deref() == Some("volume"))
-    {
-        let mut c = b.clips[&pl.clip].clone();
-        for p in c.env.iter_mut().flat_map(|e| &mut e.0) {
-            p.1 *= gain;
-        }
-        pl.clip = format!("{}_x{gain}", pl.clip);
-        b.clips.insert(pl.clip.clone(), c);
-    }
 }
 
 // 主旋律の層 (lead_layers の表。芯は上の系統): 広がり (全曲)・1 オクターブ上 (2 回目以降のドロップ)・空気 (2 オクターブ上の
