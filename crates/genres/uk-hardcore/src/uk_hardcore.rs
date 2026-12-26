@@ -21,7 +21,7 @@ use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Follow;
 use crate::score::Scale::{self, *};
-use crate::synth::{DrumKind, DrumKit, Preset};
+use crate::synth::{DrumKind, DrumKit, Preset, SynthParams, Wave};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("uk-hardcore"),
@@ -443,6 +443,31 @@ const LEADS: &[(Preset, f64, f32)] = &[
     (Preset::TranceLead, 0.35, 0.202),
 ];
 
+/// ベースの候補: (プリセット, 重み, 音量, 変え方)。先頭が定番。どれもチェーン (歪み・サイドチェイン) は同じで、
+/// サインのサブを持つ。定番以外は低域を濁らせないよう 1 声・広がり 0 (docs/genres/uk-hardcore.md 18 章)
+type Bass = (Preset, f64, f32, fn(&mut SynthParams));
+const BASSES: &[Bass] = &[
+    // 歪んだ saw 2 本のうなり (立ち上がり 15 ms)
+    (Preset::Reese, 0.35, 0.3, |s| {
+        adsr(s, 0.015, 0.1, 1.0, 0.015);
+        (s.sub, s.filter.cutoff) = (0.4, BASS_CUT);
+    }),
+    // 裏の硬い saw: 頭を弾いてすぐ引く
+    (Preset::HsOffBass, 0.25, 0.34, |_| {}),
+    // ローリング: 暗い saw をフィルタの包絡で弾く (型「丸い / 硬い」も曲ごとに付く。`sound::uppers`)
+    (Preset::TranceRollingBass, 0.2, 0.31, |_| {}),
+    // 矩形: 中空で短い
+    (Preset::HsOffBass, 0.1, 0.27, |s| {
+        s.osc = Wave::Square;
+        (s.sub, s.sustain) = (0.4, 0.3);
+        (s.filter.cutoff, s.filter.env, s.filter.decay) = (600.0, 1.5, 0.05);
+    }),
+    // アシッド: レゾナンスで鳴く
+    (Preset::TechnoAcid, 0.1, 0.3, |s| s.sub = 0.4),
+];
+/// ベースのカットオフ (曲ごとに 600〜900 Hz) の中央。候補のカットオフは同じ比で動かす
+const BASS_CUT: f32 = 750.0;
+
 const PATTERNS: &[(&str, &str)] = &[
     // スーパーソーの和音: 2 分の再打 (キックのポンプでうねる)
     ("uk_saw_hold", "[1 3 5 8]:2 [1 3 5 8]:2"),
@@ -465,17 +490,24 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     };
     let width = |amount: f32| fx!(Width { amount: amount });
 
-    // ベース: 歪んだ saw の短いオフビート / ローリング (12 章の仕様。立ち上がりは前の 60 ms (リバースベース風に膨らむ) から
-    // 15 ms に。bass_rev2 の膨らみは強弱で付く)。1 オクターブ下のサインで胴
+    // ベース: 候補 ([`BASSES`]) から専用の乱数で選ぶ。
+    // 定番は歪んだ saw の短いオフビート / ローリング (12 章の仕様。立ち上がりは前の 60 ms (リバースベース風に膨らむ) から 15 ms に。bass_rev2 の膨らみは強弱で付く)。1 オクターブ下のサインで胴
     let cut = (600.0 + 300.0 * rng.f()).round() as f32;
+    let ws: Vec<(usize, f64)> = BASSES.iter().enumerate().map(|(i, c)| (i, c.1)).collect();
+    let (pre, _, vol, shape) = *crate::compose::sound::timbre(
+        "bass",
+        BASSES,
+        *Rng::new(p.seed, "preset:uk-hardcore:bass").weighted(&ws),
+        |c| c.2,
+    );
     b.track(
         "bass",
-        synth(Some(Preset::Reese), |s| {
-            adsr(s, 0.015, 0.1, 1.0, 0.015);
-            (s.glide, s.sub) = (0.0, 0.4);
-            s.filter.cutoff = cut;
+        synth(Some(pre), |s| {
+            shape(s);
+            s.glide = 0.0;
+            s.filter.cutoff = (s.filter.cutoff * cut / BASS_CUT).round();
         }),
-        0.3,
+        vol,
         0.0,
         vec![
             fx!(Eq {

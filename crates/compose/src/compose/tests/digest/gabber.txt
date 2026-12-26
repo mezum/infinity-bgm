@@ -1,6 +1,6 @@
 (head) 8ef501a216ff24df
 arp 1716f061b788dba3
-bass 524739be311a6edf
+bass 83b9a4714623a334
 chime_down d676a37fe445e739
 chords 8ccb0efc73343df3
 clap 585a4830fa2ca520

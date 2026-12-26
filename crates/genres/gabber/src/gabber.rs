@@ -21,7 +21,7 @@ use crate::fx::FxSpec;
 use crate::score::Follow;
 use crate::score::Instrument;
 use crate::score::Scale::{self, *};
-use crate::synth::{DrumKind, DrumKit, Preset};
+use crate::synth::{DrumKind, DrumKit, Preset, SynthParams, Wave};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("gabber"),
@@ -686,6 +686,42 @@ pub const LEADS: &[(Preset, f64, f32)] = &[
     (Preset::Supersaw, 0.35, 0.18),
 ];
 
+/// ベースの候補: (プリセット, 重み, 音量, 変え方)。先頭が定番。低域はキックの尾の役なので、どれもチェーンの 160 Hz の
+/// ハイパスを通す。定番以外は 1 声・広がり 0 (docs/genres/gabber.md 16 章)
+type Bass = (Preset, f64, f32, fn(&mut SynthParams));
+const BASSES: &[Bass] = &[
+    // 細い saw 2 本のうなり
+    (Preset::Reese, 0.4, 0.22, |s| {
+        adsr(s, 0.004, 0.1, 0.8, 0.01);
+        s.filter.cutoff = BASS_CUT;
+    }),
+    // 根音 + 1 オクターブ上の saw: うなりが無く硬い
+    (Preset::Reese, 0.2, 0.185, |s| {
+        adsr(s, 0.004, 0.1, 0.8, 0.01);
+        s.filter.cutoff = BASS_CUT;
+        (s.unison, s.spread) = (1, 0.0);
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Saw, 0.4, 12.0);
+    }),
+    // 裏の短いスタブ: 頭を弾いてすぐ引く
+    (Preset::HsOffBass, 0.2, 0.303, |s| {
+        adsr(s, 0.002, 0.12, 0.25, 0.01)
+    }),
+    // アシッド: レゾナンスで鳴く
+    (Preset::TechnoAcid, 0.1, 0.26, |s| {
+        (s.release, s.filter.reso) = (0.01, 0.6);
+    }),
+    // フーバー: パルス幅の揺れとしゃくり。1 オクターブ下の saw は抜く (キックの頭とぶつけない)。
+    // しゃくりは 16 分の中で音程に届くよう 30 ms に縮める。リフがフーバーの曲では使わない (`tracks`)
+    (Preset::HardHoover, 0.25, 0.167, |s| {
+        (s.voices, s.unison, s.spread, s.release) = (1, 3, 0.0, 0.01);
+        s.osc2_level = 0.0;
+        s.filter.cutoff = 800.0;
+        s.env2.decay = 0.03;
+    }),
+];
+/// ベースのカットオフ (曲ごとに 450〜600 Hz) の中央。候補のカットオフは同じ比で動かす
+const BASS_CUT: f32 = 525.0;
+
 /// 音程のあるパートのトラック (`Hooks::tracks`)
 fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "gabber-sound");
@@ -700,16 +736,33 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         })
     };
 
-    // ベース: 歪ませた細い saw の中域の層 (120 Hz 未満はキックの尾に任せて削る)
+    // リフの音色 (専用の乱数)。ベースの候補がこれを見るので先に選ぶ
+    let mut alt = Rng::new(p.seed, "preset:gabber");
+    let ws: Vec<(usize, f64)> = LEADS.iter().enumerate().map(|(i, c)| (i, c.1)).collect();
+    let (pre, _, vol) = *crate::compose::sound::timbre("lead", LEADS, *alt.weighted(&ws), |c| c.2);
+
+    // ベース: 候補 ([`BASSES`]) から専用の乱数で選ぶ。歪ませた中域の層 (120 Hz 未満はキックの尾に任せて削る)
     let cut = (450.0 + 150.0 * rng.f()).round() as f32;
+    let ws: Vec<(usize, f64)> = BASSES
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| c.0 != pre)
+        .map(|(i, c)| (i, c.1))
+        .collect();
+    let (bass, _, bass_vol, shape) = *crate::compose::sound::timbre(
+        "bass",
+        BASSES,
+        *Rng::new(p.seed, "preset:gabber:bass").weighted(&ws),
+        |c| c.2,
+    );
     b.track(
         "bass",
-        synth(Some(Preset::Reese), |s| {
-            adsr(s, 0.004, 0.1, 0.8, 0.01);
+        synth(Some(bass), |s| {
+            shape(s);
             s.glide = 0.0;
-            s.filter.cutoff = cut;
+            s.filter.cutoff = (s.filter.cutoff * cut / BASS_CUT).round();
         }),
-        0.22,
+        bass_vol,
         0.0,
         vec![
             fx!(Eq {
@@ -794,11 +847,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Chord, 0),
     );
 
-    // リフ (主題): フーバー / スーパーソー (専用の乱数)。16 分のステップ型 LFO をカットオフへ、ハードクリップで歪ませる。
+    // リフ (主題): フーバー / スーパーソー。16 分のステップ型 LFO をカットオフへ、ハードクリップで歪ませる。
     // 速いテンポで 16 分が濁らないようリリースを短く
-    let mut alt = Rng::new(p.seed, "preset:gabber");
-    let ws: Vec<(usize, f64)> = LEADS.iter().enumerate().map(|(i, c)| (i, c.1)).collect();
-    let (pre, _, vol) = *crate::compose::sound::timbre("lead", LEADS, *alt.weighted(&ws), |c| c.2);
     let mut s = crate::synth::Preset::base(Some(pre));
     s.preset = Some(pre);
     s.release = s.release.min(0.08);

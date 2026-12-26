@@ -768,7 +768,9 @@ fn chip(s: &mut SynthParams, vol: &mut f32, seed: u64) {
 }
 
 /// 音色の呼び名 (計測用): プリセット (無ければ発振器) と、揺らぎ (`vary`) が変えない作りの違い (ユニゾンの数・
-/// サブ・osc2 の波形と音程・パルスのデューティ)。同じプリセットの芯の候補を区別する
+/// サブ・osc2 の波形と音程・パルスのデューティ)。同じプリセットの芯の候補を区別する。
+/// 相性の表 ([`Table::bad`]) と連続再生の選び直し (`Fingerprint`) も使うので、細かくすると出力が変わる。主の波形・
+/// フィルタの種類・歪みまで分ける計測は `fingerprint::track_timbres_fine`
 pub fn sig(inst: &Instrument) -> String {
     let Instrument::Synth(s) = inst else {
         return "drum".into();
