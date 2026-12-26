@@ -3643,6 +3643,11 @@ fn release_cut_piano_sound() {
                 o.volume /= gain;
                 if let Instrument::Synth(x) = &mut o.inst {
                     x.release = release;
+                    // 切った曲だけのユニゾン (広がり) と、その音量の埋め合わせ
+                    if g == Genre::FutureHouse {
+                        o.volume /= 1.5;
+                        x.unison = 1;
+                    }
                 }
                 let solo =
                     |s: &Score, text: &str, follow| solo_pcm(s, &t.name, text, follow, 0).unwrap();
