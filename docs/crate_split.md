@@ -409,7 +409,7 @@ cargo test --release -p ibgm-core                                           # sc
 cargo test --release -p infinity-bgm                                        # ui・resume
 cargo test --release -p xtask                                               # live (cargo live の監視)
 IBGM_TEST_JOBS=5 cargo test --release -- --test-threads=4                   # 全体 (マージ前に 1 回。クレートの実行ファイルが順に走る)
-cargo test --release -p ibgm-compose -- --ignored mood_report --nocapture   # 計測レポート (-p 無しでも名前で絞れる)
+cargo test --release -p ibgm-compose --features reports -- --ignored mood_report --nocapture   # 計測レポート (-p 無しでも名前で絞れる)
 ```
 
 `IBGM_TEST_JOBS` のセマフォ (`test_jobs`) は core にあり、テストの実行ファイルごと (= クレートごと) に 1 つ。`cargo test` は実行ファイルを順に走らせるので、上限の意味は今までと同じ。

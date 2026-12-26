@@ -6,7 +6,7 @@
 #
 # 先に cargo build --release と cargo xtask plugins (出力のディレクトリで動かすので、組み込みの音源・エフェクトは
 # 実行ファイルの横の plugins/ から読む。BIN が配布物なら横の plugins/ ごと置く)。バイナリは BIN、並列数は JOBS (既定 5) で変えられる。
-# 書くのは <dir> の下だけ。比べるもの: generate の譜面と標準エラーの要約 (11 ジャンル × seed、明るさ、--after、
+# 書くのは <dir> の下だけ。比べるもの: generate の譜面と標準エラーの要約 (全ジャンル × seed、明るさ、--after、
 # ジャンル省略)、examples/ と tests/fixtures/ の render の PCM (24bit)、mix --transition all (伸縮 auto / off)
 set -euo pipefail
 

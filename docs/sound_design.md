@@ -210,7 +210,7 @@ polyBLEP より重い)、リリースも 2 秒と長い。負荷は他の処理�
 
 関数はジャンルの設定 (`kick_fade_weights`) で有効にする形で、今はトランスだけ (ハウス・EDM は None)。25 曲のブレイク明けの
 ビルド 32 回のうち 24 回でフェード (うち音量も 15 回)。seed 1 のキックだけの小節ごとの RMS: ビルド 1 小節目 -41.0 dB →
-5 小節目 -24.1 dB → 7 小節目 -18.7 dB → ドロップ頭 -16.3 dB (テスト `trance_kick_fade`、曲全体の RMS -15.5 dBFS)。
+5 小節目 -24.1 dB → 7 小節目 -18.7 dB → ドロップ頭 -16.3 dB (テスト `break_build_kick_fade`、曲全体の RMS -15.5 dBFS)。
 
 (2026-12: ハウス・テクノ・EDM にも広げ、ブレイク明けのビルドは必ずフェードインする。docs/structure.md 3.9、テストは `break_build_kick_fade` に改めた)
 
@@ -307,7 +307,7 @@ EQ のブーストは使わず、キットのキックの合成パラメータ (
 - **EDM (big room) も減衰は控えめ**: 主音に合わせた音程の聞こえる長い尾が型で、`bigroom_sound` が −20 dB まで 450 ms 以上を見る。
   減衰は 0.24 → 0.21 秒 (0.16 秒まで詰めると 355 ms で落ちる) にとどめ、掃引と打った瞬間の歪みでアタックを足した。
 
-計測 (`IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --ignored kick_report --nocapture`、seed 1 の kick トラックの 1 発。
+計測 (`IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose --features reports -- --ignored kick_report --nocapture`、seed 1 の kick トラックの 1 発。
 チェーン込み。帯域はエネルギーの全体比 dB、30 ms は最初の 30 ms の 100 Hz〜2 kHz の全体比、余韻は 120 Hz 未満が -20 dB に落ちるまで、
 DJ は 繋ぎの低域カット (入力 − LP 220 Hz) で残るエネルギー):
 
@@ -2079,7 +2079,7 @@ lead の高域の調整 (`nudisco_sound`): 最初はバンドパス 1.2 kHz + 1 
 | テクノ | パーカッション | `perc_psy` (トライバルの 16 分のシンコペーション) | — | `Kit` の perc (perc_techno / ride_eighths / perc_psy)。型は compose.rs の共通の表に移した |
 | トランス | ベース | `psy_bass` (`Bass::PsyRoll`、浅いドライブ・サイドチェイン 8 dB) | 1.51 (`PSY_ROLL_GAIN`、trance_rolling_bass 比 -3.6 dB) | `choose` の Trance の bass (rolling ×2 / acid / psy) |
 | トランス | アルペジオ | `psy_fm` (`Arp::PsyFm`、4 声) | 0.55 (`PSY_FM_ARP_GAIN`、trance_pluck 比 +5.2 dB) | `choose` の Trance の arp (pluck ×2 / bell / psy_fm) |
-| ハウス | パーカッション | `perc_house3` (サイのトライバルの型を 2 小節に) | — | `rhythm::drum_choices` の House のパーカッション (perc_house / perc_house2 / perc_house3) |
+| ハウス | パーカッション | `perc_house3` (サイのトライバルの型を 2 小節に) | — | piano-house のパーカッションの候補 (perc_house / perc_house2 / perc_house3) |
 
 上物の型 (`uppers::TABLE`) は psy の行が (track, preset) で引くので、テクノの arp の `psy_acid`・トランスの bass の `psy_bass`・arp の `psy_fm` にもそのまま型が付く。
 
@@ -2563,7 +2563,7 @@ EDM seed 1 の keys (break 1 の小節 57〜64)、トランス seed 2 のベル�
 - リフのデチューンの揺らぎを × 0.8〜1.2 から × 0.9〜1.1 に狭める (`vary`。広げ方が小さいと密度が上がる)
 - サビの芯 (`lead`) の歪みは強める側に揺らさない (量 × 0.85〜1.0、mix −0.1〜0。`vary`。乱数を引く回数は同じ)
 - 結果 (seed 1〜40): 全曲で通る。サビ / リフの密度の比は最小 1.21 (seed 23: 2068 / 1611)、seed 19 は 2607 / 1670、seed 36 は
-  3100 / 2420。サビの芯の頭 − 胴は最小 3.6 dB (seed 22)。回帰テストの対象を 40 曲にした (曲ごとに並列で約 5 秒)
+  3100 / 2420。サビの芯の頭 − 胴は最小 3.6 dB (seed 22)。回帰テストの対象を 40 曲にした (曲ごとに並列)
 
 ## 主旋律の一時的な音色替え (2026-12)
 

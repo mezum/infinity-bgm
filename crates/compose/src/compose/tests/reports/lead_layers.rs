@@ -4,7 +4,7 @@ use super::super::lead_layers::combos;
 use crate::compose::GENRES;
 
 /// 組み合わせごとの `LEAD_PHRASE` のソロの特徴量 (芯だけとの差)。
-/// `cargo test --release -p ibgm-compose -- --ignored lead_layers_report --nocapture`
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored lead_layers_report --nocapture`
 #[test]
 #[ignore]
 fn lead_layers_report() {
@@ -45,7 +45,7 @@ fn lead_layers_report() {
 }
 
 /// ジャンル × `SEEDS` の曲全体の RMS・peak (dBFS)。層の前後の比較用。
-/// `cargo test --release -p ibgm-compose -- --ignored song_levels_report --nocapture` (`LEVEL_GENRES=pianohouse,eurobeat` で絞る)
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored song_levels_report --nocapture` (`LEVEL_GENRES=pianohouse,eurobeat` で絞る)
 #[test]
 #[ignore]
 fn song_levels_report() {

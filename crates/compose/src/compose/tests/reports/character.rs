@@ -2,7 +2,7 @@
 //! 主旋律) のリズムの型・輪郭・開始の仕方・シンコペーション・反復の構造、構成 (セクションの並び・長さ・ドロップの数・ブレイクの位置・
 //! エネルギー)、リズムの格子 (3 連・スウィング)、セクションごとの編成を、ジャンルごとの分布と、ジャンル間で同じ値が出る確率の行列にする
 //! (譜面だけ。描画はしない)。
-//! `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --ignored --nocapture genre_character_report`
+//! `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose --features reports -- --test-threads=3 --ignored --nocapture genre_character_report`
 //! (曲数は `CHARACTER_SEEDS`、既定 50)
 
 use crate::compose::fingerprint::{MAIN_ORDER, is_fx_track};

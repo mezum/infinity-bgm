@@ -183,7 +183,7 @@ fn build_report() {
 }
 
 /// サビ / ドロップの進行の種類と、ジャンルをまたいだ重なり (docs/harmony.md 14 章・docs/variety.md 12 章。
-/// `cargo test --release -p ibgm-compose -- --ignored --nocapture progression_report`、曲数は PROG_SEEDS (既定 100))。
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored --nocapture progression_report`、曲数は PROG_SEEDS (既定 100))。
 /// 最初のドロップ相当の頭 8 小節を、和音 (度数表記) と根音の骨格 (主音からの半音。小節内の和音の数も含む) で比べる
 #[test]
 #[ignore]

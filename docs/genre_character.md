@@ -19,8 +19,8 @@
 作曲のコードは変えていない。追加したのは計測のテストだけで、`generate --genre pianohouse --seed 1`・`hardstyle 7`・`eurobeat 42` の譜面が main (0adf620) と同じバイト列であることを確かめた。
 
 ```sh
-IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --ignored --nocapture genre_character_report
-CHARACTER_SEEDS=100 cargo test --release -p ibgm-compose -- --ignored --nocapture genre_character_report   # 曲数を変える
+IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose --features reports -- --test-threads=3 --ignored --nocapture genre_character_report
+CHARACTER_SEEDS=100 cargo test --release -p ibgm-compose --features reports -- --ignored --nocapture genre_character_report   # 曲数を変える
 ```
 
 コードは `crates/compose/src/compose/tests/reports/character.rs` にある。14 ジャンル × 50 曲を作曲だけ (描画なし) で数える。以下の値は main 0adf620 のもの。

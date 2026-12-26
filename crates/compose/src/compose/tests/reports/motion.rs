@@ -1,7 +1,7 @@
 //! 主題の音の動き方 (docs/melody.md 6.20): 同じジャンルの別の seed の主題どうしで音程の並びがどれだけ同じか (モチーフの
 //! 音程差の列・向きの列・頂点と底の位置の一致の確率、種類の数、最頻の型の占有率) と、旋律の規則 (跳躍のあとの反対向きの順次・
 //! 慣性・フレーズの大きな向き・順次の下降での着地・シーケンス) の達成度。譜面の作曲だけ (描画しない)。音高はスケールの段数。
-//! `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --ignored --nocapture theme_motion_report`
+//! `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose --features reports -- --test-threads=3 --ignored --nocapture theme_motion_report`
 //! (曲数は `CHARACTER_SEEDS`、既定 50)
 
 use crate::compose::*;
@@ -353,7 +353,7 @@ fn theme_motion_report() {
 
 /// 線の規則の前後の確かめ: 14 ジャンル × seed 1〜3 の曲全体の RMS・peak (dBFS)・モノラル化の低下 (dB) と、同じ seed で
 /// 2 回作った譜面が一致するか (docs/melody.md 6.20。WAV は書かない。`IBGM_GENRES` で対象のジャンルを絞る。
-/// `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --ignored --nocapture motion_loudness`)
+/// `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose --features reports -- --ignored --nocapture motion_loudness`)
 #[test]
 #[ignore]
 fn motion_loudness() {

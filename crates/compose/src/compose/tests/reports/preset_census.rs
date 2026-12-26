@@ -1,7 +1,7 @@
 //! 音色の種類の棚卸し (docs/preset_plan.md): ジャンル × トラックごとの音色 (プリセット名と、作りの違い・上物の型まで分けた呼び名)
 //! の種類・最頻の占有率・2 曲で同じになる確率、ジャンル間で共有するプリセット・キット、同じプリセットでの曲ごとの値の幅。
 //! 譜面だけ (描画はしない)。`PRESET_SEEDS` (既定 50) 曲 × 14 ジャンル。
-//! `IBGM_TEST_JOBS=2 cargo test --release -p ibgm-compose -- --test-threads=2 --ignored preset_census --nocapture`
+//! `IBGM_TEST_JOBS=2 cargo test --release -p ibgm-compose --features reports -- --test-threads=2 --ignored preset_census --nocapture`
 
 use crate::compose::fingerprint::{is_fx_track, track_timbres_fine};
 use crate::compose::*;

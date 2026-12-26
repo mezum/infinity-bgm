@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// ジャンル × seed (既定 1〜3、`EXPR_SEEDS=1,2`) で、トラックごとのベロシティの種類の数・幅・拍の中の位置ごとの平均
 /// (小節頭 / 拍頭 / 8 分の裏 / 16 分)、フィルタが時間で動く小節の割合、ベロシティ → カットオフの有無。
-/// 描画しないので速い。`cargo test --release -p ibgm-compose -- --ignored expression_report --nocapture`
+/// 描画しないので速い。`cargo test --release -p ibgm-compose --features reports -- --ignored expression_report --nocapture`
 #[test]
 #[ignore]
 fn expression_report() {

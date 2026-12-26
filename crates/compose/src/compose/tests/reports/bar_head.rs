@@ -4,7 +4,7 @@
 //! 曲どうし・別のジャンルの曲どうしでどれだけ同じになるか (一致率・最頻の型・種類・エントロピー) を数える。各小節の最高音・
 //! 2 小節ごとの最後の音・和音の根音の動きも同じ形で数え、同じ音域で一様に選んだ乱数 (と、和音の音から一様に選んだ乱数) の
 //! 一致率を基準として並べる。譜面の作曲だけ (描画しない)。
-//! `IBGM_TEST_JOBS=4 cargo test --release -p ibgm-compose bar_head_contour_report -- --ignored --nocapture`
+//! `IBGM_TEST_JOBS=4 cargo test --release -p ibgm-compose --features reports bar_head_contour_report -- --ignored --nocapture`
 //! (曲数は `BAR_HEAD_SEEDS`、既定 40)
 
 use super::super::bar_head::*;

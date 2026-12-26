@@ -3,7 +3,7 @@
 use super::super::sound::{NEW_PRESETS, phrase, shape_phrase, traits};
 
 /// 追加したプリセットごとに、同じトラックのもう一方の候補 (既存) との違いと音量の差。
-/// `cargo test --release -p ibgm-compose -- --ignored new_preset_report --nocapture`
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored new_preset_report --nocapture`
 #[test]
 #[ignore]
 fn new_preset_report() {
@@ -30,7 +30,7 @@ fn new_preset_report() {
 }
 
 /// 上物の型 (`sound::uppers`) ごとに、元の音 (素) との違い。RMS は倍率を掛ける前の差 (倍率の目安は −差)。
-/// `cargo test --release -p ibgm-compose -- --ignored upper_shape_report --nocapture`
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored upper_shape_report --nocapture`
 #[test]
 #[ignore]
 fn upper_shape_report() {
@@ -62,7 +62,7 @@ fn upper_shape_report() {
 
 /// 上物の候補の追加の前後を比べる曲全体の値: ジャンル × 5 曲の RMS・peak (dBFS)・120–500 Hz の割合 (dB)・モノラル化の
 /// 低下 (dB)。前後は同じコマンドを分岐元と比べる。
-/// `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --ignored uppers_mix_report --nocapture`
+/// `IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose --features reports -- --ignored uppers_mix_report --nocapture`
 #[test]
 #[ignore]
 fn uppers_mix_report() {

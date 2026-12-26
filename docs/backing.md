@@ -1,5 +1,7 @@
 # バッキングのリズム (調査と設計案)
 
+**実装済み。** 入れた結果は 8 章。ほかの章は着手前の調査と設計案。
+
 バッキング (伴奏の和音のパート: コード・パッド・スタブ・ピアノ・ギター・アルペジオ) のリズムの作り方を調べて、設計案をまとめた文書。2026-12 の時点で、作曲のコードはまだ変えていない。
 
 ユーザーの要望 (趣旨) は次のとおり。
@@ -10,7 +12,7 @@
 - 計測は `backing_rhythm_report` (tests/reports/backing.rs) で行った。14 ジャンル × 40 曲、作曲だけで描画はしていない。実行方法は次のとおり。
 
   ```
-  IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose -- --test-threads=3 --ignored --nocapture backing_rhythm_report
+  IBGM_TEST_JOBS=3 cargo test --release -p ibgm-compose --features reports -- --test-threads=3 --ignored --nocapture backing_rhythm_report
   ```
 - 古い文書ではジャンルを旧名で書いている。対応は edm → bigroom、house → pianohouse、techno → peaktime、trance → uplifting、dubstep → melodicdubstep、hardstyle → euphoric。
 

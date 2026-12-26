@@ -1226,7 +1226,7 @@ EDM slow 0.25 / push 0.2、ハウス・シンセウェーブ slow 0.25 / push 0.
 
 ### 14.4 計測 (`progression_report`、10 ジャンル × 100 シード、計画のコード)
 
-`cargo test --release -p ibgm-compose -- --ignored --nocapture progression_report`。最初のドロップ相当の頭 8 小節を 3 通りで比べる:
+`cargo test --release -p ibgm-compose --features reports -- --ignored --nocapture progression_report`。最初のドロップ相当の頭 8 小節を 3 通りで比べる:
 和音 (度数表記、彩り込み)、骨格 (根音の主音からの半音。小節内の和音の数も含む)、骨格の頭 4 小節 (聴いて「同じパターン」と感じる単位)。
 「他ジャンルと共有」はその値が他のジャンルの 100 曲にも 1 回以上出る曲の割合。前 = main 32bfc8d。
 
