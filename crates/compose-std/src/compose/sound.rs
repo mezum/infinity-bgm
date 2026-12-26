@@ -82,6 +82,9 @@ pub struct SoundDef {
     /// ステップ型 LFO の使い方 (sound/step.rs。データのジャンルは使わない)
     #[serde(skip)]
     pub step: step::StepDef,
+    /// リリースカットピアノ (使う曲の割合, 切るトラック。ピアノの音色のときだけ。sound/cut.rs。データのジャンルは使わない)
+    #[serde(skip)]
+    pub cut: (f64, &'static [&'static str]),
     /// 残響の共有 (sound/space.rs)。None はトラックごとのリバーブ・ディレイのまま
     #[serde(default, deserialize_with = "crate::compose::leak::de")]
     pub share: Option<&'static space::ShareDef>,
@@ -111,6 +114,7 @@ impl SoundDef {
         lead_alt: &[],
         classic: None,
         step: step::StepDef::NONE,
+        cut: (0.0, &[]),
         share: None,
     };
 }
@@ -330,6 +334,7 @@ const KICK_PEAK_DB: f32 = 0.0;
 
 pub mod acid;
 pub mod chains;
+pub mod cut;
 pub mod expression;
 pub mod filter_loop;
 pub mod lead_layers;

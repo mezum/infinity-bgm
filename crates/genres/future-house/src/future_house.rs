@@ -13,7 +13,7 @@ use super::{
     VaryDef,
 };
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
-use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
+use crate::compose::sound::{adsr, cut, duck, fx, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
@@ -272,6 +272,7 @@ pub const DEF: GenreDef = GenreDef {
             own: &[("lead", "delay"), ("perc", "delay"), ("pad", "reverb")],
             ..crate::compose::sound::space::ShareDef::STD
         }),
+        cut: (0.3, &["keys"]),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -714,12 +715,21 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    let (keys_p, keys_g) = *alt.pick(&[(Preset::HousePiano, 0.6), (Preset::BigroomPluck, 0.9)]);
-    // 鍵盤 (ブレイクの和音・ヴァースの予告): ハウスのピアノ / 明るいプラック
+    // 鍵盤 (ブレイクの和音・ヴァースの予告): ハウスのピアノ / 明るいプラック。リリースカットピアノの曲はピアノ
+    let piano = (Preset::HousePiano, 0.6);
+    let (mut keys_p, mut keys_g) = *alt.pick(&[piano, (Preset::BigroomPluck, 0.9)]);
+    if cut::chosen(p) {
+        // 1.5 は下のユニゾンで下がる分
+        (keys_p, keys_g) = (piano.0, piano.1 * 1.5);
+    }
     b.track(
         "keys",
         synth(Some(keys_p), |s| {
             adsr(s, 0.001, 0.8, 0.2, 0.3);
+            // 残響・ディレイを外すと左右の広がりが無くなる (`stereo_width_and_mono`) ので、ユニゾンで広げる
+            if cut::chosen(p) {
+                (s.unison, s.detune, s.spread) = (2, 0.06, 1.0);
+            }
         }),
         0.42 * keys_g,
         -0.1,

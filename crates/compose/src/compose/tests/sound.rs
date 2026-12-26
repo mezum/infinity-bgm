@@ -3536,3 +3536,170 @@ pub(super) fn noise_in_secs(s: &Score, groups: &[(Vec<&str>, &str)]) -> Vec<f64>
         .map(|(a, b)| 100.0 * (1.0 - b / a).max(0.0))
         .collect()
 }
+
+/// リリースカットピアノ (sound/cut.rs) を使うジャンルと、元のリリース (秒)
+const CUT_GENRES: [(Genre, f32); 4] = [
+    (Genre::PianoHouse, 0.2),
+    (Genre::AcidHouse, 0.12),
+    (Genre::FutureHouse, 0.3),
+    (Genre::FutureBass, 0.35),
+];
+
+/// 切ったトラック (ピアノの音色で OTT が差さっている)
+fn cut_tracks(s: &Score) -> Vec<&Track> {
+    use crate::compose::internals::sound::cut::PIANOS;
+    s.tracks
+        .iter()
+        .filter(|t| ["chords", "stab_loop", "keys"].contains(&t.name.as_str()))
+        .filter(|t| t.fx.iter().any(|f| f.name() == "ott"))
+        .filter(|t| {
+            matches!(&t.inst, Instrument::Synth(x) if PIANOS.iter().any(|p| Some(p.0) == x.preset))
+        })
+        .collect()
+}
+
+/// リリースカットピアノ: 使う曲は 3 割前後、残響・ディレイ (送りも) が無い、リリースの値、後ろの隙間
+#[test]
+fn release_cut_piano() {
+    use crate::compose::internals::sound::cut::RELEASE;
+    let mut bad = vec![];
+    for (g, _) in CUT_GENRES {
+        if skip_genre(g) {
+            continue;
+        }
+        let (mut songs, mut notes, mut gaps) = (0, 0, 0);
+        for seed in 1..=80 {
+            let s = generate(g, seed, &Options::default());
+            let cuts = cut_tracks(&s);
+            songs += !cuts.is_empty() as usize;
+            for t in cuts {
+                let id = format!("{g:?} {seed} {}", t.name);
+                let wet = |n: &str| n.contains("reverb") || n.contains("delay");
+                if t.fx.iter().any(|f| wet(f.name()))
+                    || t.clips.iter().any(|c| c.param.as_deref().is_some_and(wet))
+                    || s.buses
+                        .iter()
+                        .any(|b| b.sends.iter().any(|x| x.track == t.name))
+                {
+                    bad.push(format!("{id}: 残響・ディレイが残っている"));
+                }
+                if !matches!(&t.inst, Instrument::Synth(x) if x.release == RELEASE) {
+                    bad.push(format!("{id}: リリースが違う"));
+                }
+                crate::render::Renderer::new(&s).unwrap_or_else(|e| panic!("{id}: {e}"));
+                // 音が終わってから次の音の頭まで (同時に鳴る和音は 1 つに数える)
+                let mut ev = stats::expand(&s, &t.name);
+                ev.sort_by(|a, b| a.beat.total_cmp(&b.beat));
+                for w in ev.windows(2).filter(|w| w[1].beat - w[0].beat > 1e-6) {
+                    notes += 1;
+                    let gap = (w[1].beat - w[0].beat - w[0].dur) * 60.0 / s.tempo[0].bpm;
+                    gaps += (gap >= 0.06) as usize;
+                }
+            }
+        }
+        let open = gaps as f64 / notes.max(1) as f64;
+        println!("{g:?}: {songs} / 80 曲、60 ms 以上空く音 {open:.2} ({notes} 音)");
+        if !(14..=34).contains(&songs) || open < 0.5 {
+            bad.push(format!("{g:?}: {songs} / 80 曲、隙間 {open:.2}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// リリースカットピアノの音: 音が終わって 30 ms で −40 dB 以下、切れ際の 2 kHz より上の跳ねが元のリリースの +10 dB 以内、
+/// 大きさは元の音色 (残響なし) の ±1.5 dB
+#[test]
+fn release_cut_piano_sound() {
+    const SR: f64 = 48000.0;
+    // 8 分の単音と 8 分の休符 (145 BPM) を 12 音
+    let scale = "1:8 . 2 . 3 . 4 . | 5 . 6 . 7 . 1' . | 2' . 3' . 4' . 5' .";
+    let stab = "[1 3 5]:8 . . [1 3 5] . . [1 3 5] . | [1 3 5] . . [1 3 5] . . [1 3 5] .";
+    let step = 60.0 / 145.0 * SR;
+    let mut bad = vec![];
+    for (g, release) in CUT_GENRES {
+        if skip_genre(g) {
+            continue;
+        }
+        let mut seen = BTreeSet::new();
+        for seed in 1..=80 {
+            let s = generate(g, seed, &Options::default());
+            for t in cut_tracks(&s) {
+                let Instrument::Synth(x) = &t.inst else {
+                    unreachable!()
+                };
+                // 音色ごとに 2 曲
+                let key = (t.name.clone(), x.preset.map(|p| format!("{p:?}")));
+                let n = (0..2).find(|&n| !seen.contains(&(key.clone(), n)));
+                let Some(n) = n else { continue };
+                seen.insert((key.clone(), n));
+                let gain = crate::compose::internals::sound::cut::PIANOS
+                    .iter()
+                    .find(|p| Some(p.0) == x.preset)
+                    .unwrap()
+                    .1;
+                let mut old = s.clone();
+                let o = old.tracks.iter_mut().find(|o| o.name == t.name).unwrap();
+                o.fx.retain(|f| f.name() != "ott");
+                o.volume /= gain;
+                if let Instrument::Synth(x) = &mut o.inst {
+                    x.release = release;
+                    // 切った曲だけのユニゾン (広がり) と、その音量の埋め合わせ
+                    if g == Genre::FutureHouse {
+                        o.volume /= 1.5;
+                        x.unison = 1;
+                    }
+                }
+                let solo =
+                    |s: &Score, text: &str, follow| solo_pcm(s, &t.name, text, follow, 0).unwrap();
+                let mono = |s: &Score| -> Vec<f32> {
+                    let p = solo(s, scale, Follow::None);
+                    p.as_chunks::<2>()
+                        .0
+                        .iter()
+                        .map(|c| (c[0] + c[1]) / 2.0)
+                        .collect()
+                };
+                // 2 kHz より上 (1 次の高域通過を 4 段)
+                let high = |x: &[f32]| {
+                    let k = (-2.0 * std::f64::consts::PI * 2000.0 / SR).exp() as f32;
+                    let mut y = x.to_vec();
+                    for _ in 0..4 {
+                        let (mut px, mut py) = (0.0, 0.0);
+                        for v in &mut y {
+                            py = k * (py + *v - px);
+                            px = std::mem::replace(v, py);
+                        }
+                    }
+                    y
+                };
+                let ms = |t: f64| (t * SR / 1000.0) as usize;
+                // (30 ms 後の大きさ, 2 kHz より上の切れ際の跳ね) の 12 音の最悪値。どちらも終わる直前の 20 ms との差
+                let edge = |x: &[f32]| {
+                    let h = high(x);
+                    (0..12).fold((f64::MIN, f64::MIN), |w, i| {
+                        let off = ((i as f64 + 0.5) * step) as usize;
+                        let tail = rms_db(&x[off + ms(30.0)..off + ms(35.0)])
+                            - rms_db(&x[off - ms(20.0)..off]);
+                        let before = rms_db(&h[off - ms(20.0)..off]);
+                        let pop = (0..15)
+                            .map(|k| rms_db(&h[off + ms(k as f64)..off + ms(k as f64 + 2.0)]))
+                            .fold(f64::MIN, f64::max);
+                        (w.0.max(tail), w.1.max(pop - before))
+                    })
+                };
+                let (new, was) = (edge(&mono(&s)), edge(&mono(&old)));
+                let rms = |s: &Score| rms_db(&solo(s, stab, Follow::ChordNear));
+                let level = rms(&s) - rms(&old);
+                let line = format!(
+                    "{g:?} {seed} {key:?}: 30 ms 後 {:.1} dB (元 {:.1})、跳ね {:.1} dB (元 {:.1})、大きさ {level:+.2} dB",
+                    new.0, was.0, new.1, was.1
+                );
+                println!("{line}");
+                if new.0 > -40.0 || new.1 > was.1 + 10.0 || level.abs() > 1.5 {
+                    bad.push(line);
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

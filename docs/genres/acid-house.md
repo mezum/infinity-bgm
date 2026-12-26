@@ -71,7 +71,7 @@ docs/new_genres.md N3.10・N4.2・N5 #7 の案を出発点に、実装の値で�
 ### 7.1 和音
 
 - スタブ (`chords`、follow: chord、`[1 3 5 7]`): `ahstab_charl` (1 拍目 + 2 拍目の裏)・`ahstab_off` (8 分の裏 2 発)・`ahstab_332` (3-3-2)。
-  音色はハウスのピアノ / オルガン / スタブを 1/3 ずつ (`preset:acid-house:chords`)。付点 8 分か 8 分のディレイ、幅 1.8。
+  音色はハウスのピアノ / オルガン / スタブを 1/3 ずつ (`preset:acid-house:chords`)。3 割の曲はリリースカットピアノにする (docs/sound_design.md)。付点 8 分か 8 分のディレイ、幅 1.8。
 - パッド: ストリングス (`string_pad`、幅 1.6)。高域のパッド `pad2` は山の 8 小節 (共通の編曲)。
 
 ### 7.2 抜き差し
