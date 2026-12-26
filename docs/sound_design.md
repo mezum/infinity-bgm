@@ -976,7 +976,7 @@ Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19
 合成エンジンに足した機能 (どれも既定値では従来と同じ PCM): `detune_shape` (デチューンの配分)、`sub_wave` (サブオシレータの波形)、
 `noise_floor` (減衰したノイズの残り)、`mods` の `dst: detune`。
 
-#### 計測 (`cargo test --release -- --ignored euro_lead_report --nocapture`)
+#### 計測 (当時のレポート。役目が済んだので消した)
 
 厚いリードの曲 (15 シード (SEEDS + 100〜109) のうち 9 曲) で、lead トラックを従来 (euro_hyper_saw の曲の lead: 音源・音量・チェーン) に差し替えた版と比べた
 平均。単体は LEAD_PHRASE (16 分のリフ 1 小節 + A5 の全音符) をチェーン込みでソロ描画したもの。

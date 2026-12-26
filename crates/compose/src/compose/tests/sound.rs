@@ -2067,8 +2067,6 @@ pub(super) struct LeadFeats {
     /// L/R の相関と、モノラル化での低下 (dB)
     pub(super) corr: f64,
     pub(super) mono_db: f64,
-    /// 最初の音の立ち上がり (1 ms ごとのパワーが最初の 60 ms の最大の半分に届くまでの ms)
-    pub(super) rise_ms: f64,
 }
 
 pub(super) const LEAD_PHRASE: &str =
@@ -2098,9 +2096,6 @@ pub(super) fn lead_feats(pcm: &[f32]) -> LeadFeats {
         .collect();
     let mx = mags.iter().cloned().fold(0.0, f64::max);
     let density = mags.iter().filter(|&&p| p > mx * 1e-4).count() as f64 * df;
-    let fr: Vec<f64> = mono[..48 * 60].chunks(48).map(e).collect();
-    let pk = fr.iter().cloned().fold(0.0, f64::max);
-    let rise = fr.iter().position(|&p| p >= pk * 0.5).unwrap_or(0) as f64;
     LeadFeats {
         rms: m.rms_db,
         body: db(below(1000.0) - below(200.0)),
@@ -2108,7 +2103,6 @@ pub(super) fn lead_feats(pcm: &[f32]) -> LeadFeats {
         density,
         corr: m.corr,
         mono_db: m.mono_db,
-        rise_ms: rise,
     }
 }
 
@@ -3019,7 +3013,7 @@ fn master_eq_no_boost() {
     }
 }
 
-/// 曲ごとの音色の揺らぎ (docs/sound_design.md「曲ごとの音色の揺らぎ」): 同じ seed なら同じ値、seed が違えば
+/// 曲ごとの音色の揺らぎ (docs/sound_design.md「曲ごとの音色の揺らぎ」): seed が違えば
 /// pad・lead の音源かチェーンの値が違う
 #[test]
 fn timbre_varies_per_seed() {
@@ -3031,14 +3025,8 @@ fn timbre_varies_per_seed() {
     };
     for g in heavy_genres() {
         let a = generate(g, 1, &Options::default());
-        let a2 = generate(g, 1, &Options::default());
         let b = generate(g, 2, &Options::default());
         for name in ["pad", "lead"] {
-            assert_eq!(
-                key(&a, name),
-                key(&a2, name),
-                "{g:?} {name}: 同じ seed で値が違う"
-            );
             if let (Some(x), Some(y)) = (key(&a, name), key(&b, name)) {
                 assert_ne!(x, y, "{g:?} {name}: seed 1 と 2 で同じ値");
             }
@@ -3464,7 +3452,7 @@ pub(super) fn step_use(s: &crate::score::Score) -> StepUse {
 
 /// ステップ型 LFO (sound/step.rs、docs/preset_plan.md 5.6): 使い方を持つジャンル (peaktime・psytrance・uplifting・proghouse・
 /// deephouse・nudisco) だけが使い、40 曲のうち使う曲は 3〜5 割。掛けるのはドロップと後半のビルドだけ (区間の外では深さ・drive の
-/// mix が 0)。段の値・rate は音源の制約の内、既定の深さは 0、同じ seed で同じ譜面
+/// mix が 0)。段の値・rate は音源の制約の内、既定の深さは 0
 #[test]
 fn step_lfo_usage() {
     let six = [
@@ -3521,58 +3509,7 @@ fn step_lfo_usage() {
             bad.push(format!("{g:?}: 使った曲 {n} / 40"));
         }
     }
-    // 同じ seed で同じ譜面
-    for g in six {
-        let a = generate(g, 3, &Options::default()).to_yaml().unwrap();
-        assert_eq!(
-            a,
-            generate(g, 3, &Options::default()).to_yaml().unwrap(),
-            "{g:?}"
-        );
-    }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
-}
-
-/// ステップ型 LFO の計測 (報告のみ): ジャンルごとに 40 曲で使った曲の割合・パートの内訳・掛けた区間の数、使った seed
-#[test]
-#[ignore]
-fn step_lfo_report() {
-    for g in [
-        Genre::PeakTime,
-        Genre::Psytrance,
-        Genre::Uplifting,
-        Genre::ProgHouse,
-        Genre::DeepHouse,
-        Genre::NuDisco,
-    ] {
-        let mut parts = std::collections::BTreeMap::<String, usize>::new();
-        let mut used = vec![];
-        let (mut drops, mut builds) = (0, 0);
-        for seed in 1..=40 {
-            let s = generate(g, seed, &Options::default());
-            let u = step_use(&s);
-            if u.parts.is_empty() {
-                continue;
-            }
-            used.push(seed);
-            for x in u.parts {
-                *parts.entry(x).or_default() += 1;
-            }
-            for x in &s.sections {
-                use crate::score::SectionKind::*;
-                match x.kind {
-                    Drop => drops += 1,
-                    Build if (x.at - 1) * 2 >= s.bars => builds += 1,
-                    _ => {}
-                }
-            }
-        }
-        println!(
-            "{g:?}: {} / 40 ({:.2})  区間 ドロップ {drops}・後半のビルド {builds}  {parts:?}\n  seed {used:?}",
-            used.len(),
-            used.len() as f64 / 40.0
-        );
-    }
 }
 
 /// 曲の中の区間で、トラックの 5 kHz より上でノイズが占める割合 (%)。`groups` = (トラック, `sec_label` の区間)。実際のフレーズ

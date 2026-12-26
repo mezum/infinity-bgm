@@ -1,5 +1,5 @@
 //! `#[ignore]` の計測レポート (表を出すもの)。どれも `cargo test --release -- --ignored <名前> --nocapture` で実行する
-//! (名前と指標の対応は docs/metrics.md)。回帰テストはここに置かない
+//! (名前の一覧の出し方は docs/metrics.md 7 章)。回帰テストはここに置かない
 
 mod backing;
 mod bar_head;
@@ -19,5 +19,6 @@ mod presets;
 mod reroll;
 mod sameness;
 mod sound;
+mod space_fx;
 mod structure;
 mod title;
