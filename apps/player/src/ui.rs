@@ -10,7 +10,7 @@
 #![allow(unknown_lints, float_literal_f32_fallback)]
 
 use crate::dj::{DeckView, TransitionInfo, TransitionKind, WAVE_STEP, Waveform};
-use crate::engine::{self, Command, Config, Engine, NULL_DEVICE, Status, Supplier, TrackStatus};
+use crate::engine::{self, Command, Config, Engine, Status, Supplier, TrackStatus};
 use crate::render::SAMPLE_RATE;
 use anti_webui::prelude::svg::Transform;
 use anti_webui::prelude::svg::kurbo::BezPath;
@@ -227,6 +227,9 @@ fn next_foot(s: &Status) -> (String, f32, bool) {
 
 /// 出力先 (設定のカードと設定のダイアログに出す)
 fn output_text(s: &Status) -> String {
+    if s.device.is_empty() {
+        return "なし (開けるまで待っています)".into();
+    }
     match s.buffer {
         Some(n) => format!("{} ({} Hz · バッファ {n})", s.device, s.sample_rate),
         None => format!("{} ({} Hz)", s.device, s.sample_rate),
@@ -2671,7 +2674,7 @@ fn device_row(s: Sigs, send: &Send, sys: SysSettings) -> View {
     let list = signal(Vec::<String>::new());
     let enumerate = move || match (sys.devices)() {
         Ok(l) => list.set(l),
-        Err(e) => s.error.set(Some(format!("デバイスの列挙: {e}"))),
+        Err(e) => s.note.set(Some(format!("デバイスの列挙: {e}"))),
     };
     enumerate();
     div()
@@ -3036,19 +3039,9 @@ pub fn run(args: &[String]) -> Result<(), String> {
     cfg.supply.mood = mood;
     cfg.supply.genres = supply_options(&genres, mood).genres;
     // 指定の譜面を先に使い、尽きたら作曲する
-    let sup = |seed| supplier(seed, files.clone(), history.clone());
-    // 出力デバイスを開けなくても GUI は開く (音を出さずに動かし、画面でデバイスを選び直せる)
-    let (engine, startup_error) = match Engine::start(cfg.clone(), sup(cfg.seed)) {
-        Ok(e) => (e, None),
-        Err(e) => {
-            let null = Config {
-                device: Some(NULL_DEVICE.into()),
-                ..cfg.clone()
-            };
-            let msg = format!("{e}。音を出さずに動かしています (出力を選び直してください)");
-            (Engine::start(null, sup(cfg.seed))?, Some(msg))
-        }
-    };
+    // 出力デバイスを開けなくても GUI は開く (曲を進めずに待ち、開けたら鳴り出す。画面でデバイスを選び直せる)
+    cfg.retry_output = true;
+    let engine = Engine::start(cfg.clone(), supplier(cfg.seed, files, history))?;
     if start_paused {
         engine.send(Command::SetPaused(true));
     }
@@ -3062,8 +3055,8 @@ pub fn run(args: &[String]) -> Result<(), String> {
         device: cfg.device.clone(),
         transition: cfg.transition,
         // デバッグビルドの警告は他のエラーが無いときの下端の赤い行に出し続ける (窓のタイトルにも出す)
-        startup_error: startup_error
-            .or(crate::DEBUG_BUILD_WARNING.map(String::from))
+        startup_error: crate::DEBUG_BUILD_WARNING
+            .map(String::from)
             .or(plugin_error()),
         mood,
         display_offset: cfg.display_offset,

@@ -319,6 +319,7 @@ function setBadge(el, label) {
 }
 
 // ---- 状態の表示 ----
+let errorTimer = 0;
 let done = null; // 終わったつなぎの数 (増えたら曲の切れ目)
 function show(s) {
   st = s;
@@ -342,7 +343,12 @@ function show(s) {
   $("moodNote").textContent = b ? "次の次の曲から反映" : "次の曲から反映";
   // 波形を描けないとき: A の全体波形の場所の帯に位置だけ
   if (a && s.decks[0]) $("seekfill").style.width = `${(100 * s.decks[0].frame) / a.total}%`;
-  if (s.error) $("error").textContent = `エラー: ${s.error}`;
+  if (s.error) {
+    // 曲のエラーは次の曲で再挑戦するので 30 秒で消す (engine.rs の NOTICE と同じ)。止まったときのエラー (m.type === "error") は残す
+    const t = $("error").textContent = `エラー: ${s.error}`;
+    clearTimeout(errorTimer);
+    errorTimer = setTimeout(() => { if ($("error").textContent === t) $("error").textContent = ""; }, 30000);
+  }
 }
 
 worker.onmessage = (e) => {
