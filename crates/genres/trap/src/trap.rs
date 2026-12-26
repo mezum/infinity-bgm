@@ -117,6 +117,14 @@ pub const DEF: GenreDef = GenreDef {
         // 4 小節版のアプローチは使わない (808 の型に差し替えるため)
         fill: 0.0,
         accent_scale: 0.8,
+        // 区切りのフィル: ループを止めて最後の 2 拍のスネア [F1]。軽い型は推測 (docs/structure.md 3.16)
+        fills: &[
+            ("fill", 0.25),
+            ("fill_cut", 0.75),
+            ("fill_1", 0.4),
+            ("fill_2", 0.3),
+            ("fill_332", 0.3),
+        ],
         accents: &[("stop", 0.4), ("332", 0.3), ("half332", 0.3)],
         // ハーフタイムは `half_time` が差し替える (刻みの変種は使わない)
         drums: None,

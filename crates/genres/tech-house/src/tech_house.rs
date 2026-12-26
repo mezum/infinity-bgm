@@ -113,6 +113,14 @@ pub const DEF: GenreDef = GenreDef {
         dense: ("bass_tech_roll", "bass_tech"),
         fill: 0.4,
         accent_scale: 0.6,
+        // 区切りのフィル: 句末の 2 打 [F4]、キック抜き [F2] (docs/structure.md 3.16)
+        fills: &[
+            ("fill", 0.35),
+            ("fill_cut", 0.65),
+            ("fill_1", 0.2),
+            ("fill_2", 0.6),
+            ("fill_332", 0.2),
+        ],
         accents: &[("stop", 0.45), ("half332", 0.35), ("332", 0.2)],
         drums: Some([HAT16, HAT8, CLAP, OFF, KEEP]),
         setup_bass: "bass_tech_half",

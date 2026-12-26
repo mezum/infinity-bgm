@@ -129,6 +129,14 @@ pub const DEF: GenreDef = GenreDef {
         fill: 0.3,
         // テクノ・サイケデリックトランスは 4 つ打ちを崩さない (リズムの変化は控えめ)
         accent_scale: 0.5,
+        // 区切りのフィル: 16 分のスネア [F1] とキック抜き [F2]。軽い型は推測 (docs/structure.md 3.16)
+        fills: &[
+            ("fill", 0.4),
+            ("fill_cut", 0.6),
+            ("fill_1", 0.4),
+            ("fill_2", 0.3),
+            ("fill_332", 0.3),
+        ],
         accents: &[("stop", 0.5), ("332", 0.3), ("8th", 0.2)],
         drums: Some([HAT16, HAT8, CLAP, OFF2, KEEP]),
         setup_bass: "bass_off",

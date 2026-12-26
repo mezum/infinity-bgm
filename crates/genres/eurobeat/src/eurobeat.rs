@@ -105,6 +105,16 @@ pub const DEF: GenreDef = GenreDef {
         dense: ("bass_oct16", "bass_gallop"),
         fill: 0.7,
         accent_scale: 1.0,
+        // 区切りのフィル: キメのタム回し (docs/genres/eurobeat.md 4 章) と同じ音色で。軽い型は推測
+        fills: &[
+            ("fill", 0.3),
+            ("fill_cut", 0.1),
+            ("fill_snt", 0.35),
+            ("fill_tom", 0.25),
+            ("fill_1", 0.4),
+            ("fill_2", 0.3),
+            ("fill_332", 0.3),
+        ],
         accents: &[("8th", 0.35), ("332", 0.35), ("half332", 0.3)],
         drums: Some([
             &["euro_hat"],

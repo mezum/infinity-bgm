@@ -145,6 +145,14 @@ pub const DEF: GenreDef = GenreDef {
         dense: ("bass_roll16", "bass_roll"),
         fill: 0.4,
         accent_scale: 1.0,
+        // 区切りのフィル: 推測: タムは使わない
+        fills: &[
+            ("fill", 0.5),
+            ("fill_cut", 0.5),
+            ("fill_1", 0.4),
+            ("fill_2", 0.2),
+            ("fill_332", 0.4),
+        ],
         accents: &[("dot8", 0.35), ("332", 0.25), ("8th", 0.2), ("stop", 0.2)],
         drums: Some([HAT16, HAT8, CLAP, OFF, &["perc_trance", "perc_trance2"]]),
         setup_bass: "bass_roll",

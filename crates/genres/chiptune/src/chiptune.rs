@@ -86,6 +86,14 @@ pub const DEF: GenreDef = GenreDef {
         dense: ("bass_oct", "tri_arp"),
         fill: 0.5,
         accent_scale: 0.8,
+        // 区切りのフィル: 推測: タムは足さない (同時に鳴る声の数の決まり)
+        fills: &[
+            ("fill", 0.5),
+            ("fill_cut", 0.5),
+            ("fill_1", 0.4),
+            ("fill_2", 0.2),
+            ("fill_332", 0.4),
+        ],
         accents: &[("8th", 0.4), ("332", 0.3), ("stop", 0.3)],
         // 2A03 の 3 声のドラムの型 (`chip_section`)
         drums: None,

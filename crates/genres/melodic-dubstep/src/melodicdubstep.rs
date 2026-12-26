@@ -145,6 +145,15 @@ pub const DEF: GenreDef = GenreDef {
         fill: 0.0,
         // ダブステップ: ハーフタイムの中のフィル (melodicdubstep::half_time は変えた小節をそのまま残す)
         accent_scale: 0.8,
+        // 区切りのフィル: 推測
+        fills: &[
+            ("fill", 0.4),
+            ("fill_cut", 0.4),
+            ("fill_snt", 0.2),
+            ("fill_1", 0.4),
+            ("fill_2", 0.3),
+            ("fill_332", 0.3),
+        ],
         accents: &[("stop", 0.35), ("332", 0.35), ("half332", 0.3)],
         // ハーフタイム・ジャングルの要素を曲ごとに選ぶ (`melodicdubstep::half_time`・`jungle`)
         drums: None,

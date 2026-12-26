@@ -11,7 +11,7 @@ gtr2 b0bc2080e937df3a
 gtr_lead 1bcce91ee3c1126a
 hat 1da067f808d0451d
 impact 3e3c7300b2665c83
-kick debac52f0db426ba
+kick 52344a9d94d7898a
 lead b567a3b14055b42d
 lead2 24352c9e8abb1e03
 lead_air d1debcc471dfb663
@@ -20,7 +20,7 @@ lead_oct 960ce80655bbfea1
 lead_pluck 7151a1479fb7be29
 lead_sub 4517136ca2278020
 lead_wide 540d0c57bfa81a19
-master d22700a02af8f50a
+master 5716d6bb8d50f0a4
 ohat ffe693f242fabde4
 orch 78a9452f11629d7a
 orch_air 9ec67ecf16e20893
@@ -38,9 +38,9 @@ rev_clap 9eda6c9330999e9d
 rev_crash a47351520c58fef3
 riff 534cdb1db69b33ab
 riser 0285dee6c796c364
-snare 50d33baaf4c8d85f
+snare d372d1c3c7fa1f76
 str 7b0796e39fc6ad65
-toms 649a1b6d8333371f
+toms 6954b009efbec0eb
 verb_hall 4fbdcadfcd763c01
 verb_room 14c2c466cb5c5f2a
 vox e84aa16b17da0b74

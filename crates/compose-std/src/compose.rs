@@ -11,6 +11,7 @@
 
 pub mod backing;
 pub mod ending;
+pub mod fills;
 pub mod fingerprint;
 pub mod form;
 pub mod genre;
@@ -551,6 +552,8 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     sound::stereo(&mut b, &plan);
     sound::balance(&mut b, &plan);
     sound::groove(&mut b, &plan);
+    // 区切りのフィルの型 (専用の乱数。音作りの後に掛けて、ほかの抽選とトラックの並びを変えない)
+    fills::vary(&mut b, &plan);
     form::gaps(&mut b, &plan);
     // ダブステップのドロップのベースを主役にする場面など (ギャップの入力ゲインの後。`Hooks::mixed`)
     if let Some(f) = genre.hooks.mixed {
@@ -5143,6 +5146,29 @@ fn extend_holds(clips: &mut BTreeMap<String, Clip>, ps: &mut Vec<Placement>) {
     }
 }
 
+/// clip の中の音の (トークンの番号, 頭からの拍)。タイで続く音は除く
+fn clip_notes(c: &Clip) -> Vec<(usize, f64)> {
+    use crate::score::Token;
+    let (mut b, mut tied, mut v) = (-c.pickup, false, vec![]);
+    for (i, t) in c.notes.iter().flat_map(|n| &n.0).enumerate() {
+        match t {
+            Token::Note { dur, tie, .. } => {
+                if !tied {
+                    v.push((i, b));
+                }
+                b += dur;
+                tied = *tie;
+            }
+            Token::Rest { dur } => {
+                b += dur;
+                tied = false;
+            }
+            Token::Bar => {}
+        }
+    }
+    v
+}
+
 pub struct Builder {
     pub clips: BTreeMap<String, Clip>,
     pub tracks: Vec<Track>,
@@ -5419,50 +5445,46 @@ impl Builder {
     }
 
     /// `track` で名前が `over` で始まる clip の音と同じ時刻に始まる、ほかの clip の音を休符にする (同じ音が 2 つ重なって
-    /// その打点だけ大きくならないように)。該当する繰り返しだけ clip を複製して割る。乱数は使わない
+    /// その打点だけ大きくならないように)
     fn yield_to(&mut self, track: &str, over: &str) {
-        use crate::score::Token;
         let tick = |b: f64| (b * 960.0).round() as i64;
-        // clip の中の音の (トークンの番号, 頭からの拍)。タイで続く音は除く
-        let notes = |c: &Clip| {
-            let (mut b, mut tied, mut v) = (-c.pickup, false, vec![]);
-            for (i, t) in c.notes.iter().flat_map(|n| &n.0).enumerate() {
-                match t {
-                    Token::Note { dur, tie, .. } => {
-                        if !tied {
-                            v.push((i, b));
-                        }
-                        b += dur;
-                        tied = *tie;
-                    }
-                    Token::Rest { dur } => {
-                        b += dur;
-                        tied = false;
-                    }
-                    Token::Bar => {}
-                }
-            }
-            v
-        };
-        let Some(ti) = self.tracks.iter().position(|t| t.name == track) else {
+        let Some(t) = self.tracks.iter().find(|t| t.name == track) else {
             return;
         };
-        let top = |p: &Placement| p.param.is_some() || p.clip.starts_with(over);
         let mut hits = std::collections::BTreeSet::new();
-        for p in self.tracks[ti]
+        for p in t
             .clips
             .iter()
-            .filter(|p| p.param.is_none() && top(p))
+            .filter(|p| p.param.is_none() && p.clip.starts_with(over))
         {
             let c = &self.clips[&p.clip];
             for k in 0..p.loops {
                 let at = beat_of(p.at) + k as f64 * c.body_len();
-                hits.extend(notes(c).iter().map(|x| tick(at + x.1)));
+                hits.extend(clip_notes(c).iter().map(|x| tick(at + x.1)));
             }
         }
-        if hits.is_empty() {
-            return;
+        if !hits.is_empty() {
+            self.rest_at(
+                track,
+                |p| p.clip.starts_with(over),
+                |t| hits.contains(&tick(t)),
+            );
         }
+    }
+
+    /// `track` の音のうち、始まる時刻 (曲頭からの拍) が `hit` に当たるものを休符にする (`keep` の配置は触らない)。
+    /// 該当する繰り返しだけ clip を複製して割る。乱数は使わない
+    fn rest_at(
+        &mut self,
+        track: &str,
+        keep: impl Fn(&Placement) -> bool,
+        hit: impl Fn(f64) -> bool,
+    ) {
+        use crate::score::Token;
+        let Some(ti) = self.tracks.iter().position(|t| t.name == track) else {
+            return;
+        };
+        let top = |p: &Placement| p.param.is_some() || keep(p);
         let mut out: Vec<Placement> = vec![];
         for p in std::mem::take(&mut self.tracks[ti].clips) {
             if top(&p) {
@@ -5470,16 +5492,12 @@ impl Builder {
                 continue;
             }
             let c = self.clips[&p.clip].clone();
-            let (body, ns) = (c.body_len(), notes(&c));
+            let (body, ns) = (c.body_len(), clip_notes(&c));
             // 直前の繰り返しと同じ clip なら 1 つの配置にまとめる
             let start = out.len();
             for k in 0..p.loops {
                 let at = beat_of(p.at) + k as f64 * body;
-                let rest: Vec<usize> = ns
-                    .iter()
-                    .filter(|x| hits.contains(&tick(at + x.1)))
-                    .map(|x| x.0)
-                    .collect();
+                let rest: Vec<usize> = ns.iter().filter(|x| hit(at + x.1)).map(|x| x.0).collect();
                 let mut clip = p.clip.clone();
                 if !rest.is_empty() {
                     for i in &rest {

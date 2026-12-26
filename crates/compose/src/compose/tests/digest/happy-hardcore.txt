@@ -14,7 +14,7 @@ gap_snare 28e3c0ba66d16d77
 hat abb5ac0b6bcefadd
 impact 50381b720ab3a296
 keys 409891ef9b0cb9bb
-kick 9ffd4c8d7df0326f
+kick 216ba162d3f685fa
 lead 8c2046c7fed9d652
 lead2 73f3974d9f94a14b
 master a5e51fa630aa4f74
@@ -28,7 +28,7 @@ rev_crash 94fb762f1c362094
 rev_kick 1034382b2d5e628a
 riser d08896d5fdbfbda9
 riser_short fb64de64fa1cd057
-snare 24f4ae2108a2593b
+snare bb35073dd56ea036
 stab 1e955dc27f845c1c
 subdrop e6db485c220a00c3
 uplift cf31f10e2af8f153

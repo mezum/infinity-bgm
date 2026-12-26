@@ -159,6 +159,15 @@ pub const DEF: GenreDef = GenreDef {
         dense: ("bass_disco_slap", "bass_disco"),
         fill: 0.5,
         accent_scale: 1.0,
+        // 区切りのフィル: 高い方から下りるタム [F3]。軽い型は推測。キックは抜かない (サビは全部の拍にキック) (docs/structure.md 3.16)
+        fills: &[
+            ("fill", 0.2),
+            ("fill_snt", 0.25),
+            ("fill_tom", 0.35),
+            ("fill_1", 0.4),
+            ("fill_2", 0.3),
+            ("fill_332", 0.3),
+        ],
         accents: &[
             ("332", 0.3),
             ("8th", 0.3),

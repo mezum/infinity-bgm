@@ -263,7 +263,8 @@ fn chiptune_beats() {
                             && !pl.clip.starts_with("acc_")
                             && pl.clip != "four_stop"
                     })
-                    .map(|pl| pl.clip.as_str())
+                    // フィルでキックを抜いた小節 (`fill_cut`) は、元の型の名前に `_y<番号>` が付く
+                    .map(|pl| pl.clip.split("_y").next().unwrap())
             })
             .collect();
         if !theme.contains("four") {

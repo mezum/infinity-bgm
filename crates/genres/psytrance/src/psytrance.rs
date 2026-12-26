@@ -133,6 +133,13 @@ pub const DEF: GenreDef = GenreDef {
         fill: 0.3,
         // テクノ・サイケデリックトランスは 4 つ打ちを崩さない (リズムの変化は控えめ)
         accent_scale: 0.5,
+        // 区切りのフィル: 推測: タムは使わず、キックも抜かない (山は全部の拍にキック)
+        fills: &[
+            ("fill", 0.4),
+            ("fill_1", 0.4),
+            ("fill_2", 0.3),
+            ("fill_332", 0.3),
+        ],
         accents: &[("stop", 0.5), ("8th", 0.3), ("332", 0.2)],
         // ドロップのキックの間の 8 分裏のオープンハットが型 (Bonedo)。パーカッションは Kit で選ぶ
         drums: Some([HAT16, HAT8, CLAP, OFF, KEEP]),

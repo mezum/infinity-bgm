@@ -108,6 +108,14 @@ pub const DEF: GenreDef = GenreDef {
         dense: (ACID_BASS2, ACID_BASS),
         fill: 0.0,
         accent_scale: 0.5,
+        // 区切りのフィル: 初期のハウスの 16 分のスネア [F1] とキック抜き [F2]。軽い型は推測 (docs/structure.md 3.16)
+        fills: &[
+            ("fill", 0.4),
+            ("fill_cut", 0.6),
+            ("fill_1", 0.4),
+            ("fill_2", 0.3),
+            ("fill_332", 0.3),
+        ],
         accents: &[("stop", 0.45), ("half332", 0.35), ("332", 0.2)],
         drums: Some([HAT16, HAT8, CLAP, OFF, KEEP]),
         // セットアップ (曲頭の 8 小節) は 303 の音色で簡素なリズムを主音だけ (`BASS` の表の型)

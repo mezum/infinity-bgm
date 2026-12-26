@@ -11,11 +11,11 @@ fall_short 666b6fec8fde5c19
 hat c7fa2d3ad6b4dbc0
 impact 49b77bfae623e63b
 keys 1bb6527f1cd3fe35
-kick e987b85a19ed4261
+kick 61e7aa6ffd8e5565
 kick_sc 6cc23a3996684934
 lead 54b4e00ef1935e84
 lead2 0824f1817cd8f292
-master 3a174b0a7df89e64
+master 9fa106ca170b6a34
 ohat fa8fd319c03df57f
 pad 1591fb2a5a725cb6
 perc 81dd5991bfd34cfe
@@ -25,6 +25,7 @@ rev_kick 4e02907c567c7e8c
 rim 1e72c6e4e3e29bae
 riser_short caa132839d64278b
 shaker fbde7fa4499c1fba
-snare 728bd68ef9742d23
+snare 7817ec4df3a3169b
+toms 8b00c55749a6f4e7
 verb_hall 8569be7f3bb48534
 verb_room 2cf15c1d6fec533e
