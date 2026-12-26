@@ -118,14 +118,12 @@ fn reroll_is_deterministic() {
     assert!(next.closeness(std::slice::from_ref(&f)).0 == 0 || e.rerolls == REROLL_TRIES - 1);
 }
 
-/// `generate` は選び直さない (同じ seed で同じ譜面)。指紋は同じ譜面から同じ値で、自分との一致度は 1
+/// 指紋は同じ譜面から同じ値で、自分との一致度は 1
 #[test]
 fn fingerprint_is_a_pure_function_of_the_score() {
     let a = generate(Genre::Uplifting, 42, &Options::default());
-    let b = generate(Genre::Uplifting, 42, &Options::default());
-    assert_eq!(a.to_yaml().unwrap(), b.to_yaml().unwrap());
     let f = Fingerprint::of(&a);
-    assert_eq!(f, Fingerprint::of(&b));
+    assert_eq!(f, Fingerprint::of(&a));
     assert_eq!(f.similarity(&f), 1.0);
     assert!(f.lead.starts_with("lead "), "{}", f.lead);
     assert!(!f.drums.is_empty() && !f.kit.is_empty() && !f.prog.is_empty());

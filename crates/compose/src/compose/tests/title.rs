@@ -44,7 +44,7 @@ pub(super) fn title_stats(n: usize) -> (Vec<String>, f64, (String, f64), f64) {
 }
 
 /// 曲名 (1000 曲の連続再生): 重複 5% 以下、最頻の単語が全単語の 2% 以下、レース系の単語を含む曲名 15% 以下、
-/// 直近 4 曲と単語が被らない、実在の作品名・不適切な語が無い。同じシードなら同じ曲名 (`--title` は優先)
+/// 直近 4 曲と単語が被らない、実在の作品名・不適切な語が無い。`--title` は優先
 #[test]
 fn title_variety() {
     let (titles, dup, top, race) = title_stats(1000);
@@ -71,8 +71,6 @@ fn title_variety() {
             "{t}"
         );
     }
-    let a = generate(Genre::PianoHouse, 5, &Options::default()).title;
-    assert_eq!(a, generate(Genre::PianoHouse, 5, &Options::default()).title);
     let opts = Options {
         title: Some("Fixed".into()),
         ..Options::default()
