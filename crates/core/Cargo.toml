@@ -46,7 +46,7 @@ fx-width = { path = "../../plugins-src/builtin/width", optional = true }
 
 # WASM のプラグインのランタイム (docs/plugins.md 4.1.26。組み込みの WASM はリポジトリの plugins/builtin/{名前}/)。wasm32 ではコンパイルできないので外す
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-wasmtime = { version = "51", default-features = false, features = ["cranelift", "runtime", "std"] }
+wasmtime = { version = "52", default-features = false, features = ["cranelift", "runtime", "std"] }
 
 [dev-dependencies]
 # 組み込みの WASM (エフェクト 17 種・シンセ・ドラム) とネイティブの定義を比べるテスト用 (本体は WASM のものだけを使う)
