@@ -4715,7 +4715,9 @@ fn dance_section(b: &mut Builder, p: &Plan, s: &Sec, next: Option<Part>, rng: &m
                 f(b, p, s, cb);
             } else {
                 b.put("chords", k.chords, a, n);
-                b.put("pad", pad, a, n);
+                if g.family == Family::Euro {
+                    b.put("pad", pad, a, n);
+                }
                 if cb != Some(a) {
                     b.hold("pad", "filter.cutoff", a, 4000.0);
                 }

@@ -2708,6 +2708,27 @@ pub fn balance(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// `track` の `bar` 小節頭で効いている音量 (それまでの最後の volume の hold。無ければトラックの音量)
+pub fn vol_at(b: &Builder, track: &str, bar: u32) -> Option<f32> {
+    let t = b.tracks.iter().find(|t| t.name == track)?;
+    let v = t
+        .clips
+        .iter()
+        .filter(|c| c.param.as_deref() == Some("volume") && c.at.bar <= bar && c.at.beat == 1.0)
+        .max_by_key(|c| c.at.bar)
+        .and_then(|c| b.clips[&c.clip].env.as_ref().map(|e| e.0[0].1));
+    Some(v.unwrap_or(t.volume))
+}
+
+/// `track` の `from` 〜 `to` 小節の音量を、効いている値の `gain` 倍にする ([`balance`] の後、`Hooks::mixed` で)
+pub fn gain_bars(b: &mut Builder, track: &str, from: u32, to: u32, gain: f32) {
+    let (Some(v), Some(after)) = (vol_at(b, track, from), vol_at(b, track, to)) else {
+        return;
+    };
+    b.hold(track, "volume", from, (v * gain * 1e4).round() / 1e4);
+    b.hold(track, "volume", to, after);
+}
+
 // ---------------------------------------------------------------------------
 // ステレオの配置 (docs/sound_design.md「ステレオの広がり」)
 // ---------------------------------------------------------------------------

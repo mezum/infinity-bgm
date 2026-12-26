@@ -13,7 +13,7 @@ use super::{
 };
 use crate::compose::backing::turn_riff;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{delay, duck, fx, sidechain, synth};
+use crate::compose::sound::{delay, duck, fx, gain_bars, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
@@ -725,10 +725,24 @@ fn verse(b: &mut Builder, p: &Plan, s: &Sec) {
 /// ドロップ: スタブはセクションの頭から (1 小節に 1 発)。山の 8 小節 (メロディの最高音のブロック) だけ薄いパッドを足す (`Hooks::drop`)
 fn drop(b: &mut Builder, p: &Plan, s: &Sec, cb: Option<u32>) {
     b.put("chords", p.kit.chords, s.at, s.bars);
-    if let Some(c) = cb {
-        b.put("pad", "pad", c, (c + 8).min(s.end()) - c);
+    // 後半は `arranged` が残す `pad7` が鳴っている (山が後半なら足さず、`mixed` が音量を上げる)
+    let half = kept_pad(s);
+    if let Some(c) = cb.filter(|&c| c < half) {
+        b.put("pad", "pad", c, (c + 8).min(half) - c);
     }
 }
+
+/// ドロップで [`arranged`] が共通の編曲のパッド (`pad7`) を残す最初の小節 (残さないドロップは終わり)
+fn kept_pad(s: &Sec) -> u32 {
+    if s.bars >= 16 {
+        s.at + s.bars / 2
+    } else {
+        s.end()
+    }
+}
+
+/// 後半に来た山の 8 小節のパッドの音量の倍率 (和音を 2 つ重ねて鳴らしていた頃の大きさに揃えた)
+const PEAK_PAD: f32 = 1.24;
 
 /// リフの出だしの度数の重み ([`turn_riff`]。型の中の度数だけ。配分は推測)
 const HOOK_START: &[(i32, f64)] = &[(1, 0.4), (5, 0.2), (7, 0.1), (8, 0.3)];
@@ -812,6 +826,20 @@ fn drop_hook(b: &mut Builder, p: &Plan) {
 /// パーカッション・シェイカーを前に出す (左右に振ってある打楽器が主役の一つ。和音・パッドが少ないぶんの広がりにもなる)
 /// (`Hooks::mixed`)
 fn mixed(b: &mut Builder, p: &Plan) {
+    for s in p
+        .secs
+        .iter()
+        .filter(|s| matches!(s.part, Part::Drop | Part::Riff))
+    {
+        let Some(&peak) = p.peaks.get(&s.at) else {
+            continue;
+        };
+        let c = s.at + (peak - s.at) / 8 * 8;
+        let (from, to) = (c.max(kept_pad(s)), (c + 8).min(s.end()));
+        if from < to {
+            gain_bars(b, "pad", from, to, PEAK_PAD);
+        }
+    }
     drop_hook(b, p);
     // イントロのパーカッション (構成の雛形の表: 型 1 のビルド・グルーヴは打楽器を少しずつ足す形で後半から、型 2 のパーカッション・
     // インは「細かいパーカッション」で頭から)。ドラムから積む入りは共通の編曲がパーカッションを頭から置く
