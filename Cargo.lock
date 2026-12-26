@@ -1159,7 +1159,6 @@ version = "0.1.0"
 dependencies = [
  "ibgm-compose-std",
  "ibgm-core",
- "serde-saphyr",
 ]
 
 [[package]]
@@ -1497,7 +1496,6 @@ dependencies = [
  "genre-uplifting",
  "ibgm-compose-std",
  "ibgm-core",
- "ibgm-sdk",
  "serde",
  "serde-saphyr",
 ]

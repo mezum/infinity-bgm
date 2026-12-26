@@ -493,7 +493,7 @@ cargo xtask web          # target/web-player/ にコピーすべきファイル�
 
 ### 16.5 確かめたこと・確かめていないこと
 
-- node (`node apps/web-player/check.mjs`): import 0 個、全ジャンルの一覧、j-core を作曲 → 描画 → `Dj` で鳴らして NaN なし・無音でない、
+- node (`node apps/web-player/check.mjs`): import 0 個、読み込みが終わる前の操作が捨てられないこと、全ジャンルの一覧、j-core を作曲 → 描画 → `Dj` で鳴らして NaN なし・無音でない、
   波形と目盛りが取れる、シークで位置が進む、スキップで 2 曲目へ繋がる。
 - Chrome (macOS、最新版、手元の静的サーバーでサブディレクトリに置いて): コンソールにエラーなし、再生で鳴り始め、AudioWorklet の不足 (アンダーラン) 0、
   2 デッキの波形が描かれる、A の全体波形のクリックでシーク、ジャンルの選択が localStorage に残る、スキップで次の曲へ繋がる (エコーアウト。繋ぎの間も B の波形・「つなぎ: … 進行中」が出る)。
