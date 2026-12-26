@@ -1050,7 +1050,7 @@ fn bass_slide() -> Instrument {
 fn finish(s: &mut Draft, p: &Plan) {
     sabi_heights(s, p);
     crate::compose::transition::drop_orch_call_rubs(s);
-    orch_layers(s);
+    orch_layers(s, p.seed);
     crate::compose::sound::oversample_leads(s);
     for t in s.tracks.iter_mut().filter(|t| t.name == "lead_air") {
         for f in &mut t.fx {
@@ -1209,8 +1209,10 @@ type Keep = fn(usize, i32) -> bool;
 
 /// オケヒの層 (docs/genres/eurobeat.md 7 章)。`orch` (中域の核) の打をそのまま写し、和音から層ごとに残す音を選ぶ (`Keep`)。
 /// 和音は `[1, 1 5 8 10]` を芯ごと 1 オクターブ下げたもので、C なら C2 / C3 G3 C4 E4。役割は 4 つ:
-/// 1 低域の押し出し (`orch_low`)、2 中域の核 (`orch` と `orch_tp`)、3 高域のきらびやかさ (`orch_hi`)、4 頭の金属的な打撃 (`orch_air`)
-const ORCH_LAYERS: [(lead_layers::Layer, Keep); 4] = [
+/// 1 低域の押し出し (`orch_low`)、2 中域の核 (`orch` と `orch_tp`)、3 高域のきらびやかさ (`orch_hi`)、4 頭の金属的な打撃 (`orch_air`)。
+/// 最後の数は発音を 1 発ごとに前後へずらす幅 (± ms。奏者の入りのばらつき)。芯は動かさず (残響を切る鍵・サイドチェインの基準)、
+/// 頭の打撃は芯にそろえ、低域はキックと離れないよう小さく
+const ORCH_LAYERS: [(lead_layers::Layer, Keep, f64); 4] = [
     // 1 低域: 根音と 5 度を 1 オクターブ下に (C2・G2。C1 は 60 Hz より下で切れ、ピッチの落ちのあとに音が抜けて短く聞こえる)。
     // 軽くデチューンした鋸波 + 同じ高さのサイン + 半分の量のサブ (C1・G1)、ピッチが上から一瞬で落ちる
     (
@@ -1223,6 +1225,7 @@ const ORCH_LAYERS: [(lead_layers::Layer, Keep); 4] = [
             later: false,
         },
         |i, d| i >= 1 && matches!(d, 1 | 5),
+        3.0,
     ),
     // 2 中域の核 (芯に重ねる): 根音を 1・2 オクターブ上に (C4・C5)。デチューンなし・中央の鋸波 + 薄いパルスで芯のある金管
     (
@@ -1235,6 +1238,7 @@ const ORCH_LAYERS: [(lead_layers::Layer, Keep); 4] = [
             later: false,
         },
         |i, d| i == 1 || d == 8,
+        10.0,
     ),
     // 3 高域: 根音・5 度・8 度を 2 オクターブ上に (C5・G5・C6)。強くデチューンした鋸波 × 8 を左右いっぱいに
     (
@@ -1247,6 +1251,7 @@ const ORCH_LAYERS: [(lead_layers::Layer, Keep); 4] = [
             later: false,
         },
         |i, d| i >= 1 && matches!(d, 1 | 5 | 8),
+        10.0,
     ),
     // 4 頭の打撃: 音程の聞こえない FM の金属音 + ノイズを 4〜10 kHz に集めた短い一撃 (1 音だけ)
     (
@@ -1260,6 +1265,7 @@ const ORCH_LAYERS: [(lead_layers::Layer, Keep); 4] = [
             later: false,
         },
         |i, _| i == 1,
+        0.0,
     ),
 ];
 
@@ -1336,9 +1342,12 @@ const ORCH_VERB: (&str, f32) = ("orch_verb", 0.18);
 /// 残響を切るまでの拍 (打の頭から)。無音のトラック `orch_gate` をこれだけ遅らせて置き、残響のバスの duck を掛ける
 const ORCH_GATE: f64 = 0.75;
 
-/// `orch` の打を層のトラックに写す (譜面にした後。半音のぶつかりを抜いた後の和音から選ぶ)
-fn orch_layers(s: &mut Draft) {
-    use crate::score::{Pitch, Token};
+/// ギャップで閉じた入力が、次の小節の頭より早く開く拍 (`form` のギャップ)。これより早い音は頭が欠ける
+const GAP_OPEN: f64 = 0.02;
+
+/// `orch` の打を層のトラックに写し、層ごと・1 発ごとに発音をずらす (譜面にした後。半音のぶつかりを抜いた後の和音から選ぶ)
+fn orch_layers(s: &mut Draft, seed: u64) {
+    use crate::score::{Pitch, Placement, Pos, Token};
     let Some(orch) = s.tracks.iter_mut().find(|t| t.name == "orch") else {
         return;
     };
@@ -1380,7 +1389,10 @@ fn orch_layers(s: &mut Draft) {
     orch.clips
         .retain(|p| p.param.as_deref().is_none_or(|x| !x.starts_with("fx.")));
     let orch = orch.clone();
-    for (l, keep) in &ORCH_LAYERS {
+    let mut rng = Rng::new(seed, "orch_spread");
+    // テンポは曲で 1 つ。拍は 1/4096 に丸める (拍の和に誤差を出さない)
+    let beats = |ms: f64| (ms / 60_000.0 * s.tempo[0].bpm * 4096.0).trunc() / 4096.0;
+    for (l, keep, spread) in &ORCH_LAYERS {
         let mut t = lead_layers::layer_track(&orch, l, orch.volume);
         // 層ごとの帯域 (チェーンは芯の写しなので EQ だけ替える)
         for f in &mut t.fx {
@@ -1406,10 +1418,42 @@ fn orch_layers(s: &mut Draft) {
                 .filter(|p| p.param.as_deref() == Some("input"))
                 .cloned(),
         );
-        for mut pl in orch.clips.iter().filter(|p| p.param.is_none()).cloned() {
-            let name = format!("{}_{}", pl.clip, l.track);
+        let hits = orch.clips.iter().filter(|p| p.param.is_none()).cloned();
+        for (n, mut pl) in hits.enumerate() {
+            let name = format!("{}_{}_{n}", pl.clip, l.track);
             let mut c = s.clips[&pl.clip].clone();
-            for tok in c.notes.iter_mut().flat_map(|q| q.0.iter_mut()) {
+            // 配置の頭の音を早められる限度 (拍): 曲の頭より前へは出さず、ギャップの直後は入力が開いてから
+            let gap =
+                |p: &Placement| p.param.as_deref() == Some("input") && p.at.bar + 1 == pl.at.bar;
+            let early = match pl.at {
+                Pos::START => 0.0,
+                _ if orch.clips.iter().any(gap) => GAP_OPEN,
+                _ => 1.0,
+            };
+            let q = &mut c.notes.as_mut().expect("オケヒの clip はノート列").0;
+            // 小節線は演奏に影響しない。前の音・休符がすぐ前に来るよう外す
+            q.retain(|t| !matches!(t, Token::Bar));
+            let mut head = 0.0;
+            for i in 0..q.len() {
+                if let Token::Note { dur, .. } = &mut q[i] {
+                    // 音の終わりは動かさず、前の音・休符を同じだけ伸び縮みさせる
+                    let d = beats(spread * (2.0 * rng.f() - 1.0));
+                    let d = if i == 0 { d.max(-early) } else { d };
+                    *dur -= d;
+                    match i.checked_sub(1).map(|k| &mut q[k]) {
+                        Some(Token::Note { dur, .. } | Token::Rest { dur }) => *dur += d,
+                        _ => head = d,
+                    }
+                }
+            }
+            if head > 0.0 {
+                q.insert(0, Token::Rest { dur: head });
+            } else if head < 0.0 {
+                c.pickup = -head;
+            }
+            // 早めた音も、変わり目の後の和音・キーで鳴らす
+            pl.ahead = 1.0 / 16.0;
+            for tok in q.iter_mut() {
                 if let Token::Note { pitches, dur, .. } = tok {
                     let mut i = 0;
                     pitches.retain(|p| {
@@ -1449,7 +1493,7 @@ fn orch_layers(s: &mut Draft) {
     }
     s.tracks.push(gate);
     let layers: Vec<String> = std::iter::once("orch")
-        .chain(ORCH_LAYERS.iter().map(|(l, _)| l.track))
+        .chain(ORCH_LAYERS.iter().map(|(l, ..)| l.track))
         .filter(|t| *t != "orch_low")
         .map(String::from)
         .collect();

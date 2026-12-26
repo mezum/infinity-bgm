@@ -23,12 +23,12 @@ lead_wide 540d0c57bfa81a19
 master 5716d6bb8d50f0a4
 ohat ffe693f242fabde4
 orch 78a9452f11629d7a
-orch_air 9ec67ecf16e20893
+orch_air 8e11111116921bba
 orch_bus f6d7caed21327ecd
 orch_gate 7c1c9d87c35a8e90
-orch_hi c9d52facebba2820
-orch_low b9f826eff55ae23b
-orch_tp ba7b27518338a363
+orch_hi ae382aa5280db8f0
+orch_low 6578f7229b5bbaec
+orch_tp a0db8748f198024a
 orch_verb f817c3c84e6900a8
 pad 8722caef9eb4352f
 pad2 3a69f5d198545c6d

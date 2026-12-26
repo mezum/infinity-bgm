@@ -143,8 +143,11 @@ fn euro_orch_layers() {
             t.clips.retain(|p| p.at.bar == bar && p.param.is_none());
         }
         (s.master.fx, s.master.clips) = (vec![], vec![]);
+        // マスターのリミッタに当てない (当たると大きさの前後が比べられない)
+        s.master.volume = 0.25;
         let pcm = crate::render(&s).unwrap().pcm;
-        let st = ((bar - 1) as f64 * 4.0 * 60.0 / s.tempo[0].bpm * 48_000.0) as usize;
+        // 小節の頭の 20 ms 前から (層は頭より最大 10 ms 早く鳴る)
+        let st = ((bar - 1) as f64 * 4.0 * 60.0 / s.tempo[0].bpm * 48_000.0) as usize - 960;
         let mono: Vec<f32> = pcm
             .chunks(2)
             .skip(st)
@@ -163,7 +166,14 @@ fn euro_orch_layers() {
         let metal = 10.0
             * ((e(&lowpass(head, 10_000.0)) - e(&lowpass(head, 4000.0))).max(1e-12) / e(head))
                 .log10();
-        println!("seed {seed}: <200 Hz {low:.1} dB / 頭 4〜10 kHz {metal:.1} dB");
+        let db = |x: &[f32]| 10.0 * (e(x) / x.len() as f64).log10();
+        println!(
+            "seed {seed}: <200 Hz {low:.1} dB / 頭 4〜10 kHz {metal:.1} dB / 頭 30 ms {:.1} dB / ピーク {:.1} dB / RMS {:.1} dB / 立ち上がり {} ms",
+            db(head),
+            20.0 * mono.iter().fold(0f32, |a, v| a.max(v.abs())).log10(),
+            db(&mono),
+            hit_feats(&pcm[st * 2..]).attack_ms
+        );
         if low < -9.0 {
             bad.push(format!("seed {seed}: <200 Hz {low:.1} dB"));
         }
@@ -172,6 +182,67 @@ fn euro_orch_layers() {
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// オケヒの層の発音のずれ (`eurobeat::ORCH_LAYERS`): 層の打は芯の打のそばで同じ和音を鳴らし、ずれは中域・高域が ±10 ms、
+/// 低域が ±3 ms、頭の打撃は 0。同じずれが続かず、曲の頭より前に出ず、同じ seed で同じ
+#[test]
+fn euro_orch_spread() {
+    // (拍, 鳴る音)。`chord_hits` は 2 音以上だけなので、1 音の打は `expand` で足す
+    let onsets = |s: &Score, t: &str| -> Vec<(f64, Vec<i32>)> {
+        let mut v: Vec<_> = stats::chord_hits(s, t)
+            .into_iter()
+            .map(|(b, _, v)| (b, v))
+            .collect();
+        for e in stats::expand(s, t) {
+            if v.iter().all(|x| x.0 != e.beat) {
+                v.push((e.beat, vec![e.midi]));
+            }
+        }
+        v.sort_by(|x, y| x.0.total_cmp(&y.0));
+        v
+    };
+    for seed in 1..=20 {
+        let song = || generate(Genre::Eurobeat, seed, &Options::default());
+        let (s, again) = (song(), song());
+        let ms = 60_000.0 / s.tempo[0].bpm;
+        let core = onsets(&s, "orch");
+        for (name, max) in [
+            ("orch_low", 3.0),
+            ("orch_tp", 10.0),
+            ("orch_hi", 10.0),
+            ("orch_air", 0.0),
+        ] {
+            let l = onsets(&s, name);
+            assert_eq!(l, onsets(&again, name), "seed {seed} {name}");
+            let d: Vec<f64> = l
+                .iter()
+                .map(|(b, v)| {
+                    // いちばん近い芯の打。層の音は芯の和音の音 (オクターブ違い)
+                    let c = core
+                        .iter()
+                        .min_by(|x, y| (x.0 - b).abs().total_cmp(&(y.0 - b).abs()))
+                        .unwrap();
+                    assert!(
+                        v.iter()
+                            .all(|n| c.1.iter().any(|m| (n - m).rem_euclid(12) == 0)),
+                        "seed {seed} {name}: {b} 拍の和音が芯と違う"
+                    );
+                    assert!(*b >= 0.0);
+                    (b - c.0) * ms
+                })
+                .collect();
+            assert!(
+                d.iter().all(|x| x.abs() <= max + 1e-6),
+                "seed {seed} {name}: {d:?}"
+            );
+            if max > 0.0 && d.len() > 1 {
+                let same = d.windows(2).filter(|w| w[0] == w[1]).count();
+                assert!(same * 10 <= d.len(), "seed {seed} {name}: {d:?}");
+                assert!(d.iter().any(|x| *x > 0.0) && d.iter().any(|x| *x < 0.0));
+            }
+        }
+    }
 }
 
 /// サビ・リフの 4 小節ごとのオケヒの合いの手 (`transition::orch_calls`。docs/sound_design.md「オーケストラヒット」) の 30 曲:
