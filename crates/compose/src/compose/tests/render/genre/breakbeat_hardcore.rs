@@ -39,14 +39,8 @@ fn breakbeat_hardcore_loudness() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// ベースの候補ごとの低域。定番のサインの値 (濁り -10〜-3 dB、ぶつかり -8〜-3 dB) を基に境目を置く
+/// ベースの候補ごとの低域: 濁り 0 dB 以下、頭のぶつかり -1 dB 以下 (定番のサインは濁り -10〜-3 dB、ぶつかり -8〜-3 dB)
 #[test]
 fn breakbeat_hardcore_bass_low_ends() {
-    super::jcore::bass_low_ends(
-        Genre::BreakbeatHardcore,
-        2,
-        4,
-        f64::MIN..=f64::MAX,
-        f64::MAX,
-    );
+    super::jcore::bass_low_ends(Genre::BreakbeatHardcore, 2, 4, f64::MIN..=0.0, -1.0);
 }

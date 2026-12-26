@@ -271,6 +271,8 @@ fn pump_report() {
                             });
                         }
                     }
+                    x.prune_buses();
+                    x.prune_buses();
                     let pcm = crate::render(&x).unwrap().pcm;
                     let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
                     if name == "bass" || name == "sub" {
@@ -596,141 +598,6 @@ fn euro_report() {
     println!("リフの音価: {}", pct(&r.riff_len));
     println!("サビの 16 分: {:.0}%", r.sabi16 * 100.0);
     println!("リード: {:?}", r.lead);
-}
-
-/// ユーロビートのリードの厚み (docs/sound_design.md「ユーロビートのリード」)。厚いリード (euro_thick_lead) の曲ごとに、
-/// lead トラックを従来のシンセリフ用 (euro_hyper_saw の曲の lead トラック: 音源・音量・チェーン) に差し替えた版と比べる。
-/// (1) 単体: チェーン込みで LEAD_PHRASE をソロ描画した厚みの指標、(2) 曲中: サビ (ドロップ) の小節での
-/// lead だけの RMS と曲全体の RMS の差、曲全体の RMS・peak・モノラル化での低下。
-/// `cargo test --release -- --ignored euro_lead_report --nocapture`
-#[test]
-#[ignore]
-fn euro_lead_report() {
-    let songs: Vec<Score> = SEEDS
-        .iter()
-        .copied()
-        .chain(100..110)
-        .map(|seed| generate(Genre::Eurobeat, seed, &Options::default()))
-        .collect();
-    let donor = songs
-        .iter()
-        .find(|s| preset_of(s, "lead").as_deref() == Some("EuroHyperSaw"))
-        .and_then(|s| s.tracks.iter().find(|t| t.name == "lead"))
-        .unwrap()
-        .clone();
-    let solo = |s: &Score| {
-        let mut t = s.tracks.iter().find(|t| t.name == "lead").unwrap().clone();
-        t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
-        t.pan = 0.0;
-        t.clips = vec![Placement {
-            clip: "c".into(),
-            at: Pos::START,
-            loops: 1,
-            transpose: 0,
-            octave: 0,
-            follow: Follow::None,
-            param: None,
-            ahead: 0.0,
-        }];
-        let mut x = one_score("{type: synth}", LEAD_PHRASE, 3);
-        x.tracks = vec![t];
-        x.prune_buses();
-        lead_feats(&crate::render(&x).unwrap().pcm)
-    };
-    // サビの小節での lead だけの RMS - 曲全体の RMS、曲全体の RMS・peak・モノラル化
-    let in_song = |s: &Score| {
-        let r = crate::render(s).unwrap();
-        let mut only = s.clone();
-        for t in only.tracks.iter_mut().filter(|t| t.name != "lead") {
-            t.volume = 0.0;
-            t.clips.retain(|c| c.param.as_deref() != Some("volume"));
-        }
-        let l = crate::render(&only).unwrap();
-        let fr = &r.meta.bars;
-        let (mut a, mut b, mut n) = (0f64, 0f64, 0usize);
-        for sec in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
-            let (i, e) = (
-                fr[sec.at as usize - 1] as usize * 2,
-                fr[(sec.at + sec.bars - 1) as usize] as usize * 2,
-            );
-            a += l.pcm[i..e].iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
-            b += r.pcm[i..e].iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
-            n += e - i;
-        }
-        let m = measure(&r.pcm);
-        let peak = 20.0 * r.pcm.iter().fold(0f32, |m, x| m.max(x.abs())).log10();
-        (10.0 * (a / b).log10(), m.rms_db, peak, m.mono_db, n)
-    };
-    println!(
-        "| seed | 版 | RMS | 胴 200–1k | 輝き 2–8k | 密度 Hz | 相関 | モノ化 | 立ち上がり ms | サビの lead − 全体 | 曲 RMS | peak | 曲のモノ化 |"
-    );
-    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
-    let rows: Vec<String> = std::thread::scope(|sc| {
-        let hs: Vec<_> = songs
-            .iter()
-            .filter(|s| preset_of(s, "lead").as_deref() == Some("EuroThickLead"))
-            .map(|s| {
-                let donor = donor.clone();
-                let solo = &solo;
-                let in_song = &in_song;
-                crate::test_jobs::spawn(sc, move || {
-                    let mut old = s.clone();
-                    let t = old.tracks.iter_mut().find(|t| t.name == "lead").unwrap();
-                    (t.inst, t.volume, t.fx) = (donor.inst, donor.volume, donor.fx);
-                    [("厚い", s), ("従来", &old)]
-                        .iter()
-                        .map(|(k, x)| {
-                            let f = solo(x);
-                            let (d, rms, pk, mono, _) = in_song(x);
-                            format!(
-                                "| {} | {k} | {:.1} | {:.1} | {:.1} | {:.0} | {:.2} | {:.2} | {:.0} | {d:.1} | {rms:.1} | {pk:.1} | {mono:.2} |",
-                                s.seed, f.rms, f.body, f.air, f.density, f.corr, f.mono_db, f.rise_ms
-                            )
-                        })
-                        .collect::<Vec<_>>()
-                        .join("\n")
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
-    for r in rows {
-        println!("{r}");
-    }
-    // 描画負荷: 最初の厚いリードの曲で、lead トラックだけ (サイドチェインを外す) の描画時間 (5 回の最小値) を
-    // 従来の lead と比べ、曲全体 (2 回の最小値) に対する増分を見積もる (機械の負荷で bench の壁時計が揺れるため)
-    let best = |s: &Score, n: usize| {
-        (0..n)
-            .map(|_| {
-                let t = std::time::Instant::now();
-                crate::render(s).unwrap();
-                t.elapsed().as_secs_f64()
-            })
-            .fold(f64::MAX, f64::min)
-    };
-    let s = songs
-        .iter()
-        .find(|s| preset_of(s, "lead").as_deref() == Some("EuroThickLead"))
-        .unwrap();
-    let lead_only = |s: &Score, inst: Option<&Track>| {
-        let mut x = s.clone();
-        x.tracks.retain(|t| t.name == "lead");
-        x.prune_buses();
-        let t = &mut x.tracks[0];
-        if let Some(d) = inst {
-            (t.inst, t.volume, t.fx) = (d.inst.clone(), d.volume, d.fx.clone());
-        }
-        t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
-        best(&x, 5)
-    };
-    let (new, old) = (lead_only(s, None), lead_only(s, Some(&donor)));
-    let full = best(s, 2);
-    println!(
-        "描画負荷 (seed {}): lead だけ 従来 {old:.2} 秒 → 厚い {new:.2} 秒 ({:.2} 倍)、曲全体 {full:.2} 秒 → 従来比 {:.3} 倍",
-        s.seed,
-        new / old,
-        full / (full - new + old)
-    );
 }
 
 /// 楽器系の音源の使い方: 25 曲 × ジャンルの使用数と、同じ役割の既存の音との音量差。
@@ -2899,5 +2766,48 @@ fn euro_melody_report() {
                 10.0 * (m[1] / o[1]).log10()
             );
         }
+    }
+}
+
+/// ステップ型 LFO の計測 (報告のみ): ジャンルごとに 40 曲で使った曲の割合・パートの内訳・掛けた区間の数、使った seed。
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored step_lfo_report --nocapture`
+#[test]
+#[ignore]
+fn step_lfo_report() {
+    for g in [
+        Genre::PeakTime,
+        Genre::Psytrance,
+        Genre::Uplifting,
+        Genre::ProgHouse,
+        Genre::DeepHouse,
+        Genre::NuDisco,
+    ] {
+        let mut parts = std::collections::BTreeMap::<String, usize>::new();
+        let mut used = vec![];
+        let (mut drops, mut builds) = (0, 0);
+        for seed in 1..=40 {
+            let s = generate(g, seed, &Options::default());
+            let u = step_use(&s);
+            if u.parts.is_empty() {
+                continue;
+            }
+            used.push(seed);
+            for x in u.parts {
+                *parts.entry(x).or_default() += 1;
+            }
+            for x in &s.sections {
+                use crate::score::SectionKind::*;
+                match x.kind {
+                    Drop => drops += 1,
+                    Build if (x.at - 1) * 2 >= s.bars => builds += 1,
+                    _ => {}
+                }
+            }
+        }
+        println!(
+            "{g:?}: {} / 40 ({:.2})  区間 ドロップ {drops}・後半のビルド {builds}  {parts:?}\n  seed {used:?}",
+            used.len(),
+            used.len() as f64 / 40.0
+        );
     }
 }

@@ -117,9 +117,11 @@ pub(super) fn mood_scores(songs: &[(i8, Genre, Vec<Score>)], m: i8, g: Option<Ge
 fn mood_levels_keep_limits() {
     let songs = mood_songs(12);
     let mut bad = vec![];
-    // 半音の衝突 (段階ごと): 全ジャンルの平均は 0.03 未満 (`harmony_variety_and_clashes` と同じ)。曲ごとに 0.12 を超える曲は、
+    // 半音の衝突 (段階ごと): 曲ごとの率の平均は `MAX_CLASH` 未満。曲ごとに 0.12 を超える曲は、
     // チップチューンの短調ではおまかせでも 1% ほどある (三角波のベースの経過音とリードの持続音。docs/metrics.md 6 章) ので、
-    // 段階ごとに 60 曲中 1 曲まで
+    // 段階ごとに 1 曲まで
+    const MAX_CLASH: f64 = 0.005;
+    let per = (heavy_genres().len() * 12) as f64; // 段階ごとの曲数
     let mut loud: BTreeMap<i8, (usize, f64)> = BTreeMap::new();
     for (m, g, v) in &songs {
         let id = format!("{} {g:?}", mood_label(Some(*m)));
@@ -178,7 +180,7 @@ fn mood_levels_keep_limits() {
                 bad.push(format!("{id}: 浮いた音 {}/{}", n.floating, n.total()));
             }
             let c = clashes(s).rate();
-            loud.entry(*m).or_default().1 += c / 60.0;
+            loud.entry(*m).or_default().1 += c / per;
             if c > 0.12 {
                 loud.entry(*m).or_default().0 += 1;
             }
@@ -215,7 +217,7 @@ fn mood_levels_keep_limits() {
             mood_label(Some(*m))
         );
         // 全ジャンルを合わせた数・割合の判定は、IBGM_GENRES で絞ったときは飛ばす (全体の重なりも下で飛ばす)
-        if all_heavy() && (*n > 1 || *avg >= 0.03) {
+        if all_heavy() && (*n > 1 || *avg >= MAX_CLASH) {
             bad.push(format!(
                 "{}: 半音の衝突 平均 {avg:.4}・0.12 を超える曲 {n}",
                 mood_label(Some(*m))
@@ -241,7 +243,7 @@ fn mood_levels_keep_limits() {
                 mean(w[0]),
                 mean(w[1])
             );
-            // ジャンルごとは 12 曲ずつなので緩め、全体 (60 曲ずつ) は 0.3 以下。サイケデリックトランスの 1→2 は
+            // ジャンルごとは 12 曲ずつなので緩め、全体は 0.3 以下。サイケデリックトランスの 1→2 は
             // どちらも長調が主で、進行の引き当たりで揺れる (構成の型を変える前から 0.40 で上限ちょうど。変えた後 0.43)
             let limit = if g.is_some() { 0.45 } else { 0.3 };
             if mean(w[0]) >= mean(w[1]) || ov > limit {
@@ -252,7 +254,7 @@ fn mood_levels_keep_limits() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// おまかせは従来の乱数の使い方のまま (Options::default と同じ曲)。--mood の値の書き方。前の曲が暗く次を明るくする
+/// --mood の値の書き方。前の曲が暗く次を明るくする
 /// (設定を変えた直後) でも、重ねる繋ぎでは同じキーか近親調 (相対調を含む) になる
 #[test]
 fn mood_parse_auto_and_overlap_keys() {
@@ -263,14 +265,6 @@ fn mood_parse_auto_and_overlap_keys() {
     assert_eq!(parse_mood("neutral"), Ok(Some(0)));
     assert_eq!(parse_mood("auto"), Ok(None));
     assert!(parse_mood("3").is_err() && parse_mood("x").is_err());
-    let auto = Options {
-        mood: None,
-        ..Options::default()
-    };
-    assert!(
-        generate(Genre::PianoHouse, 3, &auto)
-            == generate(Genre::PianoHouse, 3, &Options::default())
-    );
     let mut diffs: BTreeMap<i32, usize> = BTreeMap::new();
     for g in heavy_genres() {
         for seed in 1..=20 {

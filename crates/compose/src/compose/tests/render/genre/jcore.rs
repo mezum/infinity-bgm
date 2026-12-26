@@ -147,15 +147,30 @@ pub(super) fn bass_low_ends(
 /// +7 dB 以下 (キット bigroom の頃は +5〜+8 dB)、頭のぶつかり (ベース / キック) が -6 dB 以下
 #[test]
 fn jcore_low_end() {
-    if skip_genre(Genre::JCore) {
+    low_ends(Genre::JCore, 7.0, -6.0);
+}
+
+/// seed 1〜6 の低域 ([`low_overlap`]): 裏の濁りが `mud` dB 以下、頭のぶつかりが `clash` dB 以下
+pub(super) fn low_ends(g: Genre, mud: f64, clash: f64) {
+    if skip_genre(g) {
         return;
     }
+    let res: Vec<(f64, f64)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (1..=6)
+            .map(|seed| {
+                crate::test_jobs::spawn(sc, move || {
+                    low_overlap(&generate(g, seed, &Options::default()))
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
     let mut bad = vec![];
-    for seed in 1..=6 {
-        let (mud, clash) = low_overlap(&generate(Genre::JCore, seed, &Options::default()));
-        println!("seed {seed}: 濁り {mud:.1} dB / ぶつかり {clash:.1} dB");
-        if mud > 7.0 || clash > -6.0 {
-            bad.push(format!("seed {seed}: 濁り {mud:.1} / ぶつかり {clash:.1}"));
+    for (seed, (m, c)) in (1..).zip(res) {
+        let line = format!("seed {seed}: 濁り {m:.1} dB / ぶつかり {c:.1} dB");
+        println!("{line}");
+        if m > mud || c > clash {
+            bad.push(line);
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

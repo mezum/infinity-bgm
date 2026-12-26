@@ -164,6 +164,7 @@ fn quantile(v: &[f64], q: f64) -> f64 {
 fn brightness_report() {
     let n: u64 = std::env::var("MOOD_SEEDS").map_or(100, |v| v.parse().unwrap());
     let songs = mood_songs(n);
+    let gs = heavy_genres();
     let row = |v: &[f64]| {
         format!(
             "{:+.2} ({:+.2}〜{:+.2})",
@@ -174,11 +175,14 @@ fn brightness_report() {
     };
     println!(
         "| 段階 | {} | 全体 |",
-        GENRES.map(|g| format!("{g:?}")).join(" | ")
+        gs.iter()
+            .map(|g| format!("{g:?}"))
+            .collect::<Vec<_>>()
+            .join(" | ")
     );
-    println!("|---|{}---|", "---|".repeat(GENRES.len()));
+    println!("|---|{}---|", "---|".repeat(gs.len()));
     for &m in &MOOD_LEVELS {
-        let cells: Vec<String> = GENRES
+        let cells: Vec<String> = gs
             .iter()
             .map(|&g| row(&mood_scores(&songs, m, Some(g))))
             .collect();
@@ -189,7 +193,7 @@ fn brightness_report() {
             row(&mood_scores(&songs, m, None))
         );
     }
-    let auto: Vec<Vec<f64>> = GENRES
+    let auto: Vec<Vec<f64>> = gs
         .iter()
         .map(|&g| {
             (1..=n)
@@ -204,7 +208,7 @@ fn brightness_report() {
         row(&auto.concat())
     );
     println!("\n隣の段階との重なり (低い段階の曲が高い段階の曲以上になる組の割合):");
-    for g in GENRES.iter().copied().map(Some).chain([None]) {
+    for g in gs.iter().copied().map(Some).chain([None]) {
         let mut line = format!("- {}:", g.map_or("全体".into(), |g| format!("{g:?}")));
         for w in MOOD_LEVELS.windows(2) {
             line += &format!(
@@ -218,7 +222,7 @@ fn brightness_report() {
     }
     println!("\nスケールの内訳と、スコアの内訳 (旋法 / 和音 / メロディ):");
     for &m in &MOOD_LEVELS {
-        for g in GENRES {
+        for &g in &gs {
             let v = &songs.iter().find(|x| x.0 == m && x.1 == g).unwrap().2;
             let mut c: BTreeMap<String, usize> = BTreeMap::new();
             let mut parts = [0.0; 3];

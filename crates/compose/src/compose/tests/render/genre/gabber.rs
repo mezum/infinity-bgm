@@ -51,7 +51,7 @@ fn gabber_loudness() {
 
 /// 低域 (120 Hz 未満) のうちキックが占める割合: キックの系統 (kick・gap_kick・rev_kick) の音量を 0 にして描画し直し、`1 - 外したときの低域のエネルギー / 全体の低域`
 /// (マスターを 12 dB 下げ、マスターのコンプ・リミッタの利得の変化を除く)。
-/// seed 1・2 の平均で、gabber が jcore・happy-hardcore より大きい (キックの尾がベースを兼ねる)。rawstyle は表に出すだけ
+/// seed 1・2 の平均で、gabber が jcore・happy-hardcore より大きい (キックの尾がベースを兼ねる)
 #[test]
 fn gabber_kick_low_share() {
     if skip_genre(Genre::Gabber) {
@@ -67,20 +67,14 @@ fn gabber_kick_low_share() {
                 .sum::<f64>()
         })
     };
-    let gs = [
-        Genre::Gabber,
-        Genre::JCore,
-        Genre::HappyHardcore,
-        Genre::Rawstyle,
-    ];
-    let share: Vec<f64> = std::thread::scope(|sc| {
-        let hs: Vec<_> = gs
-            .iter()
-            .map(|&g| {
-                sc.spawn(move || {
-                    let v: Vec<f64> = [1u64, 2]
-                        .iter()
-                        .map(|&seed| {
+    let gs = [Genre::Gabber, Genre::JCore, Genre::HappyHardcore];
+    let shares: Vec<f64> =
+        std::thread::scope(|sc| {
+            let hs: Vec<_> =
+                gs.iter()
+                    .flat_map(|&g| [(g, 1u64), (g, 2)])
+                    .map(|(g, seed)| {
+                        sc.spawn(move || {
                             // マスターを 12 dB 下げて、コンプとリミッタが掛からない (線形の和の) 状態で比べる
                             let mut s = generate(g, seed, &Options::default());
                             s.master.volume *= 0.25;
@@ -95,13 +89,11 @@ fn gabber_kick_low_share() {
                             }
                             1.0 - low(&dry) / low(&s).max(1e-20)
                         })
-                        .collect();
-                    v.iter().sum::<f64>() / v.len() as f64
-                })
-            })
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    });
+                    })
+                    .collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+    let share: Vec<f64> = shares.chunks(2).map(|v| (v[0] + v[1]) / 2.0).collect();
     for (g, x) in gs.iter().zip(&share) {
         println!("{g:?}: 低域のキックの割合 {x:.2}");
     }

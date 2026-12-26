@@ -67,9 +67,9 @@ fn chain_types_sane() {
 #[test]
 fn break_build_kick_fade() {
     let seeds: Vec<u64> = SEEDS.iter().copied().chain(100..120).collect();
-    let mut bad = vec![];
-    let mut samples = vec![];
-    for g in GENRES {
+    // ジャンルごとに並列に作曲して見る。返すのは (外れたもの, 描画する曲, 表の行)
+    let check = &|g: Genre| {
+        let mut bad = vec![];
         let (mut builds, mut faded, mut with_vol, mut songs) = (0, 0, 0, 0);
         let mut sample = None;
         for &seed in &seeds {
@@ -130,7 +130,7 @@ fn break_build_kick_fade() {
             }
             songs += any as usize;
         }
-        println!(
+        let line = format!(
             "{g:?}: 該当する曲 {songs} / {} ({:.0}%)、ブレイク明けのビルド {builds}、フェード {faded} (音量も {with_vol})",
             seeds.len(),
             100.0 * songs as f64 / seeds.len() as f64
@@ -158,12 +158,25 @@ fn break_build_kick_fade() {
         if d.family == Family::Dance && expect && builds == 0 {
             bad.push(format!("{g:?}: ブレイク明けのビルドが無い"));
         }
-        samples.extend(
-            sample
-                .map(|seed| (g, seed))
-                .filter(|x| heavy_genres().contains(&x.0)),
-        );
-    }
+        let sample = sample
+            .map(|seed| (g, seed))
+            .filter(|x| heavy_genres().contains(&x.0));
+        (bad, sample, line)
+    };
+    let mut bad = vec![];
+    let mut samples = vec![];
+    std::thread::scope(|sc| {
+        let hs: Vec<_> = GENRES
+            .iter()
+            .map(|&g| crate::test_jobs::spawn(sc, move || check(g)))
+            .collect();
+        for h in hs {
+            let (b, sample, line) = h.join().unwrap();
+            println!("{line}");
+            bad.extend(b);
+            samples.extend(sample);
+        }
+    });
     // フェードした曲をジャンルごとに 1 曲、並列に描画する
     let rendered: Vec<Vec<String>> = std::thread::scope(|sc| {
         let hs: Vec<_> = samples
@@ -324,11 +337,27 @@ fn master_highs() {
 /// (drop / sabi / theme A) の終わりまで描画し、主旋律 (lead・keys) が主役のセクションで
 /// 主役 − 伴奏 ≥ `MIN_ACC` dB、1k–5k の主役 − それ以外 (ドラム・ベース込み) ≥ `MIN_PRESENCE` dB、伴奏のどのトラックも
 /// 主役より 4 dB 以上小さく、主旋律の重ね (lead2・gtr_lead) は 2.5 dB 以上小さい。vox (ビルドのロングトーン) が主役の
-/// セクションは 主役 − 伴奏 ≥ 0 dB、伴奏のどのトラックも 2 dB 以上小さい
+/// セクションは 主役 − 伴奏 ≥ 0 dB、伴奏のどのトラックも 2 dB 以上小さい。主旋律が主役のセクションが 1 つも無い曲は何も測れないので
+/// 失敗にする。`NO_MELODY` のジャンルだけは、代わりの主役がドロップの半分以上の小節で鳴っていればよい
 #[test]
 fn lead_stands_out() {
     const MIN_ACC: f64 = 2.0;
     const MIN_PRESENCE: f64 = -4.5;
+    // 最初のドロップまで主旋律が無い曲のあるジャンルと、代わりの主役
+    const NO_MELODY: &[(Genre, &[&str])] = &[
+        // リフが主役の曲は、サビの主題を短いシンセのリフに替える
+        (Genre::Synthwave, &["stab_loop"]),
+        // 主役は和音のループのチョップ。1 回目のドロップは主題を外す
+        (Genre::FrenchHouse, &["chords"]),
+        // 主役はスタブのループと歪んだランブル。インダストリアル・パウンドのドロップはスタブを置かず、ランブルだけ
+        (Genre::HardTechno, &["stab_loop", "rumble"]),
+        // 主役は 303 のベース
+        (Genre::AcidHouse, &["bass"]),
+        // 主役は 303 のパターン。主題は最後のドロップだけ
+        (Genre::AcidTechno, &["acid_main"]),
+        // 主役はキックとスクリーチ
+        (Genre::Rawstyle, &["screech"]),
+    ];
     let jobs: Vec<(Genre, u64)> = heavy_genres()
         .into_iter()
         .flat_map(|g| [(g, 1), (g, 2)])
@@ -350,10 +379,12 @@ fn lead_stands_out() {
                     let meta = crate::render::Renderer::new(&s).unwrap().meta().clone();
                     let st = stems(&s, Some(meta.bars[end as usize - 1]));
                     let mut bad = vec![];
+                    let mut melodies = 0;
                     for b in balance(&s, &st) {
                         let id = format!("{g:?} {seed} {} ({}): {b:?}", b.label, b.main);
                         let melody =
                             matches!(b.main.as_str(), "lead" | "riff" | "lead_alt" | "keys");
+                        melodies += melody as usize;
                         if melody && (b.d_acc < MIN_ACC || b.bands[3] < MIN_PRESENCE) {
                             bad.push(id.clone());
                         }
@@ -374,6 +405,14 @@ fn lead_stands_out() {
                                 }
                             }
                         }
+                    }
+                    let drop = s.sections.iter().find(|x| x.at + x.bars == end).unwrap();
+                    let plays = |n: &&str| {
+                        note_bars(&s, n).range(drop.at..end).count() * 2 >= drop.bars as usize
+                    };
+                    if melodies == 0 && !NO_MELODY.iter().any(|x| x.0 == g && x.1.iter().any(plays))
+                    {
+                        bad.push(format!("{g:?} {seed}: 主旋律も代わりの主役も無い"));
                     }
                     bad
                 })
