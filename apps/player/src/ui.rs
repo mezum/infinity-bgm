@@ -9,9 +9,10 @@
 //! - 窓が隠れている間 (macOS の occlusionState) は AntiWebUI 側が描画しない
 #![allow(unknown_lints, float_literal_f32_fallback)]
 
-use crate::dj::{DeckView, TransitionInfo, TransitionKind, WAVE_STEP, Waveform};
+use crate::dj::{DeckView, TransitionKind, WAVE_STEP, Waveform};
 use crate::engine::{self, Command, Config, Engine, Status, Supplier, TrackStatus};
 use crate::render::SAMPLE_RATE;
+use crate::view::{self, join, quant, transition_text};
 use anti_webui::prelude::svg::Transform;
 use anti_webui::prelude::svg::kurbo::BezPath;
 use anti_webui::prelude::*;
@@ -99,11 +100,6 @@ pub fn supply_options(on: &[bool], mood: Option<i8>) -> engine::SupplyOptions {
 // 表示用の整形 (純粋関数)
 // ---------------------------------------------------------------------------
 
-fn mmss(t: f64) -> String {
-    let t = t.max(0.0) as u64;
-    format!("{}:{:02}", t / 60, t % 60)
-}
-
 /// 1 曲分の表示
 #[derive(Debug, Clone, PartialEq, Default)]
 struct TrackView {
@@ -130,99 +126,26 @@ impl TrackView {
         TrackView {
             title: t.title.clone(),
             genre: crate::compose::genre_label(t.genre).into(),
-            // 実際のテンポ。伸縮・可変速で本来のテンポから 0.05% 以上ずれていれば倍率も出す
-            tempo: match t.speed {
-                v if (v - 1.0).abs() < 0.0005 => format!("{:.0} bpm", t.bpm),
-                v => format!("{:.1} bpm ({:+.2}%)", t.bpm, (v - 1.0) * 100.0),
-            },
-            meta: match t.mood {
-                Some(m) => format!("{} · 明るさ {:+.1}", t.key, m.brightness),
-                None => t.key.clone(),
-            },
+            tempo: t.tempo(),
+            meta: t.meta(),
             place: t.section.clone().unwrap_or_else(|| "-".into()),
-            time: format!("{}/{}・{} 小節目", mmss(t.position), mmss(t.length), t.bar),
+            time: t.time(),
         }
     }
 }
 
-/// `a` と `b` を `sep` でつなぐ (曲が無くて空なら空)
-fn join(a: String, sep: &str, b: String) -> String {
-    if a.is_empty() { b } else { a + sep + &b }
-}
-
-fn quant(x: f64, steps: f64) -> f32 {
-    ((x.clamp(0.0, 1.0) * steps).round() / steps) as f32
-}
-
-/// トランジションの表示 (文, 進捗 0〜1)。`skip_waiting` はスキップを受けて次の曲を待っている
-fn transition_text(t: Option<&TransitionInfo>, done: u64, skip_waiting: bool) -> (String, f32) {
-    let Some(t) = t else {
-        if skip_waiting {
-            return (
-                "スキップ: 次の曲のレンダリング待ち (届き次第つなぐ)".into(),
-                0.0,
-            );
-        }
-        return (format!("予定なし (完了 {done} 回)"), 0.0);
-    };
-    let mut name = match t.loop_bars {
-        n if n > 0 && !t.waiting => format!("{} {n} 小節", t.kind.label()),
-        _ => t.kind.label().to_string(),
-    };
-    if let Some(w) = t.wanted {
-        name += &format!(" ({}の代わり)", w.label());
-    }
-    let head = if t.skip { "スキップ: " } else { "" };
-    let p = quant(t.progress as f64, 100.0);
-    match (t.active, t.waiting) {
-        (true, true) => (
-            format!("{head}次の曲待ち ({} 小節ループで延長中)", t.loop_bars),
-            p,
-        ),
-        (true, false) => (format!("{head}{name} 進行中 {:.0}%", p * 100.0), p),
-        _ => (
-            format!(
-                "{head}次は {name} · 開始まで {:.0} 秒",
-                t.starts_in.max(0.0)
-            ),
-            0.0,
-        ),
-    }
-}
-
-/// 「次の曲」のカードの下端の行とゲージ (文, 進捗 0〜1, つなぎか)。つなぎの最中 (橙) > レンダリング中 (紫) >
-/// つなぎの予定 (文だけ、ゲージは空) の順。次の曲待ちのループ延長・スキップ待ちはレンダリングの方に添える
+/// 「次の曲」のカードの下端の行とゲージ ([`view::next_foot`]。停止中はその旨)
 fn next_foot(s: &Status) -> (String, f32, bool) {
-    let t = s.transition.as_ref();
     if s.stopped {
         return ("停止中 (再生で新しい曲から始める)".into(), 0.0, false);
     }
-    if let Some(t) = t.filter(|t| t.active && !t.waiting) {
-        let (text, p) = transition_text(Some(t), s.transitions, false);
-        return (format!("つなぎ: {text}"), p, true);
-    }
-    if let Some((_, _, p)) = &s.rendering {
-        let wait = if s.skip_waiting {
-            " · 届き次第スキップ"
-        } else if t.is_some_and(|t| t.waiting) {
-            " · ループで延長中"
-        } else {
-            ""
-        };
-        return (
-            format!("レンダリング中 {:.0}%{wait}", p * 100.0),
-            quant(*p as f64, 100.0),
-            false,
-        );
-    }
-    match (t, &s.next) {
-        (Some(_), _) => {
-            let (text, _) = transition_text(t, s.transitions, s.skip_waiting);
-            (format!("つなぎ: {text}"), 0.0, true)
-        }
-        (None, Some(_)) => ("準備完了".into(), 0.0, false),
-        (None, None) => ("作曲中".into(), 0.0, false),
-    }
+    view::next_foot(
+        s.transition.as_ref(),
+        s.transitions,
+        s.skip_waiting,
+        s.rendering.as_ref().map(|r| r.2),
+        s.next.is_some(),
+    )
 }
 
 /// 出力先 (設定のカードと設定のダイアログに出す)
@@ -3137,6 +3060,7 @@ pub fn run(args: &[String]) -> Result<(), String> {
 mod tests {
     use super::*;
     use crate::compose::{GENRES, Genre};
+    use crate::dj::TransitionInfo;
     use crate::engine::SupplyOptions;
     use anti_webui::core::Ui;
     use anti_webui::core::event::{Modifiers, PointerButton, WindowEvent};
@@ -4519,7 +4443,6 @@ mod tests {
             ..st(None, true)
         };
         assert!(next_foot(&stopped).0.starts_with("停止中"));
-        assert_eq!(mmss(125.9), "2:05");
         assert_eq!(meter_unit(1.0), 1.0);
         assert_eq!(meter_unit(0.0), 0.0);
         assert_eq!(meter_unit(0.001), 0.0); // -60 dB

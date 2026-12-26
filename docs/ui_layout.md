@@ -27,7 +27,7 @@ GUI (`apps/player/src/ui.rs`) のメイン画面の並びと、その決め方�
 
 A のカードのセクションの行 (経過・テンポの行の下) は、いま聞こえている位置のセクションの**ジャンルでの呼び名** (譜面の
 セクションの `label`。構成の雛形の行の名前、例「メイン・ドロップ」「落ちサビ」。`docs/form_per_genre.md` 0 章の決定 5) を出す。
-`label` が空なら前と同じ譜面の `name` (例「drop A」)、それも空なら種類名 (`drop` など)。引き当ては `crates/player` の
+`label` が空なら前と同じ譜面の `name` (例「drop A」)、それも空なら種類名 (`drop` など)。引き当ては `crates/player/src/view.rs` の
 `track_status` (`section_name`)、`label` は `RenderMeta` の `SectionMark` に載せて運ぶ。繋ぎの間は前と同じく画面が従っている
 デッキ (A のカードの曲) の位置で引く。行は折り返すので長い呼び名でも右で切れない。項目・設定は増やしていない。
 

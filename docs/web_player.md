@@ -367,7 +367,7 @@ dist/web-player/
 | `ibgm-core` | feature `static-builtin` (既定は無効) | 有効なら `src/wasm.rs` (wasmtime) の代わりに `src/wasm_static.rs` を `mod wasm` にする (`#[cfg_attr(…, path = …)]`)。組み込みのプラグインの crate (brake を除く 23 個) を rlib としてつなぎ、`register` を呼んで種類を作る。`plugins::read_dirs` はその種類を先頭に足し、`builtin/` の `.wasm` は読まず、第三者の `.wasm` はエラーにする |
 | `ibgm-core` | `target_arch = "wasm32"` | wasmtime の依存を外す (`[target.'cfg(not(target_arch = "wasm32"))'.dependencies]`)。wasm32 で `static-builtin` が無ければ `compile_error!` で止める |
 | `ibgm-sdk` | feature `static-builtin` (`ibgm-core` の同名の feature が有効にする) | `export_plugin!` が `ibgm_*` を公開しない。切り替えは sdk の中の補助のマクロ (`__exports_unless_static!`) で決まるので、プラグインの crate (`src/lib.rs`・`Cargo.toml`) には何も足さない |
-| `ibgm-player` | feature `native-output` (既定で有効) | 外すと `engine`・`startup` と cpal・rtrb が外れ、`dj`・`stretch` だけになる |
+| `ibgm-player` | feature `native-output` (既定で有効) | 外すと `engine`・`startup` と cpal・rtrb が外れ、`dj`・`stretch`・`view` だけになる |
 | `ibgm-compose` | feature `static-builtin` (検査用) | `ibgm-core/static-builtin` を有効にして、`tests/static_builtin.rs` を流せるようにする (`required-features`) |
 | `fm4`・`hardclip` | `crate-type = ["cdylib", "rlib"]` | ほかの組み込みと同じ形に。この変更で `cargo xtask wasm` の `fm4.wasm`・`hardclip.wasm` のバイト列は変わる (大きさは同じ。描いた PCM は 15.3) |
 
@@ -473,7 +473,7 @@ cargo xtask web          # target/web-player/ にコピーすべきファイル�
 ### 16.4 画面 (デスクトップ版との対応)
 
 上から デスクトップ版と同じ: 波形 (見出しの三角で畳む) → A「再生中」・B「次の曲」のカード → 操作のカード 4 枚 → エラーの赤い行。
-色・余白・文言は `apps/player/src/ui.rs` の値から取り (色はテーマの表、文字の大きさは 18 章)、曲の行・つなぎの行 (`track`・`transition_text`・`next_foot`) は同じ文を Rust の側で作る。
+色・余白・文言は `apps/player/src/ui.rs` の値から取り (色はテーマの表、文字の大きさは 18 章)、曲の行・つなぎの行はデスクトップ版と同じ関数 (`crates/player/src/view.rs` の `track_status`・`next_foot`) で作る。
 窓の幅の境目もデスクトップ版と同じ (720 未満で A・B を縦に、940 未満で操作のカードを 2 枚ずつ、476 未満で 1 枚ずつ)。
 
 | 部品 | Web 版 |
