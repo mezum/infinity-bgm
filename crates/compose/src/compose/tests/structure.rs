@@ -1379,9 +1379,10 @@ pub(super) fn excerpt(s: &Score, from: u32, to: u32) -> Score {
 /// 音量とフィルタを比べる
 #[test]
 fn setup_bass_leads_into_next() {
-    // 配置の clip 名からパターン名 (スウィングを掛けた `_sw`・4 小節版の `_f`・setup の簡素版の `_setup` を除く)
+    // 配置の clip 名からパターン名 (長さの強弱の `_len`・スウィングを掛けた `_sw`・4 小節版の `_f`・setup の簡素版の `_setup` を除く)
     let base = |c: &str| {
-        c.trim_end_matches("_sw")
+        c.trim_end_matches("_len")
+            .trim_end_matches("_sw")
             .trim_end_matches("_f")
             .trim_end_matches("_setup")
             .to_string()

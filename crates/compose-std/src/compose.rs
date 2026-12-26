@@ -371,6 +371,8 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     }
     // 強弱とフィルタの動き (音符は変えない。乱数は専用の系列)
     sound::expression::apply(&mut b, &plan);
+    // ベースの長さの強弱 (強弱の後: クリップの写しが増えても揺らぎの乱数がずれない)
+    sound::bass_len::apply(&mut b, &plan);
     // ステップ型 LFO (使う曲・パートは専用の乱数。ドロップと後半のビルドだけ)
     sound::step::song(&mut b, &plan);
     // 3 連のセクションの音を 3 連の格子へ (全トラック。編曲・強弱の後)

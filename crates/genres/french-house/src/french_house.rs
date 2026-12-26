@@ -251,6 +251,7 @@ pub const DEF: GenreDef = GenreDef {
         },
         // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)
         share: Some(&crate::compose::sound::space::ShareDef::HOUSE),
+        bass_len: 0.4,
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {

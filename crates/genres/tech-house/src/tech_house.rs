@@ -271,6 +271,7 @@ pub const DEF: GenreDef = GenreDef {
             pump: 1.55,
             ..crate::compose::sound::space::ShareDef::HOUSE
         }),
+        bass_len: 0.4,
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {

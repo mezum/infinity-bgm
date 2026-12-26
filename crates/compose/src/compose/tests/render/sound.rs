@@ -2,8 +2,10 @@
 
 use super::super::common::*;
 use super::super::sound::*;
+use crate::compose::genre::SoundDef;
 use crate::compose::internals::*;
 use crate::compose::public::*;
+use crate::score::Score;
 
 /// エフェクトのチェーンの型 (`sound::chains`) をすべて 1 回ずつ、チップチューン以外の全ジャンルの seed 1 の曲の上物の
 /// 全トラックに当てて、最初のドロップ相当 (drop / sabi / theme A。`lead_stands_out` と同じ) の終わりまで描画: 描画側で解決でき、
@@ -529,6 +531,169 @@ fn step_lfo_loudness() {
             || v[2] - v[5] > 6.0
         {
             bad.push(line);
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ベースの音の長さの強弱 (sound/bass_len.rs) を使わないジャンルの定義 (同じ曲の前後を比べる)
+fn flat_bass(g: Genre) -> &'static GenreDef {
+    let d = g.def();
+    Box::leak(Box::new(GenreDef {
+        sound: SoundDef {
+            bass_len: 0.0,
+            ..d.sound.clone()
+        },
+        ..d.clone()
+    }))
+}
+
+/// ベースの音の長さの強弱: 使う曲は 4 割前後で、使わない曲は何も変わらず、使う曲もベースの長さとリリースだけが変わる
+/// (音の頭・高さ・強さは同じ)。最初の 3 曲を描画して、長い音 (8 分の裏) の実際に鳴っている長さが短い音の 1.4 倍以上、
+/// ベースの RMS が ±1 dB、キックとの低域の重なり ([`low_overlap`]) が前より悪くならない
+///
+/// [`low_overlap`]: super::genre::jcore::low_overlap
+#[test]
+fn bass_note_length() {
+    use super::genre::jcore::low_overlap;
+    const SR: f64 = 48_000.0;
+    let bass = |s: &Score| s.tracks.iter().position(|t| t.name == "bass").unwrap();
+    let mut bad = vec![];
+    for g in [
+        Genre::TechHouse,
+        Genre::ProgHouse,
+        Genre::DeepHouse,
+        Genre::NuDisco,
+        Genre::FrenchHouse,
+    ] {
+        if skip_genre(g) {
+            continue;
+        }
+        let flat = flat_bass(g);
+        let mut hits = vec![];
+        for seed in 1..=80 {
+            let (new, old) = (
+                generate(g, seed, &Options::default()),
+                generate(flat, seed, &Options::default()),
+            );
+            if new == old {
+                continue;
+            }
+            let notes = |s: &Score| -> Vec<(i64, i32)> {
+                crate::compose::stats::expand(s, "bass")
+                    .iter()
+                    .map(|e| ((e.beat * 1e4).round() as i64, e.midi))
+                    .collect()
+            };
+            assert_eq!(notes(&new), notes(&old), "{g:?} {seed}: 音の頭・高さ");
+            // 同じ名前のクリップは強弱まで同じ (変えたベースは別の名前 `_len`)
+            for (k, c) in &new.clips {
+                assert!(
+                    old.clips.get(k).is_none_or(|o| o == c),
+                    "{g:?} {seed}: {k} が変わった"
+                );
+            }
+            let mut same = new.clone();
+            let (i, j) = (bass(&new), bass(&old));
+            same.tracks[i] = old.tracks[j].clone();
+            same.clips = old.clips.clone();
+            assert!(same == old, "{g:?} {seed}: ベース以外が変わった");
+            hits.push((seed, new, old));
+        }
+        println!("{g:?}: {} / 80 曲", hits.len());
+        if !(22..=42).contains(&hits.len()) {
+            bad.push(format!("{g:?}: {} / 80 曲", hits.len()));
+        }
+        let lines: Vec<(bool, String)> = std::thread::scope(|sc| {
+            let hs: Vec<_> = hits
+                .iter()
+                .take(3)
+                .map(|(seed, new, old)| {
+                    crate::test_jobs::spawn(sc, move || {
+                        // ベースだけ (キックは無音でサイドチェインの検出元に残す) / サイドチェインも外したもの
+                        let solo = |s: &Score, duck: bool| -> Vec<f32> {
+                            let mut x = s.clone();
+                            x.tracks
+                                .retain(|t| t.name == "bass" || (duck && t.name.starts_with("kick")));
+                            for t in x.tracks.iter_mut() {
+                                if t.name != "bass" {
+                                    t.volume = 0.0;
+                                    t.clips.retain(|c| c.param.as_deref() != Some("volume"));
+                                } else if !duck {
+                                    t.fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+                                }
+                            }
+                            x.prune_buses();
+                            let pcm = crate::render(&x).unwrap().pcm;
+                            pcm.as_chunks::<2>()
+                                .0
+                                .iter()
+                                .map(|c| 0.5 * (c[0] + c[1]))
+                                .collect()
+                        };
+                        let fpb = SR * 60.0 / new.tempo[0].bpm;
+                        let ev = crate::compose::stats::expand(new, "bass");
+                        let was = crate::compose::stats::expand(old, "bass");
+                        // 変えた音の、拍の頭 (無ければ間の 16 分) と 8 分の裏の、頭のピークから 20 dB 落ちるまでの長さ (ms) の平均
+                        let lens = |x: &[f32]| {
+                            let (mut on, mut mid, mut off) = (vec![], vec![], vec![]);
+                            for (i, e) in ev.iter().enumerate() {
+                                if (e.dur - was[i].dur).abs() < 1e-6 {
+                                    continue;
+                                }
+                                let a = (e.beat * fpb) as usize;
+                                let z = ev.get(i + 1).map_or(x.len(), |n| (n.beat * fpb) as usize);
+                                let w = 960;
+                                let top: Vec<f32> = x[a.min(x.len())..z.min(x.len())]
+                                    .chunks(w / 4)
+                                    .map(|c| c.iter().fold(0f32, |m, v| m.max(v.abs())))
+                                    .collect();
+                                let peak = top.iter().fold(0f32, |m, v| m.max(*v));
+                                let Some(k) = top.iter().rposition(|v| *v > 0.1 * peak) else {
+                                    continue;
+                                };
+                                let ms = (k + 1) as f64 * (w / 4) as f64 * 1000.0 / SR;
+                                let f = e.beat.rem_euclid(1.0);
+                                if f < 0.01 {
+                                    on.push(ms)
+                                } else if (f - 0.5).abs() < 0.01 {
+                                    off.push(ms)
+                                } else {
+                                    mid.push(ms)
+                                }
+                            }
+                            let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len() as f64;
+                            let short = if on.is_empty() { &mid } else { &on };
+                            (mean(short), mean(&off))
+                        };
+                        let (dry, wet, wet0) = (solo(new, false), solo(new, true), solo(old, true));
+                        let (short, long) = lens(&dry);
+                        let (short0, long0) = lens(&solo(old, false));
+                        let level = rms_db(&wet) - rms_db(&wet0);
+                        let (m, c) = low_overlap(new);
+                        let (m0, c0) = low_overlap(old);
+                        let ok = long / short >= 1.4
+                            && level.abs() <= 1.0
+                            && m <= m0.max(-4.0) + 1.0
+                            && c <= c0.max(-9.0) + 1.0;
+                        (
+                            ok,
+                            format!(
+                                "{g:?} {seed}: 短 {short:.0} / 長 {long:.0} ms (前 {short0:.0} / {long0:.0})、比 {:.2}、大きさ {level:+.2} dB、\
+                                 濁り {m:.1} (前 {m0:.1})、ぶつかり {c:.1} (前 {c0:.1})",
+                                long / short
+                            ),
+                        )
+                    })
+                })
+                .collect();
+            hs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        for (ok, line) in lines {
+            println!("{line}");
+            if !ok {
+                bad.push(line);
+            }
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

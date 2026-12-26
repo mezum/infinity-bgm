@@ -22,7 +22,7 @@ mod genre {
     mod gabber;
     mod happy_hardcore;
     mod hard_techno;
-    mod jcore;
+    pub(super) mod jcore;
     mod melodicdubstep;
     mod minimal_techno;
     mod nudisco;
