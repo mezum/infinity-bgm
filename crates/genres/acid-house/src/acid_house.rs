@@ -299,7 +299,7 @@ const ACID_BASS_LO: &str = "acid_bass_lo";
 const ACID_BASS2: &str = "acid_bass2";
 
 /// ドロップの 303 の 4 小節の clip (曲ごとに `arranged` で作る。本場との照合。docs/genres/acid-house.md 11 章)。名前を `bass_acid` で
-/// 始めて、主旋律のハモリがこのセクションでは和音の根音を重ねないようにする (303 は根音の半音下の 7 度を通る。compose.rs の `harmonize`)
+/// 始めて、主旋律のハモリがこのセクションでは和音の根音を重ねないようにする (303 は根音の半音下の 7 度を通る。compose/finish.rs の `harmonize`)
 const DROP_LINE: &str = "bass_acid_drop";
 /// 12 段 (4 つ打ちに対してずれていく型) にする曲の割合 (憶測。出典は「定番の技」とだけ)
 const ODD_STEPS: f64 = 0.3;

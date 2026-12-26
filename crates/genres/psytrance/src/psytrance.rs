@@ -929,7 +929,7 @@ const PATTERNS: &[(&str, &str)] = &[
     ),
     // 効果音: 小節の 4 拍目の頭 (fx_ は 4 小節の格子の検査で飾り扱い)
     ("fx_psy_zap", ".:2. 8:8 ."),
-    // パーカッション (perc_psy・perc_psy2) はテクノも使うので compose.rs の共通の表に
+    // パーカッション (perc_psy・perc_psy2) はテクノも使うので compose/arrange.rs の共通の表に
 ];
 
 /// 合いの手の音 (`Hooks::orch`)

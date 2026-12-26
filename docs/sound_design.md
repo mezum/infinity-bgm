@@ -195,7 +195,7 @@ polyBLEP より重い)、リリースも 2 秒と長い。負荷は他の処理�
 ### トランスのブレイク明けのキックのフェードイン
 
 ブレイクの直後のビルドで、キックを「高域だけの薄い音」から少しずつ低域まで戻し、ドロップの頭で元の音にする
-(`kick_fade_in`、`crates/compose-std/src/compose.rs`)。キックのトラックのオートメーションで書く:
+(`kick_fade_in`、`crates/compose-std/src/compose/arrange.rs`)。キックのトラックのオートメーションで書く:
 
 | 型 (重み) | オートメーション (ビルドの頭 → 終わり、ビルドの長さに合わせる) | ドロップの頭 |
 |---|---|---|
@@ -1162,7 +1162,7 @@ Detune ノブは 11 次の多項式で 0.9 付近まで緩やか (最外側 ±19
 
 - **コードメモリー (同じボイシングの平行移動)**: `follow: chord` は和音の 3 / 5 / 7 度をダイアトニックの構成音に置き換えるので、m7 / m9 の形のまま
   平行移動する響きは出ない。ルートだけを追って半音で積むボイシングの記法が要る (作曲側の変更)
-- **9th / 11th のボイシング**: スタブの和音 `[1 3 5 7]` に 9th を足すのは作曲側 (`compose.rs` の PATTERNS) の変更で、並行作業 (分数コード) と重なるので見送り
+- **9th / 11th のボイシング**: スタブの和音 `[1 3 5 7]` に 9th を足すのは作曲側 (`compose/arrange.rs` の PATTERNS) の変更で、並行作業 (分数コード) と重なるので見送り
 - **スタブを裏の 16 分に寄せる・クラップを数 ms 早める**: 作曲側のリズムの変更
 - **lead2 が全曲 fm_bell**: 曲ごとの幅が無いが、ハウスらしさへの影響は小さいので後回し
 - **909 のキット (kit house) の値の調整**: 手書きの譜面 (`examples/sunset_drive.yaml`・`genre_sounds.yaml`) が使うので変えず、トラックの上書きで調整した
@@ -2097,7 +2097,7 @@ lead の高域の調整 (`nudisco_sound`): 最初はバンドパス 1.2 kHz + 1 
 | ジャンル | 役割 | 足した候補 | 倍率 | 候補の表 |
 |---|---|---|---|---|
 | テクノ | アルペジオ | `psy_acid` (16 分のアシッド) | 0.62 (`peaktime::PSY_ACID_GAIN`、techno_pluck 比 +4.2 dB) | `peaktime.rs` の `preset:techno` の arp (techno_pluck / techno_fm_pluck / psy_acid) |
-| テクノ | パーカッション | `perc_psy` (トライバルの 16 分のシンコペーション) | — | `Kit` の perc (perc_techno / ride_eighths / perc_psy)。型は compose.rs の共通の表に移した |
+| テクノ | パーカッション | `perc_psy` (トライバルの 16 分のシンコペーション) | — | `Kit` の perc (perc_techno / ride_eighths / perc_psy)。型は compose/arrange.rs の共通の表に移した |
 | トランス | ベース | `psy_bass` (`Bass::PsyRoll`、浅いドライブ・サイドチェイン 8 dB) | 1.51 (`PSY_ROLL_GAIN`、trance_rolling_bass 比 -3.6 dB) | `choose` の Trance の bass (rolling ×2 / acid / psy) |
 | トランス | アルペジオ | `psy_fm` (`Arp::PsyFm`、4 声) | 0.55 (`PSY_FM_ARP_GAIN`、trance_pluck 比 +5.2 dB) | `choose` の Trance の arp (pluck ×2 / bell / psy_fm) |
 | ハウス | パーカッション | `perc_house3` (サイのトライバルの型を 2 小節に) | — | piano-house のパーカッションの候補 (perc_house / perc_house2 / perc_house3) |

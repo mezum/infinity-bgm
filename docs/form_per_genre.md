@@ -54,7 +54,7 @@
 
 | 読み手 | 場所 | Part で決めていること |
 |---|---|---|
-| 編曲 (どのトラックが鳴るか) | `compose.rs` の `dance_section` (Part ごとの match)、`chip_section`、`ending::dance_setup`・`dance_intro`・`dance_outro` | **鳴るトラックは Part で固定**。Verse = キック・バックビート・8 分ハット・ベース・コード・パッド、Drop = 全部 + 後半からパーカッション・アルペジオ、Break = パッド (+ pad2・ゴーストキック)、Build = ロール・ライザー・キックのフェードイン、Quiet = キック・ベース抜き、Bridge = ハーフタイム。ジャンルの差はフック (`hooks.*`) と `ArrangeDef` の旗だけ |
+| 編曲 (どのトラックが鳴るか) | `compose/arrange.rs` の `dance_section` (Part ごとの match)、`chip_section`、`ending::dance_setup`・`dance_intro`・`dance_outro` | **鳴るトラックは Part で固定**。Verse = キック・バックビート・8 分ハット・ベース・コード・パッド、Drop = 全部 + 後半からパーカッション・アルペジオ、Break = パッド (+ pad2・ゴーストキック)、Build = ロール・ライザー・キックのフェードイン、Quiet = キック・ベース抜き、Bridge = ハーフタイム。ジャンルの差はフック (`hooks.*`) と `ArrangeDef` の旗だけ |
 | 旋律 | `compose_melody` | Drop = 主題、Break = 主題の倍の音価、Quiet = 鍵盤の主題、Build・Bridge = プリコーラス、歌もの型の Verse = A メロ、Intro/Outro の型で断片 |
 | 和声 | `plan` (転調の場所)、`progs`、`harmony::builds`、`inversion::grammar` | 上げる転調は最後の Drop (チップは ThemeA)、一時転調は Break (ユーロは Bridge・Quiet、チップは ThemeB)、ビルドの進行 |
 | 変わり目 | `transition.rs` (約 20 箇所)、`fills`、`rhythm::accents`・`drum_grooves` | 前後の Part の組で効果音の重み (`importance`)、Drop/Riff の前のフィル |

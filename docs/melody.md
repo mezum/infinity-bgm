@@ -1046,7 +1046,7 @@ house seed 10 drop 2 (73〜88 小節)、techno seed 1 drop 2 (73〜88 小節)、
 低音を足した和音を利用して厚みを出したい。」(2026-12)。6.12 で刻んだのはサビ (lead) だけで、歌ものならボーカルが歌う A / B / C メロ
 (vox) は長い音のままだった。主旋律はどこも単音 (サビの一部のハモリ 6.5 を除く) だった。
 
-### 直したこと (`chop_euro`・`underpin`、`compose.rs`)
+### 直したこと (`chop_euro`・`underpin`、`compose/finish.rs`)
 
 - **刻み (`chop_sabi` を `chop_euro` に一般化)**: サビの lead・ハモリに加えて A / B / C メロの vox も 6.12 と同じ規則で 16 分の連打にする
   (音の頭の位置と音高は保ち、付点 8 分以上の音の最後の 16 分・2 / 4 小節の切れ目の前は休む、アウフタクトは 8 分のまま)。サビとの
@@ -1442,7 +1442,7 @@ peaktime・deephouse の大きな向き `arc` は 0.5 → 0.8 に戻した。eur
 
 ### 実装
 
-- `melody::peak_tensions` (8 小節ぶん) と `compose.rs` の `peak_tensions` (ドロップの区切りと高さの上限)。`generate` の中で、
+- `melody::peak_tensions` (8 小節ぶん) と `compose/finish.rs` の `peak_tensions` (ドロップの区切りと高さの上限)。`generate` の中で、
   転回形 (`inversion`)・編曲の山 (`peaks`)・バッキング (`backing::apply`) の後、ハモリ (`harmonize`) の前に掛ける。転回形は
   主旋律の高さを見て選ぶが、置く音は構成音 (ベースを含む) と半音でぶつからないので、決めた後に掛けても濁らない。
 - 置いた音の役割は `Role::Peak`。ハモリはこの音にも重ねる (重ねる音は三和音の構成音で、主旋律と半音でぶつからない
