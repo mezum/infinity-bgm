@@ -1,6 +1,7 @@
 //! peaktime の曲全体の音量 (描画する)
 
 use super::super::super::common::*;
+use super::uplifting::{LOUD, Loud, loudness};
 use crate::compose::*;
 
 /// テクノの曲全体の音量 (docs/sound_design.md「テクノ」): ランブルのある曲と無い曲を混ぜた 8 曲 (`SEEDS` と、
@@ -12,33 +13,28 @@ fn peaktime_loudness() {
     if skip_genre(Genre::PeakTime) {
         return;
     }
-    let seeds: Vec<u64> = SEEDS.iter().copied().chain([14, 22, 40]).collect();
-    let jobs: Vec<(Genre, u64)> = seeds.iter().map(|&s| (Genre::PeakTime, s)).collect();
-    let res: Vec<(u64, bool, f64, f64)> = seeds
-        .iter()
-        .zip(songs(&jobs))
-        .map(|(&seed, x)| {
-            let s = generate(Genre::PeakTime, seed, &Options::default());
-            let rumble = s.tracks.iter().any(|t| t.name == "rumble");
-            (seed, rumble, x.rms_db, x.peak_db)
-        })
-        .collect();
-    let mut bad = vec![];
-    for &(seed, rumble, rms, peak) in &res {
-        println!("seed {seed}: ランブル {rumble} / RMS {rms:.1} / peak {peak:.1} dBFS");
-        if !(-17.0..=-14.0).contains(&rms) || peak < -1.3 {
-            bad.push(format!("seed {seed}: RMS {rms:.1} / peak {peak:.1}"));
-        }
-    }
+    let res = loudness(
+        Genre::PeakTime,
+        SEEDS.iter().copied().chain([14, 22, 40]),
+        Loud {
+            mono_min: f64::MIN,
+            spread: f64::MAX,
+            ..LOUD
+        },
+    );
     let mean = |on: bool| {
-        let v: Vec<f64> = res.iter().filter(|x| x.1 == on).map(|x| x.2).collect();
+        let v: Vec<f64> = res
+            .iter()
+            .filter(|x| {
+                let s = generate(Genre::PeakTime, x.0, &Options::default());
+                s.tracks.iter().any(|t| t.name == "rumble") == on
+            })
+            .map(|x| x.1)
+            .collect();
         assert!(!v.is_empty(), "ランブル {on} の曲が無い");
         v.iter().sum::<f64>() / v.len() as f64
     };
     let d = mean(true) - mean(false);
     println!("ランブルの有無による平均の差 {d:+.2} dB");
-    if d.abs() > 1.0 {
-        bad.push(format!("ランブルの有無で {d:+.2} dB"));
-    }
-    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    assert!(d.abs() <= 1.0, "ランブルの有無で {d:+.2} dB");
 }
