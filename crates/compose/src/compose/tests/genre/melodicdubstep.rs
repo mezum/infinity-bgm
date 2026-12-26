@@ -349,7 +349,7 @@ fn melodicdubstep_shape() {
             .iter()
             .filter(|x| x.name == "chords")
             .flat_map(|x| &x.clips)
-            .any(|x| x.clip == "dub_throw_mix");
+            .any(|x| x.clip.starts_with("dub_throw_mix"));
         let reese = synth_name(&s, "bass").as_deref() == Some("DubReese");
         for (k, on) in [
             ("フィル", in_drop("brk", "fill_dub_brk")),

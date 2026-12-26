@@ -438,8 +438,9 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
 /// (docs/genres/uk-hardcore.md 11 章)
 const LEADS: &[(Preset, f64, f32)] = &[
     // 雛形の型 2 (イントロの直後にリフのメイン) で 1k–5k の主役の差が基準ちょうど (-4.51 dB) になった曲があり、1 % 上げた
-    // (lead_stands_out。docs/genres/uk-hardcore.md 14 章)。残響の共有で同じ曲が -4.82 dB になり、さらに 5 % (0.4 dB) 上げた (15 章)
-    (Preset::Supersaw, 0.5, 0.212),
+    // (lead_stands_out。docs/genres/uk-hardcore.md 14 章)。残響の共有で同じ曲が -4.82 dB になり、さらに 5 % (0.4 dB) 上げた (15 章)。
+    // ドロップのディレイが元の値 (小さめ) で鳴るようになった分、もう 2 % 上げた
+    (Preset::Supersaw, 0.5, 0.216),
     (Preset::TranceLead, 0.35, 0.202),
 ];
 

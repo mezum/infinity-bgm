@@ -1,6 +1,6 @@
 (head) f4a291bed6530b8d
 arp 0087a87b2d04952a
-bass e6714971d30d0ba0
+bass 69fbc634b5089f5c
 chime_down d527f2c6f8b44d1e
 chords 34daca88be04a1d8
 clap e62082ac5b8fc197
@@ -11,14 +11,14 @@ fall_short 70e7fbcab8f26aa9
 gtr 3c273ed44d26ae8d
 hat dce1a765d482c688
 impact 9f5d6994f7a0726c
-keys 244f6e4e6cfafa0d
-kick fc119875f1241e35
+keys c33fd28662b2f407
+kick 736421be96142d19
 kick_sc a2c9e5c64fd04a5b
-lead f65bb2b76117a2e3
+lead 9ec205b299940808
 lead2 73e562a69e5fbda9
 master 70cb1c91d08dd374
 ohat 2792da149df04f63
-pad 3ebc2c129587a040
+pad 0f3c468703b71853
 pad2 3791bba6b3b9d835
 perc b0fc902d3b3746f1
 rev_clap 5ecfe54c554a6310
@@ -27,7 +27,7 @@ rev_kick 7e384b4eece59da4
 riser 9f9a9880b59dd5b6
 riser_short e5e4af47133360de
 shaker 002efb56ae033e54
-snare 0f85b9c9aaa12365
+snare df19ac2397245de9
 subdrop 4847589b536eadca
 verb_hall f44caa177ffbbf0d
 verb_room fe742e716f886cf7

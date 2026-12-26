@@ -668,7 +668,7 @@ pub const SHUFFLE_SONGS: f64 = 0.15;
 /// ダブサイレン (ブレイク・落ちサビの頭、ドロップ明けのヴァースの頭、各 0.5)
 pub fn dub_fx(b: &mut Builder, p: &Plan) {
     let mut rng = Rng::new(p.seed, "dub-fx");
-    let mix = b.env("dub_throw_mix", "0=0.22 2=0.22 2=0.55 4=0.55", false);
+    let mix = b.env("dub_throw_mix", "0=-1 2=-1 2=0.55 4=0.55", false);
     let fb = b.env("dub_throw_fb", "0=0.35 2=0.35 2=0.62 4=0.62", false);
     // 飛ばしの間 (小節の後半) だけテープ風に揺らす
     let (w, f) = crate::compose::sound::TAPE_WEAK;
@@ -698,7 +698,7 @@ pub fn dub_fx(b: &mut Builder, p: &Plan) {
                     b.auto("chords", &wow, k, "fx.delay.wow");
                     b.auto("chords", &flutter, k, "fx.delay.flutter");
                     if k < p.bars {
-                        b.hold("chords", "fx.delay.mix", k + 1, 0.22);
+                        b.hold("chords", "fx.delay.mix", k + 1, crate::compose::REST);
                         b.hold("chords", "fx.delay.feedback", k + 1, 0.35);
                         b.hold("chords", "fx.delay.wow", k + 1, 0.0);
                         b.hold("chords", "fx.delay.flutter", k + 1, 0.0);
@@ -988,6 +988,29 @@ fn add_talk(b: &mut Builder, p: &Plan) -> bool {
     true
 }
 
+/// フィルタを開く入りのベースは元のカットオフ (281 Hz 前後) でなく 1200 Hz まで開き、その後も開いたままにする
+/// (フィルタを閉じる終わりも 1200 Hz から)。元へ戻すとこの入りの曲だけ小さくなり、曲ごとの音量のばらつきが上限を超える
+fn open_bass(b: &mut Builder, p: &Plan) {
+    if p.intro != IntroKind::FilterOpen {
+        return;
+    }
+    for s in &p.secs {
+        let (a, n) = (s.at, s.bars);
+        let (at, bars, from, to) = match s.part {
+            Part::Intro => (a, n, 150.0, 1200.0),
+            Part::Outro if p.outro == OutroKind::FilterClose => {
+                (a + n / 2, n - n / 2, 1200.0, 150.0)
+            }
+            _ => continue,
+        };
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "bass") {
+            t.clips
+                .retain(|c| c.param.as_deref() != Some("filter.cutoff") || c.at.bar != at);
+        }
+        b.sweep("bass", "filter.cutoff", at, bars, from, to);
+    }
+}
+
 /// ドロップでベースを主役にする (docs/sound_design.md「ダブステップ」のベースを主役に)。全トラックが揃い、ギャップの
 /// 入力ゲインを付けた後 (`form::gaps` の後) に呼ぶ。乱数は専用の系列 (`dub-call`・`dub-solo`)。
 /// - ミックス: ドロップの間だけ上物 (パッド・コード・鍵盤・重ね) を −3 dB、主旋律を −1.5 dB、ウォブルを +1.5 dB。
@@ -1001,6 +1024,7 @@ fn add_talk(b: &mut Builder, p: &Plan) -> bool {
 ///   半分の曲はその最後の 2 拍で打楽器も抜いてベース (+ サブ・応答) だけにする (ベースとサブは閉じないので、全部の
 ///   直接音が止まることは無い)。展開直前のリズム変化・キメ・ドロップの最後の小節は避ける
 pub fn bass_lead(b: &mut Builder, p: &Plan) {
+    open_bass(b, p);
     let mut crng = Rng::new(p.seed, "dub-call");
     let mut srng = Rng::new(p.seed, "dub-solo");
     let skip = accent_bars(b);

@@ -176,7 +176,7 @@ fn four_bar_grid() {
                         // ダブステップのコードの飛ばし (`dub_throw_*`) は 4 小節の区切りの最後の小節の後半で上げ、
                         // 次の区切りの頭 (格子の上) の hold で戻す 4 小節目の中の装飾
                         // リバーブスロー (`throw_*`、transition::throws) はドロップの最後の 1 音の頭から次のセクションの 1 小節目まで
-                        let throw = p.clip == "delay_throw"
+                        let throw = p.clip.starts_with("delay_throw")
                             || p.clip.starts_with("throw_")
                             || (p.clip.starts_with("dub_throw_") && on_grid(at + 4.0));
                         if !throw && !p.clip.starts_with("gap_") && !on_grid(at) {
@@ -2177,3 +2177,82 @@ fn groove_roll_into_drop() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 共通の編曲が動かす音量・フィルタ・残響・幅は、動かした後にトラックの静的な値へ戻る。編曲は音色を選ぶ前に走るので、
+/// 戻し先を数字で書くと、後の段 (`swap_inst`・`vary`・`stereo` など) が変えた静的な値が最初の点より後で一度も鳴らない
+/// (`compose::REST`)。ジャンルが曲を通して自分の掃引で持つもの (`OWN`) は除く
+#[test]
+fn automation_rests_at_static() {
+    use crate::fx::FxSpec;
+    use crate::score::Instrument;
+    let mut bad = std::collections::BTreeMap::<String, (usize, String)>::new();
+    for g in heavy_genres() {
+        for seed in 1..=24 {
+            let d = generate_draft(g, seed, &Options::default());
+            for t in &d.tracks {
+                let fx = |f: fn(&FxSpec) -> Option<f32>| t.fx.iter().find_map(f);
+                let low = matches!(t.name.as_str(), "bass" | "tri" | "kick" | "snare");
+                let rests = [
+                    ("volume", low.then_some(t.volume)),
+                    (
+                        "filter.cutoff",
+                        match &t.inst {
+                            Instrument::Synth(s) if t.name == "bass" => Some(s.filter.cutoff),
+                            _ => None,
+                        },
+                    ),
+                    (
+                        "fx.reverb.mix",
+                        fx(|f| match f {
+                            FxSpec::Reverb(r) => Some(r.mix),
+                            _ => None,
+                        }),
+                    ),
+                    (
+                        "fx.delay.mix",
+                        fx(|f| match f {
+                            FxSpec::Delay(d) => Some(d.mix),
+                            _ => None,
+                        }),
+                    ),
+                    (
+                        "fx.width.amount",
+                        fx(|f| match f {
+                            FxSpec::Width(w) => Some(w.amount),
+                            _ => None,
+                        }),
+                    ),
+                ];
+                for (param, rest) in rests {
+                    let Some(rest) = rest else { continue };
+                    if OWN.contains(&(g.name(), t.name.as_str(), param)) {
+                        continue;
+                    }
+                    let vals: Vec<f32> = t
+                        .clips
+                        .iter()
+                        .filter(|c| c.param.as_deref() == Some(param))
+                        .flat_map(|c| d.clips[&c.clip].env.iter().flat_map(|e| &e.0))
+                        .map(|x| x.1)
+                        .collect();
+                    if !vals.is_empty() && !vals.iter().any(|v| (v - rest).abs() <= 0.005 * rest) {
+                        let e = bad
+                            .entry(format!("{} {} {param}", g.name(), t.name))
+                            .or_insert((0, format!("seed {seed}: 静的 {rest}、動き {vals:?}")));
+                        e.0 += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "静的な値へ戻らない: {bad:#?}");
+}
+
+/// ジャンルが曲を通して自分の掃引で持つもの (ジャンル, トラック, param)
+const OWN: &[(&str, &str, &str)] = &[
+    // 303 のつまみ
+    ("acid-house", "bass", "filter.cutoff"),
+    ("peak-time", "bass", "filter.cutoff"),
+    // フィルタを開く入りの後も 1200 Hz のまま (戻すと曲ごとの音量のばらつきが上限を超える)
+    ("melodic-dubstep", "bass", "filter.cutoff"),
+];

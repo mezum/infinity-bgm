@@ -142,7 +142,7 @@ reese は長い音のパターン (`bass_sus` / `bass_dot4`) だけで、他は�
 | bass | (`drive`) → `eq` (hp 35、サブと分けるときは hp 110) → (`phaser`) → `comp` (source kick、ratio 8、attack 1、リリースはテンポから。下記) → (acid のみ `delay`) | 中央・ドライ |
 | sub (40% の曲) | `preset: sub_bass` → `eq` (hp 30, lp 200) → `duck` (source kick, depth 0.85, release 0.8 拍) | 中央・ドライ。ベースの配置を写す (follow: root、2 オクターブ下)。ベースが裏打ちだけなら持続音 (`bass_sus`) にしてキックでうねらせる |
 | kick_sc (trance / EDM の 50%) | キックと同じ音源、volume 0 | ゴーストキック。ブレイクでも鳴らし、キックの無い区間でパッドのポンピングを続ける |
-| pad | 曲ごとに選ぶパッド系プリセット → `eq` (hp 180, low -3) → 揺れ物 → `reverb` (ホール) → `duck` (source kick (kick_sc があればそちら)、depth: EDM 0.7 / trance 0.6 / house 0.45 / 他 0.3、release 0.9 拍) → `width` (1.3) | ブレイクで reverb 0.45・width 1.7。duck をリバーブの後に置くので残響ごとポンピングする |
+| pad | 曲ごとに選ぶパッド系プリセット → `eq` (hp 180, low -3) → 揺れ物 → `reverb` (ホール) → `duck` (source kick (kick_sc があればそちら)、depth: EDM 0.7 / trance 0.6 / house 0.45 / 他 0.3、release 0.9 拍) → `width` (1.3) | ブレイクで reverb 0.45・width は元の 1.15 倍 (`BREAK_WIDTH`)、終わりで元の値へ。duck をリバーブの後に置くので残響ごとポンピングする |
 | pad2 | 高域のパッド (air / glass / choir / string から pad と別のもの) → `eq` (hp 400) → `chorus` → `duck` (pad の 0.7 倍) → `width` (1.6) | volume 0.08、1 オクターブ上。ブレイク・ドロップの山の 4 小節・アンビエントのアウトロ |
 | chords | `eq` (hp 200〜250) → 揺れ物 / `tremolo` → `comp` (3〜9 dB) → `delay` (0.75 拍) または `width` (ゲート) | -0.15 |
 | arp | `eq` → `notepan` (alternate 0.35) → `comp` (4 dB) → `delay` (ピンポン) | ビルドでディレイを深く |

@@ -10,4 +10,4 @@ lead_alt d5abdceea4844d73
 master b8a03dabd41de005
 pulse2 1bfc298a79492278
 snare 96a449957afd5b09
-tri c1d9a5eef7f38704
+tri 209db70a88bf3e4e

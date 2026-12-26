@@ -1,6 +1,6 @@
 (head) 9ed59c0ffb2589d7
 arp 7b4f4d8903446f15
-bass 523a3a005b551faf
+bass 84943572f0f82e50
 chords f08f067bba43c565
 crash fcfc2dbdc7e9678d
 downlift 4b29d58f3a185ba6
@@ -12,7 +12,7 @@ gtr_lead 1bcce91ee3c1126a
 hat 1da067f808d0451d
 impact 3e3c7300b2665c83
 kick debac52f0db426ba
-lead 75386146e569133f
+lead b567a3b14055b42d
 lead2 24352c9e8abb1e03
 lead_air d1debcc471dfb663
 lead_click ff3c7316dd64ce1c
@@ -30,13 +30,13 @@ orch_hi c9d52facebba2820
 orch_low b9f826eff55ae23b
 orch_tp ba7b27518338a363
 orch_verb f817c3c84e6900a8
-pad 167b80068f447e5c
+pad 3fa3ea940fad77d5
 pad2 3a69f5d198545c6d
 perc b56849d54a5babdf
 pno d77899eebba911c7
 rev_clap 9eda6c9330999e9d
 rev_crash a47351520c58fef3
-riff a580be90ca6b2180
+riff 534cdb1db69b33ab
 riser 0285dee6c796c364
 snare 21daca20ab6d7e91
 str 7b0796e39fc6ad65

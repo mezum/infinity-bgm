@@ -926,8 +926,8 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
 }
 
 /// 303 のセクションごとのカットオフの掃引 (`Hooks::mixed`): ドロップで開き (最後のドロップは大きく)、ビルドで開いていき、
-/// ヴァース・ブレイクは閉じ気味。セットアップ・イントロ・アウトロのカットオフは共通の編曲 (フィルタを開く入り・閉じる
-/// 終わり) のままにして、ステップ型 LFO の深さだけ合わせる
+/// ヴァース・ブレイクは閉じ気味。フィルタを開く入り (150 → 1200 Hz) と閉じる終わり (1500 → 150 Hz) も
+/// 自分の値で書く
 fn mixed(b: &mut Builder, p: &Plan) {
     thin_drops(b, p);
     break_echo(b, p);
@@ -968,7 +968,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
                 acid_sweep(b, a, n / 2, 300.0, OPEN_JAM);
                 acid_sweep(b, a + n / 2, n - n / 2, OPEN_JAM, 300.0);
             }
-            // 閉じる終わりは後半で 1500 → 150 Hz に掃引する (共通の編曲)。前半はその頭の値で
+            // 閉じる終わりは後半で 1500 → 150 Hz に掃引する。前半はその頭の値で
             Part::Outro if p.outro == OutroKind::FilterClose => acid_hold(b, a, 1500.0, true),
             Part::Outro => acid_hold(b, a, 500.0, true),
             // (フィルタを開く入りのイントロが続くときは、共通の編曲が 150 Hz で固定する)
@@ -980,6 +980,19 @@ fn mixed(b: &mut Builder, p: &Plan) {
             }
             _ => acid_hold(b, a, CLOSED, false),
         }
+        // 開く入り・閉じる終わりの掃引は、共通の編曲の「元の音色との間」でなく 303 を大きく動かす値で
+        let own = match s.part {
+            Part::Intro if p.intro == IntroKind::FilterOpen => (a, n, 150.0, 1200.0),
+            Part::Outro if p.outro == OutroKind::FilterClose => {
+                (a + n / 2, n - n / 2, 1500.0, 150.0)
+            }
+            _ => continue,
+        };
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "bass") {
+            t.clips
+                .retain(|c| c.param.as_deref() != Some("filter.cutoff") || c.at.bar != own.0);
+        }
+        b.sweep("bass", "filter.cutoff", own.0, own.1, own.2, own.3);
     }
 }
 
