@@ -501,6 +501,7 @@ mod tests {
         }
         assert_eq!(h, BEFORE, "{h:#x}");
     }
+    #[cfg(target_os = "macos")]
     const BEFORE: u64 = 0x6d63daa347883df;
 
     /// Dynamic EQ: 帯域が大きいと mid2 を最大 |dyn_range| まで削り、小さいと動かさない。sidechain をつなぐとその大きさで動く
