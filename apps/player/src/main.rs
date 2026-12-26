@@ -22,7 +22,7 @@ mod ui;
 use ibgm_compose as compose;
 use ibgm_core::{Score, plugins, render, score};
 use ibgm_player::startup::DEBUG_BUILD_WARNING;
-use ibgm_player::{dj, engine};
+use ibgm_player::{dj, engine, view};
 use std::process::ExitCode;
 
 /// CLI のアプリ (infinity-bgm-cli) のコマンド。GUI に渡されたら案内する

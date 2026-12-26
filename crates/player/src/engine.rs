@@ -14,6 +14,8 @@
 use crate::dj::{DeckView, Dj, Song, TempoMode, TransitionInfo, TransitionKind, TransitionRecord};
 use crate::render::{Renderer, SAMPLE_RATE};
 use crate::score::{GenreId, Score};
+pub use crate::view::TrackStatus;
+use crate::view::{heard, track_status};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -246,27 +248,6 @@ pub struct Status {
     /// 供給の設定 (有効なジャンル・明るさ。[`Command::SetSupply`] の最後の値)
     pub genres: Vec<GenreId>,
     pub mood: Option<i8>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub struct TrackStatus {
-    pub title: String,
-    pub genre: GenreId,
-    /// 実際のテンポ (曲本来のテンポ × [`speed`](Self::speed))
-    pub bpm: f64,
-    /// 再生速度の倍率 (伸縮・重ねる繋ぎの可変速を含む。1 = 曲本来のテンポ)
-    pub speed: f64,
-    /// 例 "A minor"
-    pub key: String,
-    /// 長さと現在位置 (秒)。位置は出力の遅延の見積もり ([`Status::latency`]) を差し引いた、聞こえている位置
-    pub length: f64,
-    pub position: f64,
-    /// 現在のセクション (名前があれば名前、無ければ種類)
-    pub section: Option<String>,
-    /// 現在の小節 (1 始まり)
-    pub bar: u32,
-    /// 明るさ (譜面に書いてあれば。作曲時の設定とスコア)
-    pub mood: Option<crate::score::MoodInfo>,
 }
 
 /// 波形表示用のデッキの状態 (Status と一緒に約 20 Hz で更新。波形データは Arc で共有)
@@ -1208,54 +1189,6 @@ impl Meter {
 // エンジンスレッド
 // ---------------------------------------------------------------------------
 
-/// 画面に出すセクションの名前: ジャンルでの呼び名 → 譜面の名前 → 種類名の順に空でない方
-fn section_name(s: &crate::render::SectionMark) -> String {
-    match (&s.label, &s.name) {
-        (l, _) if !l.is_empty() => l.clone(),
-        (_, n) if !n.is_empty() => n.clone(),
-        _ => format!("{:?}", s.kind).to_lowercase(),
-    }
-}
-
-fn track_status(song: &Song, frame: f64, speed: f64) -> TrackStatus {
-    let m = &song.meta;
-    let f = frame.max(0.0) as u64;
-    let key = m.key_at(f);
-    TrackStatus {
-        title: song.title.clone(),
-        genre: song.genre,
-        bpm: m.bpm_at(f) * speed,
-        speed,
-        key: format!("{} {}", key.root, format!("{:?}", key.scale).to_lowercase()),
-        length: song.secs(),
-        position: frame.max(0.0) / SAMPLE_RATE as f64,
-        section: m
-            .sections
-            .iter()
-            .find(|s| s.start <= f && f < s.end)
-            .map(section_name),
-        bar: m.bar_at(f),
-        mood: m.mood,
-    }
-}
-
-/// 出力フレーム `at` (いま聞こえている位置) のデッキの状態。それより古い記録は捨てる
-fn heard(
-    hist: &mut VecDeque<(u64, [Option<DeckView>; 2])>,
-    at: f64,
-) -> Option<[Option<DeckView>; 2]> {
-    let i = hist.partition_point(|h| h.0 as f64 <= at).checked_sub(1)?;
-    hist.drain(..i);
-    let (stamp, decks) = &hist[0];
-    let mut decks = decks.clone();
-    for d in decks.iter_mut().flatten() {
-        if !d.jumpy {
-            d.frame += (at - *stamp as f64) * d.speed;
-        }
-    }
-    Some(decks)
-}
-
 fn run(
     cfg: Config,
     supplier: Supplier,
@@ -1670,10 +1603,11 @@ fn run(
             let speed = dj.speeds();
             st.current = dj
                 .now_playing()
-                .map(|(s, f)| track_status(s, f - lat, speed[0]));
-            st.next = dj
-                .upcoming()
-                .map(|(s, f)| track_status(s, f.map_or(0.0, |f| f - lat), speed[1]));
+                .map(|(s, f)| track_status(&s.title, s.genre, &s.meta, f - lat, speed[0]));
+            st.next = dj.upcoming().map(|(s, f)| {
+                let f = f.map_or(0.0, |f| f - lat);
+                track_status(&s.title, s.genre, &s.meta, f, speed[1])
+            });
             if let Some(r) = &mut st.rendering {
                 r.2 = f32::from_bits(sh.render_progress.load(Relaxed));
             }
@@ -2276,31 +2210,6 @@ mod tests {
     }
 
     #[test]
-    fn heard_picks_deck_state_at_output_position() {
-        let w = Arc::new(crate::dj::Waveform::default());
-        let d = |frame, jumpy| {
-            Some(DeckView {
-                wave: w.clone(),
-                frame,
-                speed: 0.5,
-                jumpy,
-                cues: vec![],
-            })
-        };
-        let mut h = VecDeque::from([
-            (0, [d(100.0, false), None]),
-            (1024, [d(612.0, false), d(5.0, true)]),
-            (2048, [d(1124.0, false), None]),
-        ]);
-        let v = heard(&mut h, 1500.0).unwrap();
-        // 1024 フレーム目の記録から 476 フレーム進める (位置が飛ぶデッキは進めない)
-        assert_eq!(v[0].as_ref().unwrap().frame, 612.0 + 476.0 * 0.5);
-        assert_eq!(v[1].as_ref().unwrap().frame, 5.0);
-        assert_eq!(h.len(), 2);
-        assert!(heard(&mut h, 10.0).is_none());
-    }
-
-    #[test]
     fn render_duty_meets_deadline() {
         // 余裕があれば下限、足りなければ必要な分だけ上げ、間に合わなければ全速
         assert_eq!(render_duty(5.0, 120.0), RENDER_DUTY);
@@ -2340,23 +2249,5 @@ mod tests {
         );
         let peak = out.iter().fold(0f32, |m, x| m.max(x.abs()));
         assert!((0.97..=1.0).contains(&peak), "{peak}");
-    }
-
-    #[test]
-    fn section_name_prefers_label() {
-        let mut s = crate::render::SectionMark {
-            kind: crate::score::SectionKind::Drop,
-            name: String::new(),
-            label: String::new(),
-            bar: 1,
-            bars: 8,
-            start: 0,
-            end: 0,
-        };
-        assert_eq!(super::section_name(&s), "drop");
-        s.name = "drop A".into();
-        assert_eq!(super::section_name(&s), "drop A");
-        s.label = "メイン・ドロップ".into();
-        assert_eq!(super::section_name(&s), "メイン・ドロップ");
     }
 }

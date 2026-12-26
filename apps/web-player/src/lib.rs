@@ -12,8 +12,9 @@ use ibgm_compose::{
     After, Endless, GenreId, Options, find_genre, generate, genre_label, genres_by_group,
     parse_genre,
 };
-use ibgm_core::render::{RenderMeta, Renderer, SAMPLE_RATE};
-use ibgm_player::dj::{DeckView, Dj, Song, TransitionInfo, TransitionKind};
+use ibgm_core::render::{Renderer, SAMPLE_RATE};
+use ibgm_player::dj::{DeckView, Dj, Song, TransitionKind};
+use ibgm_player::view::{heard, join, next_foot, track_status};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::fmt::Write;
@@ -374,144 +375,6 @@ pub extern "C" fn wave_marks(i: usize) -> *const u8 {
     })
 }
 
-fn mmss(t: f64) -> String {
-    let t = t.max(0.0) as u64;
-    format!("{}:{:02}", t / 60, t % 60)
-}
-
-/// `a` と `b` を `sep` でつなぐ (片方が空なら他方)
-fn join(a: String, sep: &str, b: String) -> String {
-    match (a.is_empty(), b.is_empty()) {
-        (true, _) => b,
-        (_, true) => a,
-        _ => a + sep + &b,
-    }
-}
-
-/// 曲の表示 (ネイティブの GUI の `TrackView`): (テンポ, キー・明るさ, セクション, 経過/全長・小節)
-#[optimize(size)]
-fn track(m: &RenderMeta, frame: f64, speed: f64) -> [String; 4] {
-    let f = frame.max(0.0) as u64;
-    let key = m.key_at(f);
-    let key = format!("{} {}", key.root, format!("{:?}", key.scale).to_lowercase());
-    let bpm = m.bpm_at(f) * speed;
-    [
-        match speed {
-            v if (v - 1.0).abs() < 0.0005 => format!("{bpm:.0} bpm"),
-            v => format!("{bpm:.1} bpm ({:+.2}%)", (v - 1.0) * 100.0),
-        },
-        match m.mood {
-            Some(md) => format!("{key} · 明るさ {:+.1}", md.brightness),
-            None => key,
-        },
-        m.sections
-            .iter()
-            .find(|s| s.start <= f && f < s.end)
-            .map_or("-".into(), |s| match (&s.label, &s.name) {
-                (l, _) if !l.is_empty() => l.clone(),
-                (_, n) if !n.is_empty() => n.clone(),
-                _ => format!("{:?}", s.kind).to_lowercase(),
-            }),
-        format!(
-            "{}/{}・{} 小節目",
-            mmss(f as f64 / SR),
-            mmss(m.total_frames as f64 / SR),
-            m.bar_at(f)
-        ),
-    ]
-}
-
-fn quant(x: f64, steps: f64) -> f32 {
-    ((x.clamp(0.0, 1.0) * steps).round() / steps) as f32
-}
-
-/// つなぎの表示 (ネイティブの GUI の `transition_text` と同じ文)
-fn transition_text(t: Option<&TransitionInfo>, done: u64, skip_waiting: bool) -> (String, f32) {
-    let Some(t) = t else {
-        if skip_waiting {
-            return (
-                "スキップ: 次の曲のレンダリング待ち (届き次第つなぐ)".into(),
-                0.0,
-            );
-        }
-        return (format!("予定なし (完了 {done} 回)"), 0.0);
-    };
-    let mut name = match t.loop_bars {
-        n if n > 0 && !t.waiting => format!("{} {n} 小節", t.kind.label()),
-        _ => t.kind.label().to_string(),
-    };
-    if let Some(w) = t.wanted {
-        name += &format!(" ({}の代わり)", w.label());
-    }
-    let head = if t.skip { "スキップ: " } else { "" };
-    let p = quant(t.progress as f64, 100.0);
-    match (t.active, t.waiting) {
-        (true, true) => (
-            format!("{head}次の曲待ち ({} 小節ループで延長中)", t.loop_bars),
-            p,
-        ),
-        (true, false) => (format!("{head}{name} 進行中 {:.0}%", p * 100.0), p),
-        _ => (
-            format!(
-                "{head}次は {name} · 開始まで {:.0} 秒",
-                t.starts_in.max(0.0)
-            ),
-            0.0,
-        ),
-    }
-}
-
-/// 「次の曲」のカードの下端の行とゲージ (ネイティブの GUI の `next_foot` と同じ): (文, 進み 0〜1, つなぎか)
-fn next_foot(a: &App) -> (String, f32, bool) {
-    let t = a.dj.transition_info();
-    let t = t.as_ref();
-    let skip_waiting = a.dj.skip_waiting();
-    if let Some(t) = t.filter(|t| t.active && !t.waiting) {
-        let (text, p) = transition_text(Some(t), a.dj.completed(), false);
-        return (format!("つなぎ: {text}"), p, true);
-    }
-    if let Some(j) = &a.job {
-        let wait = if skip_waiting {
-            " · 届き次第スキップ"
-        } else if t.is_some_and(|t| t.waiting) {
-            " · ループで延長中"
-        } else {
-            ""
-        };
-        let p = j.r.progress() as f64;
-        return (
-            format!("レンダリング中 {:.0}%{wait}", p * 100.0),
-            quant(p, 100.0),
-            false,
-        );
-    }
-    match (t, a.dj.upcoming()) {
-        (Some(_), _) => {
-            let (text, _) = transition_text(t, a.dj.completed(), skip_waiting);
-            (format!("つなぎ: {text}"), 0.0, true)
-        }
-        (None, Some(_)) => ("準備完了".into(), 0.0, false),
-        (None, None) => ("作曲中".into(), 0.0, false),
-    }
-}
-
-/// 出力フレーム `at` (いま聞こえている位置) のデッキの状態 (ネイティブの再生エンジンの `heard` と同じ)。それより古い記録は捨てる
-fn heard(
-    hist: &mut VecDeque<(u64, [Option<DeckView>; 2])>,
-    at: f64,
-) -> Option<[Option<DeckView>; 2]> {
-    let i = hist.partition_point(|h| h.0 as f64 <= at).checked_sub(1)?;
-    hist.drain(..i);
-    let (stamp, decks) = &hist[0];
-    let mut decks = decks.clone();
-    for d in decks.iter_mut().flatten() {
-        if !d.jumpy {
-            d.frame += (at - *stamp as f64) * d.speed;
-        }
-    }
-    Some(decks)
-}
-
 /// 状態 (JSON)。`back` は出力側に先行して送ってまだ聞こえていないフレーム数 (表示はその分だけ戻した、聞こえている位置)。
 /// - `a`: 再生中の曲 (繋ぎの最中は前の曲。無ければ null)。`id`・`seed` は作り直すためのジャンルの名前とシード ([`restore`])。`line` は経過・小節・テンポ・キー・明るさの行、`place` はセクション、
 ///   `limit` はシークできる上限 (曲のフレーム。繋ぎの最中・スキップの予定があれば -1)、`total` は曲の長さ
@@ -538,7 +401,7 @@ pub extern "C" fn status(back: f64) -> *const u8 {
                     Some(d) if Arc::ptr_eq(&d.wave, &s.wave) => d.frame,
                     _ => pos - back * a.dj.speeds()[0],
                 };
-                let [tempo, meta, place, time] = track(&s.meta, pos, a.dj.speeds()[0]);
+                let t = track_status(&s.title, s.genre, &s.meta, pos, a.dj.speeds()[0]);
                 let busy = a.dj.transition_info().is_some_and(|t| t.active || t.skip)
                     || a.dj.skip_waiting();
                 o.push_str("{\"title\":");
@@ -553,10 +416,14 @@ pub extern "C" fn status(back: f64) -> *const u8 {
                 o.push_str(",\"line\":");
                 js(
                     &mut o,
-                    &join(join(time, "・", tempo), "・", meta.replace(" · ", "・")),
+                    &join(
+                        join(t.time(), "・", t.tempo()),
+                        "・",
+                        t.meta().replace(" · ", "・"),
+                    ),
                 );
                 o.push_str(",\"place\":");
-                js(&mut o, &place);
+                js(&mut o, t.section.as_deref().unwrap_or("-"));
                 let _ = write!(
                     o,
                     ",\"limit\":{},\"total\":{}}}",
@@ -580,17 +447,23 @@ pub extern "C" fn status(back: f64) -> *const u8 {
         match b {
             None => o.push_str("null"),
             Some((title, genre, meta, f, speed)) => {
-                let [tempo, key, ..] = track(meta, f, speed);
+                let t = track_status(title, genre, meta, f, speed);
                 o.push_str("{\"title\":");
                 js(&mut o, title);
                 o.push_str(",\"genre\":");
                 js(&mut o, genre_label(genre));
                 o.push_str(",\"line\":");
-                js(&mut o, &join(tempo, " · ", key));
+                js(&mut o, &join(t.tempo(), " · ", t.meta()));
                 o.push('}');
             }
         }
-        let (text, p, tr) = next_foot(a);
+        let (text, p, tr) = next_foot(
+            a.dj.transition_info().as_ref(),
+            a.dj.completed(),
+            a.dj.skip_waiting(),
+            a.job.as_ref().map(|j| j.r.progress()),
+            a.dj.upcoming().is_some(),
+        );
         o.push_str(",\"foot\":{\"text\":");
         js(&mut o, &text);
         let _ = write!(o, ",\"p\":{p},\"tr\":{tr}}},\"decks\":[");
