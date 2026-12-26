@@ -81,7 +81,8 @@ fn jcore_shape() {
 /// 20 Hz〜いちばん低い成分 (基音。ベースは 1 オクターブ下) の 0.9 倍の帯域のパワーの全体比を出す。
 /// どの音色・音域でも -40 dB 以下、NaN 無し。候補の表の音色は、パートの刻み (ベル・マリンバは 16 分、ほかは 8 分) の
 /// 1 小節の RMS の 3 音域の平均 (表の音量の倍率込み) が同じ表の先頭 (今までの音色) と ±1.5 dB 以内 (矩形に近いリードは
-/// `fm_lead` と)。`--nocapture` で表を出す
+/// `fm_lead` と)。`--nocapture` で表を出す。鍵盤 (`KEYS`) の音量はここでは比べない: 表の倍率は実際の譜面のラウドネス (LUFS) で
+/// 揃えていて、短いフレーズの RMS とは数 dB 食い違うので、`timbre_levels_matched` (±1.5 dB) に任せる
 #[test]
 fn jcore_fm_presets() {
     use crate::compose::genre::jcore::*;
@@ -172,7 +173,7 @@ fn jcore_fm_presets() {
                 "{row} 平均 (倍率込み) {avg:.1} dB (先頭との差 {:+.1})",
                 avg - b
             );
-            if (avg - b).abs() > 1.5 {
+            if name != "keys" && (avg - b).abs() > 1.5 {
                 bad.push(format!("{name}[{i}]: 先頭との音量の差 {:+.1} dB", avg - b));
             }
         }

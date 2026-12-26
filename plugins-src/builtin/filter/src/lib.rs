@@ -228,6 +228,7 @@ mod tests {
         }
         assert_eq!(h, BEFORE, "{h:#x}");
     }
+    #[cfg(target_os = "macos")]
     const BEFORE: u64 = 0x1ccae241136961d9;
 
     /// 定常のサインの、後半の RMS の比 (dB)

@@ -487,8 +487,10 @@ fn uplifting_source() {
     assert!(bad.is_empty(), "{bad:?}: {sums:?}");
 }
 
-/// リード・ベースの系統 (docs/genres/uplifting.md 15 章): 系統ごとの音量で同じフレーズのソロの RMS が今までの音 (リードは
-/// supersaw、ベースは trance_rolling_bass) と ±1.5 dB 以内 (曲ごとに系統が替わっても大きさが揃う)。NaN なし・peak 0.9 未満
+/// リード・ベースの系統 (docs/genres/uplifting.md 15 章): リードは系統ごとの音量で同じフレーズのソロの RMS が今までの音
+/// (supersaw) と ±1.5 dB 以内 (曲ごとに系統が替わっても大きさが揃う)。ベースの表の値は今までのベースの音量に掛ける倍率で、
+/// 大きさは実際の譜面で見る `timbre_levels_matched` に任せる (`UpliftPluckBass` は `KNOWN_OFF`)。ここでは実際に鳴る音量
+/// (ローリングの 0.27 × 倍率) の peak を見る。どちらも NaN なし・peak 0.9 未満
 #[test]
 fn uplifting_families_level() {
     use crate::compose::genre::uplifting::{BASSES, LEADS};
@@ -513,28 +515,24 @@ fn uplifting_families_level() {
         (s.voices, s.filter.cutoff, s.detune_shape) = (4, 6750.0, 1.45);
         vel(s, 0.5);
     });
-    let old_bass = synth(Some(Preset::TranceRollingBass), |s| {
-        adsr(s, 0.002, 0.14, 0.4, 0.03);
-        vel(s, 0.8);
-    });
-    let cases: Vec<(Instrument, f32, Instrument, f32, &str)> = LEADS
+    let cases: Vec<(Instrument, f32, Option<&Instrument>, &str)> = LEADS
         .iter()
-        .map(|&(f, v)| (f(), v, old_lead.clone(), 0.2, LEAD_PHRASE))
+        .map(|&(f, v)| (f(), v, Some(&old_lead), LEAD_PHRASE))
         .chain(
             BASSES
                 .iter()
                 .flatten()
-                .map(|&(f, v)| (f(), v, old_bass.clone(), 0.27, bass_notes)),
+                .map(|&(f, v)| (f(), 0.27 * v, None, bass_notes)),
         )
         .collect();
     let mut bad = vec![];
-    for (inst, v, base, bv, notes) in cases {
+    for (inst, v, base, notes) in cases {
         let name = match &inst {
             Instrument::Synth(s) => format!("{:?}", s.preset),
             _ => unreachable!(),
         };
         let x = solo(inst, v, notes);
-        let d = rms_db(&x) - rms_db(&solo(base, bv, notes));
+        let d = base.map_or(0.0, |b| rms_db(&x) - rms_db(&solo(b.clone(), 0.2, notes)));
         let peak = x.iter().fold(0f32, |m, v| m.max(v.abs()));
         println!("{name}: {d:+.2} dB / peak {peak:.2}");
         if d.abs() > 1.5 || peak >= 0.9 || !x.iter().all(|v| v.is_finite()) {
