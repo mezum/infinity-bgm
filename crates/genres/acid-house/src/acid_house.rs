@@ -12,13 +12,13 @@ use super::{
     TransitionDef, Valley, VaryDef,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{acid, duck, fx, sidechain, step};
+use crate::compose::sound::{acid, delay, duck, fx, sidechain, step, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Follow, Instrument, Placement, Pos};
-use crate::synth::{DrumKind, DrumKit, ModDst, ModSrc, Preset, SynthParams, Wave};
+use crate::synth::{DrumKind, DrumKit, ModDst, ModSrc, Preset, Wave};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("acid-house"),
@@ -574,22 +574,6 @@ const STABS: &[(&str, &str)] = &[
         "[1 3 5 7]:16 . . [1 3 5 7] . . [1 3 5 7] . .:2",
     ),
 ];
-
-fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
-    let mut s = Preset::base(Some(preset));
-    s.preset = Some(preset);
-    f(&mut s);
-    Instrument::Synth(s)
-}
-
-fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
-    fx!(Delay {
-        time: time,
-        feedback: feedback,
-        mix: mix,
-        lowcut: lowcut
-    })
-}
 
 /// 303 のステップ型 LFO の深さ (カットオフ オクターブ, レゾナンス)。カットオフの開き具合に合わせて 0.2〜1 倍する
 const STEP_CUT: f32 = 1.0;

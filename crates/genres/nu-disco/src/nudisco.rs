@@ -18,15 +18,15 @@ use super::{
 };
 use crate::compose::backing::turn_riff;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{SYNTH_STAB_GAIN, duck, fx, sidechain, tail};
+use crate::compose::sound::{SYNTH_STAB_GAIN, delay, duck, fx, sidechain, synth, tail};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument, Placement, Pos};
+use crate::score::{Follow, Placement, Pos};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
-use crate::synth::{FilterMode, Preset, SynthParams};
+use crate::synth::{FilterMode, Preset};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("nu-disco"),
@@ -447,22 +447,6 @@ pub static DISCO: Style = Style {
     motions: DISCO_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };
-
-fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
-    let mut s = Preset::base(Some(preset));
-    s.preset = Some(preset);
-    f(&mut s);
-    Instrument::Synth(s)
-}
-
-fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
-    fx!(Delay {
-        time: time,
-        feedback: feedback,
-        mix: mix,
-        lowcut: lowcut
-    })
-}
 
 /// 鍵盤の刻み・ギターのループを開閉するローパス (チェーンの頭。開き切った値)
 const LOOP_OPEN: f32 = 16000.0;

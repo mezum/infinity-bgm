@@ -454,7 +454,8 @@ pub const FM_PLUCK_GAIN: f32 = 0.72;
 pub const PSY_ACID_GAIN: f32 = 0.62;
 pub const PERC_STAB_GAIN: f32 = 0.6;
 
-pub fn synth(preset: Option<Preset>, f: impl FnOnce(&mut SynthParams)) -> Instrument {
+pub fn synth(preset: impl Into<Option<Preset>>, f: impl FnOnce(&mut SynthParams)) -> Instrument {
+    let preset = preset.into();
     let mut p = Preset::base(preset);
     p.preset = preset;
     f(&mut p);
@@ -468,6 +469,15 @@ pub fn drum(kind: DrumKind, f: impl FnOnce(&mut DrumParams)) -> Instrument {
     };
     f(&mut p);
     Instrument::Drum(p)
+}
+
+pub fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
+    fx!(Delay {
+        time: time,
+        feedback: feedback,
+        mix: mix,
+        lowcut: lowcut
+    })
 }
 
 pub fn adsr(s: &mut SynthParams, a: f32, d: f32, su: f32, r: f32) {

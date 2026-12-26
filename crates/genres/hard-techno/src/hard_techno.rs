@@ -16,7 +16,7 @@ use super::{
 use crate::compose::backing::turn_riff;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::parts::hard_techno::clear_notes;
-use crate::compose::sound::{duck, fx, sidechain, step};
+use crate::compose::sound::{delay, duck, fx, sidechain, step, synth};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
@@ -24,7 +24,7 @@ use crate::score::Scale::{self, *};
 use crate::score::{
     ChordBars, ChordProg, Clip, Draft, Follow, Instrument, NoteSeq, Placement, Pos,
 };
-use crate::synth::{DrumKind, DrumKit, ModDst, ModRoute, ModSrc, Preset, SynthParams};
+use crate::synth::{DrumKind, DrumKit, ModDst, ModRoute, ModSrc, Preset};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("hard-techno"),
@@ -361,25 +361,9 @@ const HARD_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
     (crate::compose::melody::Motion::Guide, 0.3),
 ];
 
-fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
-    let mut s = Preset::base(Some(preset));
-    s.preset = Some(preset);
-    f(&mut s);
-    Instrument::Synth(s)
-}
-
 /// 組み込みのプラグイン `hardclip` (electro_house.rs と同じ書き方)
 fn hardclip(drive: f32, ceiling: f32) -> FxSpec {
     crate::compose::parts::rawstyle::hardclip(drive, ceiling, 0.0)
-}
-
-fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
-    fx!(Delay {
-        time: time,
-        feedback: feedback,
-        mix: mix,
-        lowcut: lowcut
-    })
 }
 
 /// リフのステップ型 LFO の深さ (カットオフ オクターブ, レゾナンス, 歪みの前の音量)。ドロップで全開、最後のビルドで 0 から開く

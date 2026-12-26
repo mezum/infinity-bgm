@@ -16,15 +16,15 @@ use super::{
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::parts::{growl, talking};
-use crate::compose::sound::{AIR_PAD_GAIN, BELL_KEYS_GAIN, drum, duck, fx, sidechain};
+use crate::compose::sound::{
+    AIR_PAD_GAIN, BELL_KEYS_GAIN, delay, drum, duck, fx, sidechain, synth,
+};
 use crate::compose::transition::{Fx, SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Follow, Instrument};
-use crate::synth::{
-    DrumKind, DrumKit, FilterMode, LfoParams, ModDst, ModRoute, ModSrc, Preset, SynthParams,
-};
+use crate::synth::{DrumKind, DrumKit, FilterMode, LfoParams, ModDst, ModRoute, ModSrc, Preset};
 use std::collections::BTreeMap;
 
 pub const DEF: GenreDef = GenreDef {
@@ -414,22 +414,6 @@ pub static DUB: Style = Style {
     motions: DUB_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };
-
-fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
-    let mut s = Preset::base(Some(preset));
-    s.preset = Some(preset);
-    f(&mut s);
-    Instrument::Synth(s)
-}
-
-fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
-    fx!(Delay {
-        time: time,
-        feedback: feedback,
-        mix: mix,
-        lowcut: lowcut
-    })
-}
 
 /// ウォブルの LFO の周期 (拍) を音価の名前から。LFO の位相は曲頭からの拍 / 周期の小数部 (`synth.rs` の `control`)
 /// なので、拍位置 t で周期を a → b に切り替えても、t が a と b のどちらでも割り切れれば位相 0 同士で繋がる。
