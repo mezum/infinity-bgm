@@ -2243,3 +2243,39 @@ fn no_doubled_notes() {
         .collect();
     assert!(bad.is_empty(), "同じ音が 2 つ鳴る:\n{}", bad.join("\n"));
 }
+
+/// 編曲が固定したカットオフ (`Builder::hold`) にも曲ごとの揺らぎ (`sound::vary`) が掛かる: パッド・コード・アルペジオで固定の値を
+/// 持つ曲が 12 曲以上あるトラックは、最初に固定した値が曲によって違う (数字のままだと 1〜数種しか出ない)
+#[test]
+fn held_cutoffs_vary() {
+    let mut bad = vec![];
+    for g in heavy_genres() {
+        let mut vals = std::collections::BTreeMap::<String, Vec<u32>>::new();
+        for seed in 1..=24 {
+            let d = generate_draft(g, seed, &Options::default());
+            for t in &d.tracks {
+                if !["pad", "chords", "arp"].contains(&t.name.as_str()) {
+                    continue;
+                }
+                let held = t
+                    .clips
+                    .iter()
+                    .filter(|c| c.param.as_deref() == Some("filter.cutoff"))
+                    .find_map(|c| {
+                        let e = &d.clips[&c.clip].env.as_ref()?.0;
+                        e.iter().all(|x| x.1 == e[0].1).then_some(e[0].1)
+                    });
+                if let Some(v) = held {
+                    vals.entry(t.name.clone()).or_default().push(v as u32);
+                }
+            }
+        }
+        for (t, v) in vals.iter().filter(|x| x.1.len() >= 12) {
+            let n = v.iter().collect::<BTreeSet<_>>().len();
+            if n < 10 {
+                bad.push(format!("{} {t}: {} 曲で {n} 種", g.name(), v.len()));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "固定した値が揺れない:\n{}", bad.join("\n"));
+}

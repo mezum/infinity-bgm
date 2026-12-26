@@ -21,7 +21,7 @@ lead_pluck 2c664b92e043ed53
 master a7f1c7bc3e3e1a27
 ohat 95e0d64fac4057fd
 orch 4b2d96d683136e52
-pad e6ed0b16a0ddd83d
+pad 7c3339b8b4b3fec2
 pad2 994ac77668b4e886
 perc 857f48bf17879089
 rev_clap 1b16f502d223b477

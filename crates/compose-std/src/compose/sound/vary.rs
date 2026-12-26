@@ -15,8 +15,9 @@
 use crate::GenreDef;
 use crate::compose::{Builder, Family, Plan, Rng};
 use crate::fx::FxSpec;
-use crate::score::Instrument;
+use crate::score::{Clip, Instrument, Track};
 use crate::synth::{DrumParams, Preset, SynthParams};
+use std::collections::BTreeMap;
 
 /// 揺らし方の区分
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -109,6 +110,7 @@ pub fn apply(b: &mut Builder, p: &Plan) {
         }
         // テクノのランブルは Fixed。ダブステップのウォブル (bass) は音源を揺らさない (チェーンだけ)
         let mut r = Rng::new(p.seed, &format!("timbre:{key}"));
+        let before = cutoff(&t.inst);
         match &mut t.inst {
             Instrument::Synth(s) if !(g.sound.vary.keep_bass && role == Role::Bass) => {
                 synth(s, role, g, &t.name, &mut r)
@@ -121,6 +123,43 @@ pub fn apply(b: &mut Builder, p: &Plan) {
                 fx(f, role, g, &t.name, &mut r);
             }
         }
+        if HELD.contains(&role)
+            && let (Some(x), Some(y)) = (before, cutoff(&t.inst))
+            && x != y
+        {
+            scale_holds(&mut b.clips, t, y / x);
+        }
+    }
+}
+
+/// 編曲がセクションごとに数字で固定したカットオフ (`Builder::hold`) にも揺らぎの比を掛ける役割。固定した所では音源の値が
+/// 鳴らないので、掛けないと揺らぎが聞こえない。ベースと主旋律は除く (303 のつまみ・リフの開閉・ウォブルなど、ジャンルが
+/// 値を決めた動き)。掃引 (`Builder::sweep`) はどの役割も変えない (イントロの開閉・ビルドの開き)
+const HELD: [Role; 4] = [Role::Pad, Role::Chords, Role::Arp, Role::Keys];
+
+fn cutoff(i: &Instrument) -> Option<f32> {
+    match i {
+        Instrument::Synth(s) => Some(s.filter.cutoff),
+        _ => None,
+    }
+}
+
+/// `t` の `filter.cutoff` の値が一定のオートメーションを `k` 倍する ([`crate::compose::REST`] で書いたものは静的な値に付いてくるので除く)
+fn scale_holds(clips: &mut BTreeMap<String, Clip>, t: &mut Track, k: f32) {
+    for p in &mut t.clips {
+        if p.param.as_deref() != Some("filter.cutoff") {
+            continue;
+        }
+        let mut c = clips[&p.clip].clone();
+        let Some(env) = c.env.as_mut() else { continue };
+        let v = env.0[0].1;
+        if v < 0.0 || env.0.iter().any(|x| x.1 != v) {
+            continue;
+        }
+        let v = round(v * k, 1.0);
+        env.0.iter_mut().for_each(|x| x.1 = v);
+        p.clip = format!("hold_{v}");
+        clips.entry(p.clip.clone()).or_insert(c);
     }
 }
 

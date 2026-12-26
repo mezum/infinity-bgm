@@ -3,7 +3,7 @@ arp 990b9457feca9cb8
 bass 6b9bc43e9beb49c6
 bass_hi b478333c6d2aed35
 chime_down ee14a01f96514272
-chords 06322724e9009f4a
+chords 9f49845f11257f32
 clap ce2b8927221529dc
 crash 6bbc0c2402f77168
 downlift 0610f4ed14939719
@@ -20,7 +20,7 @@ lead cd4f306cfe5bd87f
 lead2 5675a0b87e45bc93
 master f8d8dc3893d99989
 ohat 5fc9c73071e7f38d
-pad 7493ca7a494653ff
+pad b0763b6872088746
 pad2 70d946312ad70e79
 perc d66fd969f2d0e2ff
 rev_clap e7eea3cca68d6e8f

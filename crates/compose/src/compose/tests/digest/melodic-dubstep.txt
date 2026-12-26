@@ -1,5 +1,5 @@
 (head) c151179f0c78afd9
-arp 0f51e98fb51b551e
+arp dec1a4314cfc10bc
 bass a1dc347fddd1a96d
 bass2 f46a1f7b8cdd5a72
 bongo b171b4a35e534297
@@ -24,7 +24,7 @@ lead_oct cd50df854ab3255a
 lead_pluck dc8169369198ea84
 master 6ff45b7d52465b0a
 ohat 4469e3dcf3cda72f
-pad 216799aab349e369
+pad 59a0bfa87a1393eb
 pad2 79d3f11a0f8dd11d
 perc d380e55a22d590d6
 rev_clap 9b75375cba1f4202

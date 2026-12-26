@@ -1,5 +1,5 @@
 (head) 5395cfef76f42a17
-arp 6b4484aa0722e97a
+arp 8e7d63d4247f8dd1
 bass 8296da1baff05f10
 chime_down d12467562b3833c1
 chime_up b45db9ec71f2daa2
@@ -24,7 +24,7 @@ lead_wide 770405038746162b
 master 4ca4648cd974b674
 ohat 7cee11c523bbed30
 orch 65c1698c4d554655
-pad 632891ffc493a916
+pad ac9bf273c8c516e8
 pad2 d7fd65558fb60c45
 perc 16201f67097ddef4
 pizz fa0a8fff8376b43c
