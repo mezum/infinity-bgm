@@ -287,7 +287,7 @@ fn eurobeat_source() {
             let is_riff = |x: &crate::score::Section| x.name.starts_with("synth riff");
             let sabi: Vec<_> = secs
                 .iter()
-                .filter(|x| x.kind == SectionKind::Drop && !is_riff(x) && !x.name.contains("fake"))
+                .filter(|x| x.kind == SectionKind::Drop && !is_riff(x))
                 .collect();
             let cycles = secs
                 .windows(2)
@@ -361,7 +361,7 @@ fn eurobeat_source() {
             .filter(|w| w[0].part == Part::Build && w[1].part == Part::Drop)
             .count()
             >= 2
-    }) && !Genre::Bigroom.def().form_templates.is_empty();
+    });
     if e.0 < 0.9 || (others[1].0 >= e.0 && !two_cycles) {
         bad.push("歌もの (B メロ → サビ) の 2 周");
     }

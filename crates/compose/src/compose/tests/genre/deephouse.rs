@@ -360,11 +360,7 @@ fn deep_house_answers() {
         let (bass, chords) = (stats::expand(&s, "bass"), stats::expand(&s, "chords"));
         let sub = p.kit.bass != "bass_tech";
         sub_songs += sub as u32;
-        for x in s
-            .sections
-            .iter()
-            .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
-        {
+        for x in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
             let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
             let e2 = stab.entry(p.kit.chords.to_string()).or_default();
             e2.0 += chords.iter().filter(|v| v.beat >= a && v.beat < e).count() as u32;

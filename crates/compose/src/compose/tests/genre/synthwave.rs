@@ -39,7 +39,7 @@ fn synthwave_sound() {
             bad.push(format!("{seed}: ヴァースのキック {kick:?} / {n} 小節"));
         }
         // フェイクドロップ (ハーフタイム) は除く
-        let real = |x: &crate::score::Section| x.kind == K::Drop && !x.name.contains("fake");
+        let real = |x: &crate::score::Section| x.kind == K::Drop;
         let (kick, n) = beat_hist_where(&s, "kick", real);
         if [0, 4, 8, 12].iter().any(|b| kick.get(b) != Some(&n)) {
             bad.push(format!("{seed}: ドロップのキック {kick:?} / {n} 小節"));
@@ -252,7 +252,7 @@ fn src_metrics(s: &crate::score::Score) -> Src {
             .collect()
     };
     let verse = bars(&|x| x.kind == K::Verse && !x.name.starts_with("quiet"));
-    let drop = bars(&|x| x.kind == K::Drop && !x.name.contains("fake"));
+    let drop = bars(&|x| x.kind == K::Drop);
     let frac = |v: &[u32], f: &dyn Fn(u32) -> bool| {
         v.iter().filter(|&&b| f(b)).count() as f64 / v.len().max(1) as f64
     };
@@ -527,7 +527,7 @@ fn synthwave_spec() {
                 let drops: Vec<_> = s
                     .sections
                     .iter()
-                    .filter(|x| x.name.starts_with("drop") && !x.name.contains("fake"))
+                    .filter(|x| x.name.starts_with("drop"))
                     .collect();
                 let every = drops.iter().all(|x| {
                     (0..x.bars).all(|i| {

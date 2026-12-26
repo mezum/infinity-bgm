@@ -243,15 +243,15 @@ fn four_bar_grid() {
     assert!(n == 0, "{n} 件\n{}", bad.join("\n"));
 }
 
-/// 曲構成の種類と長さ (docs/structure.md): 60 シードでジャンルごとに 15 種以上 (雛形のジャンルは宣言の組み合わせの 3/4 まで) の並びが出て、変奏 (ギャップ・ハーフタイム・
-/// フェイクドロップ・引き算) も付く。長さは 2〜5 分の間にばらつく (最短が 2:30 未満、最長が 4:00 超)。先頭はセットアップ
+/// 曲構成の種類と長さ (docs/structure.md): 60 シードでジャンルごとに 15 種以上 (雛形のジャンルは宣言の組み合わせの 3/4 まで) の並びが出て、変奏 (ギャップ・
+/// 引き算) も付く。長さは 2〜5 分の間にばらつく (最短が 2:30 未満、最長が 4:00 超)。先頭はセットアップ
 /// 8 小節、イントロは無いか 8 / 16 小節 (3 通りとも出る)、アウトロは 8 か 16 小節、セクションは 8 / 16 / 32 小節
 #[test]
 fn forms_variety_and_length() {
     let mut durs = vec![];
     let mut vars = BTreeSet::new();
     for g in GENRES {
-        let (mut kinds, mut intros) = (BTreeSet::new(), BTreeSet::new());
+        let mut kinds = BTreeSet::new();
         for seed in 1..=60 {
             let p = plan_for(g.def(), seed, &Options::default());
             let v: Vec<(Part, u32)> = p.secs.iter().map(|s| (s.part, s.bars)).collect();
@@ -263,10 +263,6 @@ fn forms_variety_and_length() {
                     &v[1..]
                 }
             };
-            intros.insert(match body[0] {
-                (Intro, n) => n,
-                _ => 0,
-            });
             assert!(body[1..].iter().all(|x| !matches!(x.0, Setup | Intro)));
             assert!(
                 matches!(v.last(), Some((Outro, 8 | 16))),
@@ -310,9 +306,8 @@ fn forms_variety_and_length() {
         // 引ける組) の数 (15 まで) を求める (piano-house の表は小節数がほぼ 1 つずつで、長い組は速い曲でしか入らない。
         // docs/form_per_genre.md 12 章)
         let d = g.def();
-        let want = if d.form_templates.is_empty() {
-            15
-        } else {
+        assert!(!d.form_templates.is_empty(), "{g:?}: 構成の雛形が無い");
+        let want = {
             let bpm = d.bpm.0;
             let fits = |t: &form::FormTemplate| {
                 let mut sums = vec![8 + ending::TAIL];
@@ -336,15 +331,10 @@ fn forms_variety_and_length() {
         };
         println!("{g:?}: 構成 {} 種 (下限 {want})", kinds.len());
         assert!(kinds.len() >= want, "{g:?}: 構成 {} 種", kinds.len());
-        // 雛形のジャンルはイントロの長さを宣言する (form_templates_followed)
-        if g.def().form_templates.is_empty() {
-            assert_eq!(intros.len(), 3, "{g:?}: イントロの長さ {intros:?}");
-        }
     }
-    // Plain・Gap・Fake・Strip (本物のドロップのハーフタイム `HalfTime` は廃止。docs/structure.md 3.10)。Fake はフェイクドロップを
-    // 宣言するジャンルがあるときだけ (`fake_declared`)
-    let want = 3 + fake_declared(&heavy_genres()) as usize;
-    assert_eq!(vars.len(), want, "変奏の種類 {}", vars.len());
+    // フェイクドロップ (Fake) は雛形に無い (雛形の無いジャンルだけ。`data_genre_forms`)。本物のドロップのハーフタイムは廃止
+    // (docs/structure.md 3.10)
+    assert!(vars.iter().eq(["Gap", "Pla", "Str"]), "変奏の種類 {vars:?}");
     let (lo, hi) = durs
         .iter()
         .fold((f64::MAX, 0f64), |(a, b), &d| (a.min(d), b.max(d)));
@@ -871,39 +861,38 @@ fn form_energy_curve() {
                     .unwrap();
                 d[i] = full;
             }
-            if !g.def().form_templates.is_empty() {
-                let e: Vec<Option<(u8, u8)>> =
-                    p.secs.iter().map(|x| x.tpl.map(|t| t.energy)).collect();
-                // 宣言で鳴らす役を絞った区間 (`plays`。melodic-dubstep のドロップ 2 のグロウル主体の前半など) を含むセクションは、
-                // トラックの数がエネルギーの目安にならない (役を抜いて重さを出す) ので、高い側としては比べない
-                let thin: Vec<bool> = p
-                    .secs
-                    .iter()
-                    .map(|x| {
-                        let Some(t) = x.tpl else { return false };
-                        let mid = form::half_of(&p, x).map_or(x.end(), |h| h.1);
-                        (t.plays.is_some() && x.at < mid)
-                            || (t.half.is_some_and(|h| h.plays.is_some()) && x.end() > mid)
-                    })
-                    .collect();
-                let flip = (0..d.len()).find_map(|i| {
-                    // 密度 (鳴るトラックの数) はエネルギーの粗い目安なので、2 段以上の差だけ比べる (ビルドのロール・落ちサビの主題は
-                    // トラックの数に出ない)
-                    let j = (0..d.len()).find(|&j| match (e[i], e[j]) {
-                        (Some(a), Some(b)) => !thin[i] && a.0 >= b.1 + 2 && d[i] + 0.25 < d[j],
-                        _ => false,
-                    })?;
-                    Some(format!(
-                        "{} {:.2} < {} {:.2}",
-                        s.sections[i].name, d[i], s.sections[j].name, d[j]
-                    ))
-                });
-                order_n += 1;
-                match flip {
-                    None => order_ok += 1,
-                    Some(f) => println!("{g:?} {seed}: エネルギーの順 {f}"),
-                }
+
+            let e: Vec<Option<(u8, u8)>> = p.secs.iter().map(|x| x.tpl.map(|t| t.energy)).collect();
+            // 宣言で鳴らす役を絞った区間 (`plays`。melodic-dubstep のドロップ 2 のグロウル主体の前半など) を含むセクションは、
+            // トラックの数がエネルギーの目安にならない (役を抜いて重さを出す) ので、高い側としては比べない
+            let thin: Vec<bool> = p
+                .secs
+                .iter()
+                .map(|x| {
+                    let Some(t) = x.tpl else { return false };
+                    let mid = form::half_of(&p, x).map_or(x.end(), |h| h.1);
+                    (t.plays.is_some() && x.at < mid)
+                        || (t.half.is_some_and(|h| h.plays.is_some()) && x.end() > mid)
+                })
+                .collect();
+            let flip = (0..d.len()).find_map(|i| {
+                // 密度 (鳴るトラックの数) はエネルギーの粗い目安なので、2 段以上の差だけ比べる (ビルドのロール・落ちサビの主題は
+                // トラックの数に出ない)
+                let j = (0..d.len()).find(|&j| match (e[i], e[j]) {
+                    (Some(a), Some(b)) => !thin[i] && a.0 >= b.1 + 2 && d[i] + 0.25 < d[j],
+                    _ => false,
+                })?;
+                Some(format!(
+                    "{} {:.2} < {} {:.2}",
+                    s.sections[i].name, d[i], s.sections[j].name, d[j]
+                ))
+            });
+            order_n += 1;
+            match flip {
+                None => order_ok += 1,
+                Some(f) => println!("{g:?} {seed}: エネルギーの順 {f}"),
             }
+
             let peaks: Vec<usize> = (0..s.sections.len())
                 .filter(|&i| s.sections[i].kind == SectionKind::Drop)
                 .collect();
@@ -969,16 +958,13 @@ fn form_energy_curve() {
             .iter()
             .map(|t| format!("{:?}", t.arc))
             .collect();
-        if declared.is_empty() {
-            let need = if g == Genre::Chiptune { 3 } else { 4 };
-            assert!(arcs.len() >= need, "{g:?}: {arcs:?}");
-        } else {
-            assert_eq!(arcs, declared, "{g:?}");
-            assert!(
-                order_ok * 10 >= order_n * 9,
-                "{g:?}: エネルギーの順 {order_ok}/{order_n}"
-            );
-        }
+
+        assert_eq!(arcs, declared, "{g:?}");
+        assert!(
+            order_ok * 10 >= order_n * 9,
+            "{g:?}: エネルギーの順 {order_ok}/{order_n}"
+        );
+
         assert!(ok * 10 >= n * 9, "{g:?}: 最後の山が最も厚い {ok}/{n}");
         assert!(skip * 2 <= 60, "{g:?}: 外した曲 {skip}");
     }
@@ -1002,23 +988,6 @@ pub(super) fn half_time_bars(s: &Score) -> BTreeSet<u32> {
     bars
 }
 
-/// ドロップのセクションごとに、キックがハーフタイムの小節の最長の連続 (0 はハーフタイム無し)
-pub(super) fn half_time_runs(s: &Score) -> Vec<u32> {
-    let half = half_time_bars(s);
-    s.sections
-        .iter()
-        .filter(|x| x.kind == SectionKind::Drop)
-        .map(|x| {
-            let (mut run, mut best) = (0, 0);
-            for bar in x.at..x.at + x.bars {
-                run = if half.contains(&bar) { run + 1 } else { 0 };
-                best = best.max(run);
-            }
-            best
-        })
-        .collect()
-}
-
 /// 入力ゲイン (`input`) のオートメーションで直接音を止めている長さ (拍) の一覧 (ギャップ 1 つにつき トラック数ぶん)
 pub(super) fn gap_lengths(s: &Score) -> Vec<f64> {
     s.tracks
@@ -1039,12 +1008,11 @@ pub(super) fn gap_lengths(s: &Score) -> Vec<f64> {
         .collect()
 }
 
-/// ドロップ前のギャップは最長 2 拍 (感想「1 小節の無音演出はちょっと長い。1, 2 拍までに」)、ハーフタイムのドロップは
-/// 連続 8 小節まで (感想「16 小節はちょっと長く感じた」)。ハーフタイムはフェイクドロップ (全体) だけで、本物のドロップには無い
-/// (感想「本物の drop に繋げるなら half time を無くしたい」)。全ジャンル × 60 シード。どちらも 1 回以上出ることも確かめる
+/// ドロップ前のギャップは最長 2 拍 (感想「1 小節の無音演出はちょっと長い。1, 2 拍までに」) で、1 回以上出る。ドロップにハーフタイムは
+/// 無い (感想「本物の drop に繋げるなら half time を無くしたい」。フェイクドロップは `data_genre_forms`)。全ジャンル × 60 シード
 #[test]
 fn gaps_and_half_time_are_short() {
-    let (mut gaps, mut halves) = (0, 0);
+    let mut gaps = 0;
     for g in heavy_genres() {
         for seed in 1..=60 {
             let p = plan_for(g.def(), seed, &Options::default());
@@ -1062,32 +1030,17 @@ fn gaps_and_half_time_are_short() {
                     "{g:?} {seed}: 入力を {len} 拍閉じている"
                 );
             }
-            for run in half_time_runs(&s) {
-                assert!(run <= 8, "{g:?} {seed}: ハーフタイム {run} 小節");
-                halves += (run > 0) as usize;
-            }
-            // ハーフタイムはフェイクドロップだけ。本物のドロップ (ビルドから入るものも) は頭から通常のビート
+            // ドロップ (ビルドから入るものも) は頭から通常のビート
             let half = half_time_bars(&s);
             for x in p.secs.iter().filter(|x| x.part == Part::Drop) {
                 let n = (x.at..x.end()).filter(|b| half.contains(b)).count();
-                if x.var == form::Var::Fake {
-                    assert_eq!(
-                        n, x.bars as usize,
-                        "{g:?} {seed}: フェイクドロップ {}",
-                        x.at
-                    );
-                } else {
-                    assert_eq!(n, 0, "{g:?} {seed}: 本物のドロップ {} にハーフタイム", x.at);
-                }
+                assert_eq!(n, 0, "{g:?} {seed}: ドロップ {} にハーフタイム", x.at);
             }
         }
     }
     // 全ジャンルを合わせた数の判定は、IBGM_GENRES で絞ったときは飛ばす
     if all_heavy() {
-        assert!(
-            gaps > 0 && (halves > 0 || !fake_declared(&heavy_genres())),
-            "ギャップ {gaps}、ハーフタイム {halves}"
-        );
+        assert!(gaps > 0, "ギャップが無い");
     }
 }
 
@@ -1931,9 +1884,6 @@ fn form_templates_followed() {
     let mut bad = vec![];
     for g in heavy_genres() {
         let d = g.def();
-        if d.form_templates.is_empty() {
-            continue;
-        }
         let n = 60;
         let mut used = vec![0u32; d.form_templates.len()];
         let mut lens: BTreeMap<(usize, &str), BTreeMap<u32, u32>> = BTreeMap::new();

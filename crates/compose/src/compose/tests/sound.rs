@@ -1995,22 +1995,18 @@ fn wind_chime_is_smooth() {
         let Some((seed, c)) = x else {
             // 構成の雛形のジャンルは、宣言に落ちサビ・ブリッジの行が無ければ上昇は出ない (melodic-dubstep。docs/form_per_genre.md 8 章)
             let d = g.def();
-            let no_up = if d.form_templates.is_empty() {
-                d.form.shape == form::Shape::Progressive
-            } else {
-                !d.form_templates
-                    .iter()
-                    .flat_map(|t| t.secs)
-                    .any(|x| matches!(x.part, Part::Quiet | Part::Bridge))
-            };
+            let no_up = !d
+                .form_templates
+                .iter()
+                .flat_map(|t| t.secs)
+                .any(|x| matches!(x.part, Part::Quiet | Part::Bridge));
             // 下降はブレイクの頭だけなので、宣言にブレイクの行が無い雛形のジャンルにも無い (minimal-techno。
             // docs/form_per_genre.md 13 章)
-            let no_down = !d.form_templates.is_empty()
-                && !d
-                    .form_templates
-                    .iter()
-                    .flat_map(|t| t.secs)
-                    .any(|x| x.part == Part::Break);
+            let no_down = !d
+                .form_templates
+                .iter()
+                .flat_map(|t| t.secs)
+                .any(|x| x.part == Part::Break);
             assert!(
                 (g == Genre::Eurobeat && track == "chime_down")
                     || (track == "chime_down" && no_down)

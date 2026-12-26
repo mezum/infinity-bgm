@@ -110,7 +110,6 @@ pub(crate) fn drop_heads(s: &crate::score::Score) -> (f64, f64, f64, f64, bool) 
     let (mut n, mut short, mut pcs, mut npb, mut last) = (0.0, 0.0, 0.0, 0.0, false);
     for (_, x) in s.sections.iter().enumerate().filter(|(i, x)| {
         x.kind == SectionKind::Drop
-            && !x.name.contains("fake")
             && !(i > &0 && !x.label.is_empty() && s.sections[i - 1].label == x.label)
     }) {
         let bars = x.bars.min(8);

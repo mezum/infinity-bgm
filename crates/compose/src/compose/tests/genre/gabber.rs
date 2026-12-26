@@ -12,7 +12,7 @@ pub(super) const LIMITS: Limits = Limits {
 
 /// ドロップ (フェイクを除く) の区間か
 fn real_drop(x: &crate::score::Section) -> bool {
-    x.kind == crate::score::SectionKind::Drop && !x.name.contains("fake")
+    x.kind == crate::score::SectionKind::Drop
 }
 
 /// トラック `name` の音の配置が区間 `x` の中にあるか

@@ -93,7 +93,7 @@ pub(super) fn lead_drops(s: &crate::score::Score) -> Vec<bool> {
     let lead = stats::expand(s, "lead");
     s.sections
         .iter()
-        .filter(|x| x.kind == crate::score::SectionKind::Drop && !x.name.contains("fake"))
+        .filter(|x| x.kind == crate::score::SectionKind::Drop)
         .map(|x| {
             let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
             lead.iter().any(|v| v.beat >= a && v.beat < e)
@@ -481,15 +481,6 @@ pub(super) fn heavy_genres() -> Vec<Genre> {
 }
 
 /// `heavy_genres` が全ジャンル (ジャンルをまたぐ判定をしてよい)
-/// フェイクドロップ (ハーフタイム) を作るジャンルがあるか: 雛形の無いジャンルの `DanceForm::fake` が正。雛形のジャンルは
-/// フェイクドロップを作らない (表に無い。docs/form_per_genre.md 13 章。最後の uk-hardcore が雛形に移って 0 になった)
-pub(super) fn fake_declared(gs: &[Genre]) -> bool {
-    gs.iter().any(|g| {
-        let d = g.def();
-        d.form_templates.is_empty() && d.form.dance.as_ref().is_some_and(|x| x.fake > 0.0)
-    })
-}
-
 pub(super) fn all_heavy() -> bool {
     heavy_genres().len() == GENRES.len()
 }

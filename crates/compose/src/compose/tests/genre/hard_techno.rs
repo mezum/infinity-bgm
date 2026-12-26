@@ -211,11 +211,7 @@ fn src_metrics(s: &Score) -> Src {
     }
     let mut r = Src::default();
     let (mut db, mut with_lead) = (0, 0.0f64);
-    for x in s
-        .sections
-        .iter()
-        .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
-    {
+    for x in s.sections.iter().filter(|x| x.kind == K::Drop) {
         let range = x.at..x.at + x.bars;
         let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
         let inside = |v: &&crate::compose::stats::Ev| v.beat >= a && v.beat < e;

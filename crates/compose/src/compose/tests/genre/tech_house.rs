@@ -206,11 +206,7 @@ pub(super) fn loop_len(ev: &[&stats::Ev], a: f64, bars: u32) -> f64 {
 /// 主題を頭から外すドロップの行の数 ([`Src::heads`])
 pub(super) fn bare_heads(s: &Score) -> f64 {
     let mut rows: Vec<(u32, u32, &str)> = vec![];
-    for x in s
-        .sections
-        .iter()
-        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
-    {
+    for x in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
         match rows.last_mut() {
             Some(w) if w.1 == x.at && !x.label.is_empty() && w.2 == x.label => w.1 += x.bars,
             _ => rows.push((x.at, x.at + x.bars, &x.label)),
@@ -266,11 +262,7 @@ pub(super) fn src_metrics(s: &Score) -> Src {
     };
     let (mut db, mut nd, mut with_lead, mut bass_bars) = (0u32, 0.0, 0.0, 0.0);
     let (mut bass_n, mut bk, mut b8) = (0.0, 0.0, 0.0);
-    for x in s
-        .sections
-        .iter()
-        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
-    {
+    for x in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
         let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
         let range = x.at..x.at + x.bars;
         nd += 1.0;
@@ -365,7 +357,7 @@ pub(super) fn src_metrics(s: &Score) -> Src {
         .sum::<u32>() as f64;
     let mut run = 0;
     for (i, x) in s.sections.iter().enumerate() {
-        if x.kind == SectionKind::Drop && !x.name.contains("fake") {
+        if x.kind == SectionKind::Drop {
             run = if i > 0 && s.sections[i - 1].kind == SectionKind::Drop {
                 run + x.bars
             } else {

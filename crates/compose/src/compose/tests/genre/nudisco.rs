@@ -26,7 +26,7 @@ fn nudisco_sound() {
     let mut bad = vec![];
     for &seed in &SEEDS {
         let s = generate(Genre::NuDisco, seed, &Options::default());
-        let real = |x: &crate::score::Section| x.kind == K::Drop && !x.name.contains("fake");
+        let real = |x: &crate::score::Section| x.kind == K::Drop;
         // ブレイクの前の最後の小節は 4 拍目のキックを抜く (`four_stop`)
         let stops = s
             .tracks

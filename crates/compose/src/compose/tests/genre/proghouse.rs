@@ -32,9 +32,6 @@ fn proghouse_shape() {
         if s.sections[0].bars != 8 || s.sections.iter().any(|x| x.bars % 8 != 0) {
             bad.push(format!("{seed}: セクションの長さ"));
         }
-        if s.sections.iter().any(|x| x.name.contains("fake")) {
-            bad.push(format!("{seed}: フェイクドロップ"));
-        }
         long_intro += (s.sections[1].kind == crate::score::SectionKind::Intro
             && s.sections[1].bars >= 8) as u64;
         // (開始小節, 小節数, 始点, 終点) のスイープを小節順に並べ、前の終点から 1 小節以内に続くものを繋ぐ
@@ -114,7 +111,7 @@ fn prog_parts(s: &crate::score::Score) -> [f64; 6] {
                 r[0] += 1.0;
                 r[1] += range.clone().all(|b| !kick.contains(&b)) as u32 as f64;
             }
-            K::Drop if !x.name.contains("fake") => {
+            K::Drop => {
                 for b in range {
                     r[2] += 1.0;
                     r[3] += arp.contains(&b) as u32 as f64;
@@ -308,11 +305,7 @@ fn bass_jumps(s: &crate::score::Score) -> (u32, u32) {
     }
     let bass = stats::expand(s, "bass");
     let (mut n, mut j) = (0, 0);
-    for x in s
-        .sections
-        .iter()
-        .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
-    {
+    for x in s.sections.iter().filter(|x| x.kind == K::Drop) {
         for bar in x.at..x.at + x.bars - 1 {
             let (Some(c), Some(d)) = (roots.get(&bar), roots.get(&(bar + 1))) else {
                 continue;
@@ -345,10 +338,9 @@ fn proghouse_answers() {
     let (mut lens, mut scales) = (BTreeMap::<u32, u32>::new(), BTreeMap::<String, u32>::new());
     let (mut with, mut ch, mut jumps, mut secs) = (0, 0, 0, vec![]);
     let (mut theme, mut pluck) = (0, 0);
-    let (mut valleys, mut kickless, mut mids) = (0, 0, 0);
     let (mut kick_none, mut kick_late, mut kick_bad) = (0, 0, vec![]);
     let mut downlifts = 0;
-    let (mut swells, mut mid_builds) = (vec![], 0);
+    let mut swells = vec![];
     for seed in 1..=n as u64 {
         let s = generate(Genre::ProgHouse, seed, &Options::default());
         *scales.entry(format!("{:?}", s.key[0].scale)).or_default() += 1;
@@ -370,40 +362,6 @@ fn proghouse_answers() {
                 || super::super::common::tpl_cuts(&p, i, form::Role::Lead))
                 as u32;
             pluck += has("chords") as u32;
-        }
-        // ドロップとドロップの間の谷 (回答 6 通目の 3): 最初のドロップから最後のドロップの塊までのドロップ以外のセクションに
-        // ブレイク (キック抜き) が 1 つはあり、ヴァース (キックあり) は無い
-        {
-            use crate::score::SectionKind as K;
-            let d: Vec<usize> = (0..s.sections.len())
-                .filter(|&i| s.sections[i].kind == K::Drop)
-                .collect();
-            let kick = stats::expand(&s, "kick");
-            let gaps: Vec<_> = d.windows(2).filter(|w| w[1] > w[0] + 1).collect();
-            // 途中の谷 = 最後の山の前のもの以外 (山 3 つの曲)
-            mids += gaps.len().saturating_sub(1) as u32;
-            for w in gaps {
-                valleys += 1;
-                let mid = &s.sections[w[0] + 1..w[1]];
-                let brk = mid.iter().any(|x| {
-                    let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
-                    x.kind == K::Break && !kick.iter().any(|k| k.beat >= a && k.beat < e)
-                });
-                kickless += (brk && !mid.iter().any(|x| x.kind == K::Verse)) as u32;
-            }
-            // 途中の谷 (最後の山の前以外) はビルド無しで次のドロップへ (回答 7 通目の 3)
-            // 最後のドロップの塊の頭
-            let last = d
-                .iter()
-                .rfind(|&&i| i == 0 || s.sections[i - 1].kind != K::Drop)
-                .copied()
-                .unwrap_or(0);
-            for w in d.windows(2).filter(|w| w[1] > w[0] + 1 && w[1] < last) {
-                mid_builds += s.sections[w[0] + 1..w[1]]
-                    .iter()
-                    .filter(|x| x.kind == K::Build)
-                    .count() as u32;
-            }
         }
         // ブレイク → ビルドの境目に吸い込み (リバースのキック・クラップ・シンバル) を置かない (回答 7 通目の 2。転調する境目は除く)
         {
@@ -473,7 +431,6 @@ fn proghouse_answers() {
     println!(
         "最後の山の前のキック抜きのブレイク {with} / {n} (小節数ごと {lens:?}、主題が鳴る {theme}・プラックが鳴る {pluck})、曲 {lo:.0}〜{hi:.0} 秒、旋法 {scales:?}、\
          ドロップで和音が変わる直前の小節 {ch}・うち最後のベースが 5 度以上跳ねる {jumps} ({:.0} %)、\
-         ドロップの間の谷 {valleys} (うち途中 {mids})・キック抜きのブレイク {kickless}、\
          ブレイク明けのビルドのキック: 無し {kick_none}・後半から {kick_late}、ブレイクの入りのダウンリフター {downlifts} 曲",
         100.0 * jumps as f64 / ch.max(1) as f64
     );
@@ -483,11 +440,8 @@ fn proghouse_answers() {
     if lens.keys().any(|&b| ![8, 16, 32].contains(&b)) {
         bad.push(format!("最後の山の前のブレイク {with} {lens:?}"));
     }
-    // ドロップの間の谷はどれもキック抜きのブレイク (回答 6 通目の 3)
-    if kickless != valleys || with != n {
-        bad.push(format!(
-            "ドロップの間の谷 {valleys}・キック抜きのブレイク {kickless}・最後の山の前 {with}"
-        ));
+    if with != n {
+        bad.push(format!("最後の山の前のキック抜きのブレイク {with}"));
     }
     // 旋法: 長調 5・短調 4・ドリア 1 (30 曲で長調 12〜19・短調 8〜16・ドリア 6 以下)
     let c = |k: &str| scales.get(k).copied().unwrap_or(0);
@@ -510,13 +464,10 @@ fn proghouse_answers() {
     if !(22..=29).contains(&downlifts) {
         bad.push(format!("ダウンリフター {downlifts} / {n}"));
     }
-    // 回答 7 通目 (docs/genres/prog-house.md 13 章): (2) ブレイク → ビルドの境目に吸い込みが無い。(3) 途中の谷にビルドが無い。
-    // (1) の「8 小節のブレイクは短い曲だけ」は構成の雛形の表で上書き (14 章)
-    println!("(7) 外れ {swells:?}、途中の谷のビルド {mid_builds}");
-    if !swells.is_empty() || mid_builds > 0 {
-        bad.push(format!(
-            "回答 7: 外れ {swells:?}・途中の谷のビルド {mid_builds}"
-        ));
+    // 回答 7 通目 (docs/genres/prog-house.md 13 章): (2) ブレイク → ビルドの境目に吸い込みが無い。(1) の「8 小節のブレイクは短い
+    // 曲だけ」と (3) の途中の谷 (山 3 つの曲) は構成の雛形の表で上書き (14 章)
+    if !swells.is_empty() {
+        bad.push(format!("回答 7: 外れ {swells:?}"));
     }
     if theme < with || pluck < with {
         bad.push(format!("ブレイクの主題 {theme}・プラック {pluck} / {with}"));

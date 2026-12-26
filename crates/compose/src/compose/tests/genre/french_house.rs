@@ -184,11 +184,7 @@ fn src_metrics(s: &Score) -> Src {
     };
     let mut r = Src::default();
     let (mut nd, mut db, mut wl, mut bb) = (0.0f64, 0.0f64, 0.0, 0.0);
-    for x in s
-        .sections
-        .iter()
-        .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
-    {
+    for x in s.sections.iter().filter(|x| x.kind == SectionKind::Drop) {
         let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
         let inside = |v: &[stats::Ev]| -> Vec<stats::Ev> {
             v.iter()
@@ -378,7 +374,7 @@ fn french_house_spec() {
         let drops: Vec<_> = s
             .sections
             .iter()
-            .filter(|x| x.kind == SectionKind::Drop && !x.name.contains("fake"))
+            .filter(|x| x.kind == SectionKind::Drop)
             .collect();
         let lead = stats::expand(&s, "lead");
         let lead2 = stats::expand(&s, "lead2");

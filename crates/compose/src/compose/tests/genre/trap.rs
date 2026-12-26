@@ -307,7 +307,7 @@ fn source(s: &Score, v: &mut Src) {
     let drops: Vec<(f64, f64, u32)> = s
         .sections
         .iter()
-        .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
+        .filter(|x| x.kind == K::Drop)
         .map(|x| {
             (
                 (x.at - 1) as f64 * 4.0,
@@ -585,11 +585,7 @@ fn trap_spec() {
             bars_of(&s, "hat"),
             bars_of(&s, "bass"),
         );
-        let ds: Vec<_> = s
-            .sections
-            .iter()
-            .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
-            .collect();
+        let ds: Vec<_> = s.sections.iter().filter(|x| x.kind == K::Drop).collect();
         // リードのカットオフを開いたドロップ (頭に元の値の 1.3 倍以上を置く。回答 2 通目: 2 回目以降は音色を明るく)
         let lead = s.tracks.iter().find(|t| t.name == "lead").unwrap();
         let crate::score::Instrument::Synth(sp) = &lead.inst else {
@@ -712,7 +708,7 @@ fn trap_glide() {
         let ds: Vec<(f64, f64, u32)> = s
             .sections
             .iter()
-            .filter(|x| x.kind == K::Drop && !x.name.contains("fake"))
+            .filter(|x| x.kind == K::Drop)
             .map(|x| {
                 (
                     (x.at - 1) as f64 * 4.0,
