@@ -775,7 +775,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                     s.voices = 4;
                     (s.decay, s.sustain, s.release) = (0.7, 0.15, 0.25);
                 }),
-                0.25,
+                0.15,
             ),
         ],
     )

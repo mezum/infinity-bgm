@@ -394,8 +394,8 @@ pub fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
 /// リードの候補: (プリセット, 重み, 音量)。明るい saw / 矩形 / フーバー
 const LEADS: &[(Preset, f64, f32)] = &[
     (Preset::EuroLead, 0.4, 0.2),
-    (Preset::SynthSquareLead, 0.3, 0.2),
-    (Preset::HardHoover, 0.3, 0.15),
+    (Preset::SynthSquareLead, 0.3, 0.127),
+    (Preset::HardHoover, 0.3, 0.211),
 ];
 /// アルペジオの候補 (等確率): (プリセット, 音量)
 const ARPS: &[(Preset, f32)] = &[

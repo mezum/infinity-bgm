@@ -559,7 +559,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                     (s.decay, s.sustain, s.release) = (0.25, 0.3, 0.1);
                     s.filter.cutoff = 1600.0;
                 }),
-                0.3,
+                0.44,
             ),
             (
                 synth(Preset::TechnoLead, |s| {
@@ -603,10 +603,15 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // ドロップのフック (`stab_loop`、[`drop_hook`]): 主題と同じ音色の短い音を 2 小節の型で繰り返す。ディレイで飛ばし、
     // リバーブは付けない (主題と同時に鳴るのは最後のドロップだけ。hard-techno の `stab_loop` と同じ)。パッドを外したドロップの
     // 幅はスタブ `chords` と同じ
+    // 主旋律の音量合わせ (候補の表の 0.44) はこのトラックに掛けない (テクノのスタブは合わせる前の 0.3 のまま)
+    let loop_vol = match &inst {
+        Instrument::Synth(s) if s.preset == Some(Preset::TechnoStab) => 0.3,
+        _ => vol,
+    };
     b.track(
         "stab_loop",
         inst.clone(),
-        vol,
+        loop_vol,
         0.0,
         vec![
             lead_eq,

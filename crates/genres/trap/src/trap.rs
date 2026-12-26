@@ -953,7 +953,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         "lead",
         &[
             (Preset::SynthBrass, 0.9),
-            (Preset::FmBell, 1.3),
+            (Preset::FmBell, 0.76),
             (Preset::DubLead, 1.0),
         ],
     );

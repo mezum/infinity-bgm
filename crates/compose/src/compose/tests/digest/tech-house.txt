@@ -11,7 +11,7 @@ gap_snare 1ed6547e09f13c96
 hat 68a99674b2e61382
 impact 0300e9eeccfe2aea
 kick 85d403629411070e
-lead b3060d96e0e1aca4
+lead 29689d3375ecdc9b
 lead2 e02c94789251dd8e
 master 0cac8477add4e855
 ohat 68cf3d7fdfcad6f6
