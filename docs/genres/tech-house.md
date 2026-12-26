@@ -61,7 +61,7 @@
   パッドを全部外すと広がりが足りない (`stereo_width_and_mono` の Side / Mid が −12 dB、基準 −10.5) ので、この量に落ち着いた。
 - 上の重ね (`lead2`): TechnoPluck / TechnoFmPluck を半々 (peaktime と同じ候補。1 つに固定すると `preset_census` で 100 % になる)。
 - スタブの音色: DeepStab / TechnoStab / TechnoPercStab (1/3 ずつ)。
-- 足したもの: ベースの型 4 つ (rhythm.rs `BASS` の末尾)、パーカッションの型 3 つ (compose.rs `PATTERNS` の末尾)。プリセット・キット・音源の WASM は足していない。
+- 足したもの: ベースの型 4 つ (rhythm.rs `BASS` の末尾)、パーカッションの型 3 つ (compose/arrange.rs `PATTERNS` の末尾)。プリセット・キット・音源の WASM は足していない。
 
 ## 8. 単調さ回避
 

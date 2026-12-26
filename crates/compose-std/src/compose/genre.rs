@@ -157,7 +157,7 @@ pub struct GenreDef {
     pub progs: ProgDef,
     /// 音色の表 (sound.rs)
     pub sound: SoundDef,
-    /// 編曲の型 (compose.rs の `dance_section`・`compose_melody`)
+    /// 編曲の型 (arrange.rs の `dance_section`、compose.rs の `compose_melody`)
     pub arrange: ArrangeDef,
     /// 展開の変わり目の FX の確率 (transition.rs)
     pub transition: TransitionDef,
@@ -190,7 +190,7 @@ pub struct GenreDef {
     /// ドロップの直前の全体の無音の上限 (拍。ユーザーの決定 2)。既定 2、ジャンルの表に 1 小節の無音があるジャンルは 4
     pub silence_max: u8,
     /// 漸進型・グルーヴ型で、ビルドを通らない山の前 (ヴァース / ブレイク → ドロップ、8 小節以上) の最後の 4 小節に短いスネアロール
-    /// (4 分 → 32 分) を置く (compose.rs の `dance_section` の末尾)。false はロールの代わりに最後の 1 小節のフィルだけ
+    /// (4 分 → 32 分) を置く (arrange.rs の `dance_section` の末尾)。false はロールの代わりに最後の 1 小節のフィルだけ
     /// (ヴァースは今の `fills`、ブレイクにも 1 小節のフィル)。既定 true (今まで通り)。表にスネアロールの溜めの無いジャンル
     /// (acid-house・deep-house・french-house・nu-disco、GitHub の issue #1〜#4)
     pub groove_roll: bool,
