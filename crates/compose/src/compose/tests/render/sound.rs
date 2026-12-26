@@ -304,14 +304,14 @@ fn master_highs() {
                 "{g:?} {seed}: 4–22k {hi:.1} dB、>22k {:.1} dB、傾き {slope:.2} dB/oct、RMS {:.2} dBFS",
                 b[8], x.rms_db
             );
-            // trap・future-bass は仮に -17.0 dB (質問中): 構成の雛形 (docs/form_per_genre.md 8 章) で、ビルド・ライザーの無いループの型
-            // (trap 型 2) や閉じたフィルタのヴァース・ブレイクの長い曲が増え、seed 2・3 で -16.0〜-16.8 dB (雛形の前の trap は -14.6〜-15.3)
+            // trap は仮に -17.0 dB (質問中): 構成の雛形 (docs/form_per_genre.md 8 章) で、ビルド・ライザーの無いループの型
+            // (型 2) の曲が増え、seed 2・3 で -16.0〜-16.8 dB (雛形の前の trap は -14.6〜-15.3)
             // french-house・tech-house も仮に -17.0 dB (質問中、docs/form_per_genre.md 13 章): 表の閉じたフィルタのイントロ・ブレイク・
             // アウトロ (french) とキック・ベース・ハットだけの抜き (tech 型 2) が 16 小節ずつ入り、french の seed 1・3 で -16.6・-16.5 dB、
             // tech の seed 3 (型 2) で -16.4 dB (雛形の前は -15.8・-15.6)
             let min_4k = if matches!(
                 g,
-                Genre::Trap | Genre::FutureBass | Genre::FrenchHouse | Genre::TechHouse
+                Genre::Trap | Genre::FrenchHouse | Genre::TechHouse
             ) {
                 -17.0
             } else {
