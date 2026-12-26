@@ -47,7 +47,7 @@ docs/new_genres.md N3.10・N4.2・N5 #7 の案を出発点に、実装の値で�
 - `acid::HOUSE`: 根音 4・オクターブ上 2.5・5 度 1・7 度 0.6・3 度 0.5、密度 0.5、アクセント 0.3、スライド 0.6。4 度は外した
   (IV の上でリディアの増 4 度になり、ハモリと半音でぶつかった: `lead_harmony` の seed 42)。
 - 音色: `acid::synth` (モノ・glide 60 ms、カットオフ 380 Hz・レゾナンス 0.62〜0.72・エンベロープ +2.2 oct (0.22 秒)・アクセント → カットオフ 1.5 oct)、
-  波形は saw 2/3・square 1/3 (曲ごと、専用の乱数 `preset:acid-house`)。チェーン: EQ (hp 32、250 Hz −2) → 弱い drive (1.4、mix 0.2) → EQ (lp 6 kHz) → サイドチェイン。
+  音色は曲ごとに 4 種から選ぶ (18 章、専用の乱数 `preset:acid-house`)。チェーン: EQ (hp 32、250 Hz −2) → 弱い drive (1.4、mix 0.2) → EQ (lp 6 kHz) → サイドチェイン。
 - **ステップ型 LFO** (`step::apply`、乱数 `step:bass`): 16 分の段で `step` → カットオフ 1.0 oct・レゾナンス 0.12 を、カットオフに合わせて 0.2〜1 倍
   (250 Hz で 0.2 倍、2 kHz 以上で 1 倍)。曲全体に掛ける (N7 #8 の既定)。
 - セクションの掃引 (`Hooks::mixed`、深さの `mods.<i>.depth` も同じ区間に書く): ドロップ 450 → 1600 Hz、最後のドロップ 500 → 2400 Hz、ビルド 350 → 1500 Hz、
@@ -477,3 +477,24 @@ docs/new_genres.md N3.10・N4.2・N5 #7 の案を出発点に、実装の値で�
 
 出典:
 - Sound On Sound「Vintage FX: Faking Tape Loop Echo」(遅れた音の高さをわずかに揺らす。検索の要約だけで読んだ) https://www.soundonsound.com/techniques/vintage-fx-faking-tape-loop-echo
+
+## 18. 303 の音色の候補 (2026-12-26、#30)
+
+`bass` の音色は曲ごとに下の 4 種から選ぶ (`BASS_303`。重みは憶測で、定番の saw を一番多く)。変種の中身は `sound::acid::Kind`。
+音量の倍率は `timbre_gain_report` (docs/preset_plan.md 1.4)。旋律・ほかの音色の選択は動かない。
+
+| 候補 | 重み | 作り | 根拠 |
+|---|---:|---|---|
+| saw | 0.4 | 今までの saw | 303 の波形は saw か square (本文: MusicRadar の 303 の手引き) |
+| square | 0.25 | 今までの square | 同上 |
+| SH-101 風 | 0.2 | square + 矩形波のサブ 0.35 | ハウスのアシッドベースに SH-101 のサブを半分ほど足す (本文: MusicRadar)。サブの量と重みは**推測** |
+| 24 dB | 0.15 | `lp24`、エンベロープ +0.4 oct・減衰 0.75 倍 | 24 dB/oct の 303 風 (**要約だけ**。実機は 18 dB と本文にある)。値は**推測** |
+
+- 音量を揃えた後の低域 (120 Hz 未満) は、saw より square が +1.2 dB、SH-101 風が +1.7 dB (キックの下の支えが少し増える。サイドチェインは
+  そのまま)。ブレイクの返し (`acid_echo`) の音量も音色の倍率に合わせる。
+- 聴こえ方: SH-101 風の曲は 303 の下に 1 オクターブ下の支えが付いて太い。24 dB の曲は高い倍音の切れがはっきりする。
+
+出典:
+- https://www.musicradar.com/news/producers-guide-roland-tb-303
+- https://www.musicradar.com/news/5-house-bass-sounds
+- https://musicradar.com/how-to/recreate-classic-acid-house-synth-riff-virtual-roland-sh-101
