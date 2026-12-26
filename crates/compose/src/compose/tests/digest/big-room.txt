@@ -17,7 +17,7 @@ kick eab08bcdf663e921
 kick_sc 90524cb63b26e7b4
 lead 14ae066225201296
 lead2 153f99a85a222792
-lead_5th c5cf26f3da22a2a1
+lead_5th 04b85e5894d33837
 lead_click 75351b23fc50c26e
 lead_oct 361dbef923044ba3
 lead_pluck f9ea0838c1e394d9
