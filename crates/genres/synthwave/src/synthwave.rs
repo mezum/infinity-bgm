@@ -17,17 +17,15 @@ use super::{
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::{
-    POLY_PAD_GAIN, POLY_STAB_GAIN, SAW_BASS_GAIN, SQUARE_LEAD_GAIN, drum, duck, fx, move_secs,
-    sidechain, vibrato,
+    POLY_PAD_GAIN, POLY_STAB_GAIN, SAW_BASS_GAIN, SQUARE_LEAD_GAIN, delay, drum, duck, fx,
+    move_secs, sidechain, synth, vibrato,
 };
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument, Placement};
-use crate::synth::{
-    DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Preset, SynthParams, Wave,
-};
+use crate::score::{Follow, Placement};
+use crate::synth::{DrumKind, DrumKit, EnvParams, ModDst, ModRoute, ModSrc, Preset, Wave};
 
 /// 歌もの型 (A メロ → B メロ → サビ)。器楽型の割合 (`INST_P`) で、構成だけ漸進型に替えた [`INST`] で作る
 pub const DEF: GenreDef = GenreDef {
@@ -629,22 +627,6 @@ pub static SYNTHWAVE: Style = Style {
     motions: SYNTHWAVE_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };
-
-fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
-    let mut s = Preset::base(Some(preset));
-    s.preset = Some(preset);
-    f(&mut s);
-    Instrument::Synth(s)
-}
-
-fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
-    fx!(Delay {
-        time: time,
-        feedback: feedback,
-        mix: mix,
-        lowcut: lowcut
-    })
-}
 
 /// Juno 風のコーラス (左右の位相をずらした遅いコーラス)
 fn juno(mix: f32) -> FxSpec {

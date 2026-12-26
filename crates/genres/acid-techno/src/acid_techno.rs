@@ -14,13 +14,13 @@ use super::{
     TransitionDef, Valley, VaryDef,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{acid, duck, fx, sidechain, step};
+use crate::compose::sound::{acid, delay, duck, fx, sidechain, step, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Follow, Instrument, Placement, Pos};
-use crate::synth::{DrumKind, DrumKit, ModDst, ModSrc, Preset, SynthParams, Wave};
+use crate::synth::{DrumKind, DrumKit, ModDst, ModSrc, Preset, Wave};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("acid-techno"),
@@ -452,22 +452,6 @@ const ACID_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
     (crate::compose::melody::Motion::Common, 0.3),
     (crate::compose::melody::Motion::Guide, 0.3),
 ];
-
-fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
-    let mut s = Preset::base(Some(preset));
-    s.preset = Some(preset);
-    f(&mut s);
-    Instrument::Synth(s)
-}
-
-fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
-    fx!(Delay {
-        time: time,
-        feedback: feedback,
-        mix: mix,
-        lowcut: lowcut
-    })
-}
 
 /// 303 (主役のリード・2 本目) のステップ型 LFO の深さ (カットオフ オクターブ, レゾナンス)。掃引の開き具合に合わせて 0〜1 倍する
 const STEP_CUT: f32 = 1.2;

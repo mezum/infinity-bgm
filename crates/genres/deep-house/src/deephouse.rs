@@ -15,7 +15,7 @@ use super::{
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::parts::deephouse::safe_ninths;
-use crate::compose::sound::{CHORD_STAB_GAIN, STRING_PAD_GAIN, duck, fx, sidechain};
+use crate::compose::sound::{CHORD_STAB_GAIN, STRING_PAD_GAIN, delay, duck, fx, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
@@ -23,7 +23,7 @@ use crate::score::Scale::{self, *};
 use crate::score::{Follow, Instrument};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
-use crate::synth::{Preset, SynthParams};
+use crate::synth::Preset;
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("deep-house"),
@@ -441,22 +441,6 @@ pub static DEEP: Style = Style {
     motions: DEEP_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };
-
-fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
-    let mut s = Preset::base(Some(preset));
-    s.preset = Some(preset);
-    f(&mut s);
-    Instrument::Synth(s)
-}
-
-fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
-    fx!(Delay {
-        time: time,
-        feedback: feedback,
-        mix: mix,
-        lowcut: lowcut
-    })
-}
 
 /// マスター音量の補正 (倍率)。サブ寄りのベースはキックの間を長い音で埋めるので、テックハウスのローリング
 /// (短い音・キックと同じ拍) の曲より RMS が 0.7 dB ほど大きい (リミッタの手前の音量はほぼ同じ)。ローリングの曲を

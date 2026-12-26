@@ -18,14 +18,15 @@ use crate::compose::backing::turn_riff;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::parts::peaktime::level_rumble;
 use crate::compose::sound::{
-    FM_PLUCK_GAIN, PERC_STAB_GAIN, PSY_ACID_GAIN, PULSE_DRONE_GAIN, duck, fx, sidechain,
+    FM_PLUCK_GAIN, PERC_STAB_GAIN, PSY_ACID_GAIN, PULSE_DRONE_GAIN, delay, duck, fx, sidechain,
+    synth,
 };
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Draft, Follow, Instrument, Placement, Pos};
-use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
+use crate::synth::{DrumKind, DrumKit, Preset};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("peak-time"),
@@ -393,22 +394,6 @@ pub static TECHNO: Style = Style {
     motions: TECHNO_MOTIONS,
     motion: crate::compose::melody::Motion::Chord,
 };
-
-fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
-    let mut s = Preset::base(Some(preset));
-    s.preset = Some(preset);
-    f(&mut s);
-    Instrument::Synth(s)
-}
-
-fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
-    fx!(Delay {
-        time: time,
-        feedback: feedback,
-        mix: mix,
-        lowcut: lowcut
-    })
-}
 
 /// テクノの音程のあるパートのトラック。`kick_tune` はキックの音程 (ランブルを同じ高さにする)、`ghost` はゴーストキックの有無
 pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {

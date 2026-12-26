@@ -16,13 +16,13 @@ use super::{
 use crate::compose::backing::turn_riff;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::step::{StepDef, StepPart};
-use crate::compose::sound::{duck, fx, sidechain};
+use crate::compose::sound::{delay, duck, fx, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Draft, Follow, Instrument, Placement, Pos};
-use crate::synth::{DrumKind, DrumKit, Preset, SynthParams};
+use crate::synth::{DrumKind, DrumKit, Preset};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("minimal-techno"),
@@ -401,22 +401,6 @@ const MINIMAL_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
     (crate::compose::melody::Motion::Guide, 0.35),
     (crate::compose::melody::Motion::Common, 0.25),
 ];
-
-fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
-    let mut s = Preset::base(Some(preset));
-    s.preset = Some(preset);
-    f(&mut s);
-    Instrument::Synth(s)
-}
-
-fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
-    fx!(Delay {
-        time: time,
-        feedback: feedback,
-        mix: mix,
-        lowcut: lowcut
-    })
-}
 
 /// ミニマルテクノの音程のあるパートのトラック
 pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {

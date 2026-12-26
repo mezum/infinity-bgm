@@ -15,15 +15,15 @@ use super::{
     VaryDef, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{duck, fx, sidechain, tail};
+use crate::compose::sound::{delay, duck, fx, sidechain, synth, tail};
 use crate::compose::transition::{Fx, SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
+use crate::score::Follow;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
-use crate::synth::{Preset, SynthParams};
+use crate::synth::Preset;
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("psytrance"),
@@ -377,22 +377,6 @@ pub static PSY: Style = Style {
     motions: PSY_MOTIONS,
     motion: crate::compose::melody::Motion::Common,
 };
-
-fn synth(preset: Preset, f: impl FnOnce(&mut SynthParams)) -> Instrument {
-    let mut s = Preset::base(Some(preset));
-    s.preset = Some(preset);
-    f(&mut s);
-    Instrument::Synth(s)
-}
-
-fn delay(time: f32, feedback: f32, mix: f32, lowcut: f32) -> FxSpec {
-    fx!(Delay {
-        time: time,
-        feedback: feedback,
-        mix: mix,
-        lowcut: lowcut
-    })
-}
 
 /// 音色の候補の音量の倍率 (同じフレーズのソロの RMS を先頭の候補に揃える。`psytrance_presets_level_matched`)
 pub const PAD_DARK_GAIN: f32 = 0.84;
