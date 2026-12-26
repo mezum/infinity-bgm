@@ -18,7 +18,7 @@
 3. 全部できたら GitHub Releases にタグの名前でリリースを作り、4 つを付ける。リリースノートは自動生成 (前のタグからの PR・コミット)。
    1 つでもビルドに失敗したらリリースは作らない (直してタグを打ち直す)
 
-タグを打つ前に、main で全テスト (`cargo test --release`) を通しておく。workflow はテストを流さない。
+タグを打つ前に、main で `scripts/check.sh` を通しておく ([development.md](development.md) の「マージ前・リリース前に流すもの」)。workflow はテストを流さない。
 
 ## 試し流し (タグなし)
 
