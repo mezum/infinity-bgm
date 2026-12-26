@@ -495,7 +495,7 @@ const MIDS: &[Mid] = &[
     (Preset::MetalMidBass, 0.2, |s, cut, index| {
         (s.filter.cutoff, s.fm_index) = (cut, index)
     }),
-    (Preset::ClangMidBass, 0.2, |s, cut, index| {
+    (Preset::ClangMidBass, 0.266, |s, cut, index| {
         (s.filter.cutoff, s.fm_index) = (cut, index)
     }),
     // オルガンベース: 丸く弾む。下はサブのトラックに任せるので、1 オクターブ下のサインは半分に。
