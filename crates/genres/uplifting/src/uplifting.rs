@@ -85,7 +85,7 @@ pub const DEF: GenreDef = GenreDef {
         ],
         // 句の終わりを空けて返す楽器 (docs/melody.md 6.26): 鍵盤かストリングス。トランスの「リードに別のシンセが 3 拍目から 8 分の下行で返す」例から。楽器は類推
         reply: 0.75,
-        reply_by: &[("keys", 0.6, 26), ("vox", 0.4, 68)],
+        reply_by: &[("keys", 0.6, 22), ("vox", 0.4, 68)],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
@@ -320,6 +320,8 @@ pub const DEF: GenreDef = GenreDef {
         share: Some(&crate::compose::sound::space::ShareDef {
             // パッドは残響ごとキックで沈むので自前 (ユーザーの決定 2026-12-24: ジャンル特有の残響は自前にする)
             own: &[("pad", "reverb")],
+            // 主旋律の残響を、鳴っている間は下げて隙間で広げる (18 章の追記)
+            bloom: &["lead", "keys"],
             ..crate::compose::sound::space::ShareDef::STD
         }),
         ..SoundDef::DEFAULT

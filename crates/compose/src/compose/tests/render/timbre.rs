@@ -89,7 +89,9 @@ fn solo(g: Genre, seed: u64, track: &str, k: usize) -> Option<(Score, Vec<f32>)>
         .retain(|t| t.name == track || sources.contains(&t.name));
     for t in s.tracks.iter_mut().filter(|t| t.name != track) {
         t.volume = 0.0;
-        t.clips.retain(|c| c.param.as_deref() != Some("volume"));
+        t.clips.retain(|c| {
+            (c.param.as_deref()).is_none_or(|p| p != "volume" && !p.starts_with("send."))
+        });
     }
     // 検出元はバスにも送らない (送りは音量の後なので鳴らないが、バスごと除ける)
     for b in &mut s.buses {

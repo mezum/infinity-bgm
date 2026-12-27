@@ -301,6 +301,8 @@ pub const DEF: GenreDef = GenreDef {
             ],
             // 残響ごと沈むパッドも共有に (返りのダッキング)
             pump: 1.5,
+            // 主旋律の残響を、鳴っている間は下げて隙間で広げる (17 章の追記)
+            bloom: &["lead", "keys"],
             // ブレイクのパッド・鍵盤の上の空気 (docs/genres/prog-house.md の末尾)
             shimmer: &[
                 ("pad", 0.6, &[crate::compose::Part::Break]),

@@ -889,3 +889,113 @@ fn tape_stop() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 隙間で広がる残響 (`ShareDef::bloom`): 主旋律と鍵盤の残響が、鳴っている間は前より小さく、どちらも鳴らない隙間では前より大きい
+/// (曲ごとに向き、平均で 1 dB 以上)。
+/// 返りにキックのダッキングが重ならない
+#[test]
+fn reverb_blooms_in_gaps() {
+    use crate::compose::internals::sound::space::{BLOOM, HALL, ShareDef};
+    const NAMES: [&str; 2] = ["lead", "keys"];
+    for g in [Genre::Uplifting, Genre::ProgHouse] {
+        if skip_genre(g) {
+            continue;
+        }
+        let d = g.def();
+        let share = ShareDef {
+            bloom: &[],
+            ..d.sound.share.unwrap().clone()
+        };
+        let old: &'static GenreDef = Box::leak(Box::new(GenreDef {
+            sound: SoundDef {
+                share: Some(Box::leak(Box::new(share))),
+                ..d.sound.clone()
+            },
+            ..d.clone()
+        }));
+        let v: Vec<(f64, f64)> = std::thread::scope(|sc| {
+            let jobs: Vec<_> = (1..=3u64)
+                .map(|seed| {
+                    crate::test_jobs::spawn(sc, move || {
+                        let a = generate(old, seed, &Options::default());
+                        let b = generate(g, seed, &Options::default());
+                        let bus = b.buses.iter().find(|x| x.name == BLOOM).unwrap();
+                        assert!(
+                            bus.fx.iter().all(|f| f.name() != "duck"),
+                            "{g:?} {seed}: キックのダッキングが重なっている"
+                        );
+                        // 主旋律と鍵盤の残響だけ (送りあり − なし)。検出の相手とキックは残す
+                        let wet = |s: &Score| -> Vec<f32> {
+                            let mut x = s.clone();
+                            let keep = |n: &str| NAMES.contains(&n);
+                            x.tracks
+                                .retain(|t| keep(&t.name) || t.name.starts_with("kick"));
+                            x.buses.retain(|b| [HALL, BLOOM].contains(&b.name.as_str()));
+                            for b in &mut x.buses {
+                                b.sends.retain(|s| keep(&s.track));
+                            }
+                            x.buses.retain(|b| !b.sends.is_empty());
+                            x.master.fx.clear();
+                            x.master.clips.clear();
+                            let run = |x: &mut Score| {
+                                let to: Vec<_> = (x.buses.iter())
+                                    .map(|b| format!("send.{}", b.name))
+                                    .collect();
+                                for t in &mut x.tracks {
+                                    t.clips.retain(|c| {
+                                        (c.param.as_ref()).is_none_or(|p| {
+                                            !p.starts_with("send.") || to.contains(p)
+                                        })
+                                    });
+                                }
+                                crate::render(x).unwrap().pcm
+                            };
+                            let on = run(&mut x);
+                            x.buses.clear();
+                            let off = run(&mut x);
+                            on.iter().zip(&off).map(|(a, b)| a - b).collect()
+                        };
+                        // (頭, 終わり) の拍。重なる音は 1 つにまとめる
+                        let mut ev: Vec<(f64, f64)> = (NAMES.iter())
+                            .flat_map(|n| crate::compose::stats::expand(&a, n))
+                            .map(|n| (n.beat, n.beat + n.dur))
+                            .collect();
+                        ev.sort_by(|a, b| a.0.total_cmp(&b.0));
+                        ev.dedup_by(|y, x| y.0 <= x.1 + 0.01 && (x.1 = x.1.max(y.1), true).1);
+                        let on: Vec<_> = ev.iter().map(|x| (x.0 + 0.1, x.1)).collect();
+                        let (wa, wb) = (wet(&a), wet(&b));
+                        let spb = 60.0 / a.tempo[0].bpm * 48_000.0;
+                        let lv = |w: &[f32], r: &[(f64, f64)]| {
+                            let at = |x: f64| ((x * spb) as usize * 2).min(w.len());
+                            let v: Vec<f32> = (r.iter())
+                                .flat_map(|r| &w[at(r.0)..at(r.1.max(r.0))])
+                                .copied()
+                                .collect();
+                            rms_db(&v)
+                        };
+                        // コンプの戻り (リリース 200 ms) を待って半拍後から。残響を送る音が前に無い (無音の) 隙間は数えない
+                        let gaps: Vec<_> = (ev.windows(2))
+                            .filter(|w| w[1].0 - w[0].1 > 0.99)
+                            .map(|w| (w[0].1 + 0.5, w[1].0.min(w[0].1 + 2.0)))
+                            .filter(|&r| lv(&wa, &[r]) > -70.0)
+                            .collect();
+                        assert!(!gaps.is_empty(), "{g:?} {seed}: 測る隙間が無い");
+                        let (p, q) = (lv(&wb, &on) - lv(&wa, &on), lv(&wb, &gaps) - lv(&wa, &gaps));
+                        println!(
+                            "{g:?} {seed}: 鳴っている間 {p:+.1} dB、隙間 {} か所 {q:+.1} dB",
+                            gaps.len()
+                        );
+                        assert!(p < 0.0 && q > 0.0, "{g:?} {seed}: {p:+.1} {q:+.1} dB");
+                        (p, q)
+                    })
+                })
+                .collect();
+            jobs.into_iter().map(|j| j.join().unwrap()).collect()
+        });
+        let n = v.len() as f64;
+        let (p, q) = v
+            .iter()
+            .fold((0.0, 0.0), |a, x| (a.0 + x.0 / n, a.1 + x.1 / n));
+        assert!(p < -1.0 && q > 1.0, "{g:?}: 平均 {p:+.1} {q:+.1} dB");
+    }
+}

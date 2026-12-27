@@ -319,6 +319,33 @@ trap・big-room・electro-house・melodic-dubstep の 2 割の曲 (`SoundDef::ta
   https://nameonthebeat.com/en/blogs/alles-over-beats/how-to-do-a-tape-stop-effect 、EDM と trap の定番 https://squelchy.studio/modules/tape-stop 。
   big-room・electro-house・melodic-dubstep に入れるのは「EDM」からの類推。割合・パートの順・残響の絞り方・音量の落ち方は、このエンジンで測って決めた値。
 
+### 隙間で広がる残響 (`sound/space.rs` の `ShareDef::bloom`、2026-12)
+
+主旋律 (`lead`) と鍵盤 (`keys`) の残響を、音が鳴っている間は引っ込め、音の隙間で前より大きく響かせる。uplifting・prog-house の全曲 (乱数は引かない)。
+
+- **配線**: 2 つのトラックのホールへの送りを専用のホール `verb_lead` (残響の設定は `verb_hall` と同じ) に替え、返りの後ろに `comp` を置く。
+  サイドチェインは送っているトラック自身。ディレイ・部屋・シマー・ほかのパートの残響は変えない。
+- **二重に掛けない**: prog-house の `verb_hall` にはキックのダッキング (`pump`) があるので、同じバスには足さない。主旋律と鍵盤の残響はキックでは沈まなくなり、代わりに自分の音で沈む。
+- **値**: 比 4:1・アタック 5 ms・リリース 200 ms (出典)。しきい値 −18 dB と返りの 1.5 倍は測って決めた。検出は fader の前なので、曲の音量の割り当てに左右されない。
+- 歌メロ (`vox`) は外した。主旋律と同時に鳴って両方のコンプで下がり、6〜11 dB 沈んだ (隙間でも戻らない)。
+- リバーブの `duck` は使わない。効きが送る量で変わり、リリースが 50 ms と短い。
+- 測った値 (seed 1〜6 の前後。主旋律と鍵盤の残響だけ。隙間は 1 拍以上空いた所の半拍後から。uplifting の 4・6 と prog-house の 4 は、残響の聞こえる隙間が無い):
+
+| | uplifting | prog-house |
+|---|---|---|
+| 鳴っている間の残響 (dB) | −4.9〜−1.1 | −3.4〜−0.5 |
+| 隙間の残響 (dB) | +0.9〜+2.9 | +0.5〜+4.3 |
+| 全体の RMS (dB) | −0.18〜0.00 | −0.13〜−0.04 |
+| 左右の相関 (差) | +0.00〜+0.05 | +0.01〜+0.03 |
+| モノラル化で減る量 (dB、差) | +0.00〜+0.13 | +0.03〜+0.08 |
+
+- この表は uplifting に合いの手 (docs/melody.md 6.26) が入る前の版で測った。合いの手の鍵盤は弱く弾くのでコンプがあまり効かず、返りの 1.5 倍で
+  約 1 dB 大きくなった。uplifting の鍵盤の返しの強さを 26 → 22 にして元の大きさに戻した。
+- 検査は `reverb_blooms_in_gaps` (3 曲ずつ)。
+- 出典: 返りのリバーブの後ろに外部サイドチェインのコンプ、4:1・アタック 5〜10 ms・4〜6 dB
+  https://www.myloops.net/reverb-and-delay-techniques-for-emotional-trance 、アタック約 5 ms・リリース約 200 ms
+  https://www.myloops.net/creating-trance-plucks-that-cut-through-the-mix 。どちらもトランスの記事で、prog-house に入れるのは類推。
+
 ### ドラムキット (`kit`)
 
 同じ `kind` でも、キットで合成パラメータ (キック: 終点の音程・ピッチの掃引量と時定数・減衰・クリック・歪み・胴の波形、
