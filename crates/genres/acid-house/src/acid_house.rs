@@ -174,6 +174,31 @@ pub const DEF: GenreDef = GenreDef {
     sound: SoundDef {
         // 808 風 (ユーザーの決定。低い正弦波の長い尾のキックは `mixed` で 1 拍の 8 割ほどに縮める)
         kit: DrumKit::Tr808,
+        // キックは 808 のまま (909・707 のキックは低域が薄く、曲ごとの音量がばらつく)。残りの部品を 909・707 に替える曲がある
+        // (docs/genres/acid-house.md 4 章)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::House, 1.03)),
+                    Some((DrumKit::House, 1.1)),
+                    Some((DrumKit::House, 0.85)),
+                    Some((DrumKit::House, 0.82)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::Tr707, 1.1)),
+                    Some((DrumKit::Tr707, 1.03)),
+                    Some((DrumKit::Tr707, 0.94)),
+                    Some((DrumKit::Tr707, 0.94)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
         chimes: (9, 15.0, -8.0, 1.0, 0.3),
         // リム / カウベル風の高いリム / コンガ風のタム

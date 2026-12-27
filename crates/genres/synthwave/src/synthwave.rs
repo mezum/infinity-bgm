@@ -282,6 +282,30 @@ const SONG: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Retro,
+        // LinnDrum 風が定番。707 のキックとハット、808 のハット。ゲートリバーブのスネアは型なので替えない (docs/genres/synthwave.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    Some((DrumKit::Tr707, 1.03)),
+                    None,
+                    None,
+                    Some((DrumKit::Tr707, 1.14)),
+                    Some((DrumKit::Tr707, 1.11)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    None,
+                    Some((DrumKit::Tr808, 1.18)),
+                    Some((DrumKit::Tr808, 1.18)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
         chimes: (12, 20.0, -5.0, 1.0, 0.3),
         // タンバリン風 (金属音の多いハットを長めに)

@@ -7,10 +7,10 @@ clap 98649954912e8675
 crash fedbdc91793cf728
 downlift 07faee7a74d949cc
 echo f4daccf363393046
-hat b847822afa136929
+hat c569a92c579645a1
 impact acf7927fa3ae020b
 keys 43c5eee2726c95e6
-kick 726410b2fb954c08
+kick 3385f5766c50712e
 lead c904afb247947c96
 lead2 e902f62e5ba4096c
 lead_click d8da3410782cabe8
@@ -18,7 +18,7 @@ lead_dbl ad8fb049f951e8d3
 lead_oct f74ed21dbaa29f61
 lead_pluck b046bbe1f0d98dcc
 master 377dce2be93be3d9
-ohat eca81752c901adff
+ohat f18f226850d90a99
 pad f4a7ff633d58b527
 pad2 fcd0ba52c805f7f2
 perc ab98d4b254ecfb70

@@ -1548,8 +1548,46 @@ pub(super) fn kick_feats(x: &[f32]) -> KickFeats {
     }
 }
 
-/// 部品の変種を選ぶドラムのトラック (`sound::drum_vars` の並び)
-pub(super) const DRUM_PARTS: [&str; 5] = ["kick", "clap", "snare", "hat", "ohat"];
+pub(super) use crate::compose::internals::sound::DRUM_PARTS;
+use crate::compose::internals::sound::TIMBRE_FORCE;
+
+/// 曲の 5 部品に合う `SoundDef::kits` の行
+fn kit_row(g: Genre, s: &Score) -> Option<usize> {
+    let d = &g.def().sound;
+    d.kits.iter().position(|(_, row)| {
+        DRUM_PARTS.iter().zip(row).all(|(name, part)| {
+            s.tracks
+                .iter()
+                .filter(|t| t.name == *name)
+                .all(|t| match &t.inst {
+                    Instrument::Drum(x) => x.kit == part.map_or(d.kit, |p| p.0),
+                    _ => false,
+                })
+        })
+    })
+}
+
+/// キットを曲ごとに選ぶジャンル (docs/sound_design.md「曲ごとのキット」): どの行も出て、定番 (先頭) が一番多い。
+/// 大きさは `timbre_levels_matched` が部品ごとに見る
+#[test]
+fn kits_vary_by_song() {
+    for g in GENRES {
+        let kits = g.def().sound.kits;
+        if kits.is_empty() {
+            continue;
+        }
+        let mut n = vec![0; kits.len()];
+        for seed in 1..=40 {
+            let s = generate_draft(g, seed, &Options::default());
+            n[kit_row(g, &s).unwrap_or_else(|| panic!("{g:?} {seed}: 表に無いキットの組"))] += 1;
+        }
+        println!("{g:?}: {n:?}");
+        assert!(
+            n[1..].iter().all(|&x| x > 0 && x < n[0]),
+            "{g:?}: キットごとの曲数 {n:?}"
+        );
+    }
+}
 
 /// 曲のドラムのトラック `track` を変種 `var` に替えて 1 発だけソロで描画したステレオ (チェーン・音量込み、145 BPM)
 /// (トラックが無ければ None)
@@ -1571,7 +1609,7 @@ pub(super) fn var_pcm(s: &Score, track: &str, var: u8, text: &str) -> Option<Vec
 /// 変種ごとに 2 小節のループ (kick 4 つ打ち・clap 2/4 拍・snare 4 拍目の裏 2 つ・hat 8 分・ohat 裏) でソロで描画し、
 /// 3^5 通りの和 (トラックは独立に足されるので和が全体のミックス) を見る: 有限・peak が標準の組 (全部 0) + 1 dB 以下・8 kHz より上の割合が
 /// 標準 + 2 dB 以下 (ハットが刺さらない)・clap の RMS とミックスの差が標準 − 1.5 dB 以上 (2/4 拍が埋もれない)。
-/// 相性の表 (`SoundDef::drum_clash`) で弾く組は除く
+/// 相性の表 (`SoundDef::drum_clash`) で弾く組は除く。キットを曲ごとに選ぶジャンルは、同じ曲のドラムをキットごとに替えて見る
 #[test]
 fn drum_var_combos() {
     const LOOP: [(&str, &str); 5] = [
@@ -1584,9 +1622,24 @@ fn drum_var_combos() {
     let bad: Vec<String> = std::thread::scope(|sc| {
         let hs: Vec<_> = heavy_genres()
             .into_iter()
-            .map(|g| {
+            .flat_map(|g| (0..g.def().sound.kits.len().max(1)).map(move |k| (g, k)))
+            .map(|(g, k)| {
                 crate::test_jobs::spawn(sc, move || {
-                    let s = generate(g, 1, &Options::default());
+                    let mut s = generate(g, 1, &Options::default());
+                    if !g.def().sound.kits.is_empty() {
+                        for part in DRUM_PARTS {
+                            TIMBRE_FORCE.set(Some((part.into(), k)));
+                            // `generate` は曲を取っておくので、強制が効く `generate_draft` で作る
+                            let x = generate_draft(g, 1, &Options::default());
+                            let new = x.tracks.into_iter().find(|t| t.name == part);
+                            if let (Some(t), Some(new)) =
+                                (s.tracks.iter_mut().find(|t| t.name == part), new)
+                            {
+                                *t = new;
+                            }
+                        }
+                        TIMBRE_FORCE.set(None);
+                    }
                     let n = 3 * 4 * 60 * 48_000 / 145 * 2;
                     // [部品][変種] の PCM (トラックが無ければ無音)
                     let pcm: Vec<Vec<Vec<f32>>> = LOOP
@@ -1627,7 +1680,7 @@ fn drum_var_combos() {
                         let (ok, peak, hi, clap) = feats(&c);
                         if !ok || peak > peak0 * 1.122 || hi > hi0 + 2.0 || clap < clap0 - 1.5 {
                             bad.push(format!(
-                                "{g:?} {c:?}: peak {peak:.3} (標準 {peak0:.3})、>8k {hi:.1} (標準 {hi0:.1})、clap {clap:.1} (標準 {clap0:.1})"
+                                "{g:?} キット {k} {c:?}: peak {peak:.3} (標準 {peak0:.3})、>8k {hi:.1} (標準 {hi0:.1})、clap {clap:.1} (標準 {clap0:.1})"
                             ));
                         }
                     }

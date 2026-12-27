@@ -323,7 +323,7 @@ trap・big-room・electro-house・melodic-dubstep の 2 割の曲 (`SoundDef::ta
 
 同じ `kind` でも、キットで合成パラメータ (キック: 終点の音程・ピッチの掃引量と時定数・減衰・クリック・歪み・胴の波形、
 スネア: 胴の音程と量・ノイズの量と長さ・ノイズの HPF、クラップ: バンドパス・バーストの数と間隔・尾、ハット系: フィルタ・
-金属音の割合と周波数・減衰、タム: 音程・ピッチの落ち方) をまとめて切り替える。作曲はジャンルごとに 1 つのキットを使う。
+金属音の割合と周波数・減衰、タム: 音程・ピッチの落ち方) をまとめて切り替える。作曲はジャンルごとに 1 つのキットを使い、一部のジャンルは曲ごとに替える (下の「曲ごとのキット」)。
 
 | kit | キック | スネア / クラップ | ハット | タム | 根拠 |
 |---|---|---|---|---|---|
@@ -335,15 +335,38 @@ trap・big-room・electro-house・melodic-dubstep の 2 割の曲 (`SoundDef::ta
 | `deep` | 52 Hz、掃引 ×4 / 24 ms、0.13 秒、クリック少なめ・歪み少なめ (柔らかく丸い) | 190 Hz・ノイズ少なめ・HPF 1.8 kHz / 短めのクラップ (尾 0.15 秒) | 暗め (ride 以外は tone を抑える) | 150 Hz・落ちが小さい | genres.md 5c.4、new_genres.md の deep house |
 | `dub` | 46 Hz、掃引 ×5.5 / 26 ms、0.18 秒 (深く少し長い)。作曲は主音に tune | 180 Hz の太い胴 (量 0.7・0.08 秒)・ノイズの尾 0.16 秒・HPF 1.4 kHz (作曲は clap のトラックにこのスネアを当てて 3 拍目に) / クラップは尾 0.18 秒 | 少し暗い (フィルタ ×0.9) | 115 Hz | genres.md 5d.4 |
 | `chip` | 4 bit の三角波、50 Hz、掃引 ×3 / 40 ms | 三角波の胴を少し + ノイズ / 前打ち 1 + 主バースト | 金属音なし (純ノイズ。`noise: lfsr` / `metal`) | 三角波 | genres.md 5.4・5.7、[NESdev][nes]: ノイズの短周期モード (93 / 31 ステップ) |
+| `707` | 62 Hz、掃引 ×5.2 / 18 ms、0.09 秒、クリック強め | モード 5 本の胴 (190 Hz〜) + 控えめの響き線 / 前打ちが少なく余韻の短い 1.45 kHz | FM の金物 50%・短い | モード 4 本・125 Hz | [muzines の 707 の評][m7]: 実物の録音、キックは「strong and punchy」、スネアは「mellow and rounded」、クラップは電子的、オープンハットの余韻は短い。数値は推測 |
 | `live` | 55 Hz、掃引 ×5 / 20 ms、0.13 秒。150 Hz より下は歪ませない | 膜のモード 8 本の胴 (180 Hz〜) + 響き線 / クラップは house と同じ | FM の金物 55%・少し長め | モード 6 本・110 Hz・落ちが小さい | [sound_issues_plan.md](sound_issues_plan.md) の P8。どのジャンルにもまだ割り当てていない |
 
 [pc]: https://perfectcircuit.com/signal/kick-drum-synthesis
 [spl]: https://splice.com/blog/spinnin-records-big-room-house/
 [wa]: https://blog.waproduction.com/how-to-create-a-big-room-kick-like-jaggs
 [nes]: https://nesdev.org/wiki/APU_Noise
+[m7]: https://www.muzines.co.uk/articles/roland-tr707/8027
 
 追加した種類: `rim` (ハウスのパーカッション)、`cowbell` (ハウス・ユーロビート)、`impact`・`sub_drop`・`uplifter`・`downlifter` (変わり目の FX)。
 キットは basic の同じ種類と 1 発の RMS が ±5 dB 以内 (タムは ±7 dB)。big room のキックは長く歪むぶん gain を 0.45 に下げた (曲全体で RMS が -14 dBFS を超えないように)。
+
+### 曲ごとのキット (`SoundDef::kits`、2026-12)
+
+ジャンルの表 (重み, 部品ごとの (キット, 音量の倍率)) から、専用の乱数 (`drum-kit:<ジャンル>`) で 1 行を選び、kick・clap・snare・hat・ohat の
+キットを差し替える (`sound::kit_part`)。先頭の行が定番 (`SoundDef::kit` のまま、重み 0.5)。音符・ほかの音色は変わらない。区切りのフィルのタムはスネアのキットに揃う。
+
+| ジャンル | 定番 (0.5) | 0.25 | 0.25 |
+|---|---|---|---|
+| acid-house | 808 | 808 のキック + 909 (`house`) | 808 のキック + 707 |
+| deep-house | `deep` | 909 (`house`) | 707 |
+| french-house | 909 (`house`) | 707 | 909 のキック + 808 |
+| nu-disco | `disco` | 707 | `disco` のキック・スネア + 808 のクラップ・ハット |
+| synthwave | `retro` (LinnDrum 風) | 707 のキック・ハット (スネアは `retro`) | 808 のハット (ほかは `retro`) |
+
+- 根拠は各ジャンルの文書。重みは案の値。
+- 差し替えた部品には `live` (生ドラム寄り) を掛けない: 機材の音のまま鳴らして定番との差を残す。
+- 替えるのはキックの音程を主音に合わせないジャンルだけ。サイドチェインの検出元 (`kick`・`kick_sc`) は同じ音になる。
+- 倍率は `timbre_gain_report` で定番に揃えた。`timbre_levels_matched` が部品ごとに ±1.5 dB を見る。キットごとの変種の全通りは `drum_var_combos`、
+  出方は `kits_vary_by_song`。
+- acid-house のキックは 808 のまま: 909・707 のキックは尾が短く、曲全体の RMS が下がって `acid_house_loudness` (下限・ばらつき) から外れた。
+- synthwave のゲートリバーブのスネアはジャンルの型なので替えない。808 のキックも、尾が長く `kick_punch` の基準から外れるので使わない。
 
 ### キックのキレ (感想 2026-12)
 

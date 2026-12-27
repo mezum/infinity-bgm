@@ -491,3 +491,11 @@ clap −11.6 → −11.6、snare −13.2 → −13.4、perc −21.0 → −21.0�
 ## 20. 主題の出だし (2026-12-24)
 
 主題が休符のあとから入る曲を 49% ほどにした (前は 0)。頭のルートの置き換えも掛かる。決まりと数は ../melody.md 6.23。
+
+## 21. 曲ごとのキット (2026-12)
+
+定番の `retro` (LinnDrum 風) が半分、707 のキック・ハットと、808 のハットが 1/4 ずつ。ゲートリバーブのスネアはどの曲も `retro` (仕組みは [sound_design.md](../sound_design.md)「曲ごとのキット」)。
+
+- 根拠: Attack Magazine「Early 80s Groove」(キックは LinnDrum・DMX・707) https://www.attackmagazine.com/technique/beat-dissected/early-80s-groove/ 、
+  Nail The Mix の Toontrack Synthwave EZX の紹介 (音源は LinnDrum・Simmons・TR-808・TR-707・Drumtraks) https://www.nailthemix.com/?p=12975
+- 聴こえ方: 707 の曲はキックが少し固く、ハットが短い。808 の曲はハットが細く金属的になる。スネアは変わらない。

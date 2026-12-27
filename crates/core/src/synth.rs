@@ -2353,6 +2353,8 @@ pub enum DrumKit {
     /// TR-808 風 (acid house・future bass。trap も借りられる): 低い正弦波の長い尾のキック (音程の落ちは短く浅い、クリック弱め、
     /// 歪みはごく軽く)、短い胴 + 明るいノイズのスネア、4 発 + 余韻のクラップ、金属的で細いハット (6 本の矩形波の比が 808 と同じ)
     Tr808,
+    /// TR-707 風: 生ドラムを録った短い PCM。締まって中域の出たキック、丸い胴のスネア、電子的で乾いたクラップ、短いハット
+    Tr707,
     /// 生ドラム寄り (P8): 膜の振動モード 8 本の胴 + 響き線のスネア、モード 6 本のタム、FM の金物、
     /// サブを歪ませずアタックだけを歪ませるキック (帯域分け 150 Hz)。ジャンルはキットの性格を残したまま
     /// スネア・タム・金物だけをこの作り方に替えて使う (`DrumParams::live`)
@@ -2362,7 +2364,7 @@ pub enum DrumKit {
 }
 
 impl DrumKit {
-    pub(crate) const BUILTIN: [(DrumKit, &'static str); 19] = [
+    pub(crate) const BUILTIN: [(DrumKit, &'static str); 20] = [
         (DrumKit::Basic, "basic"),
         (DrumKit::House, "house"),
         (DrumKit::Trance, "trance"),
@@ -2381,6 +2383,7 @@ impl DrumKit {
         (DrumKit::Hardcore, "hardcore"),
         (DrumKit::Raw, "raw"),
         (DrumKit::Tr808, "808"),
+        (DrumKit::Tr707, "707"),
         (DrumKit::Live, "live"),
     ];
 
@@ -2432,10 +2435,10 @@ impl<'de> Deserialize<'de> for DrumKit {
                 "キット '{name}' がありません (plugins/ のデータのキット)"
             ))),
             None => {
-                const NAMES: [&str; 19] = [
+                const NAMES: [&str; 20] = [
                     "basic", "house", "trance", "bigroom", "euro", "chip", "techno", "deep", "dub",
                     "retro", "disco", "psy", "hard", "gabber", "break", "hardcore", "raw", "808",
-                    "live",
+                    "707", "live",
                 ];
                 Err(D::Error::unknown_variant(&name, &NAMES))
             }
@@ -2554,7 +2557,7 @@ params!(CymbalDef {
     fm
 });
 
-/// キットの合成の値 (種類ごとの表)。組み込みの 19 種は `builtin_kit`、データのキットは base の値に部分上書き
+/// キットの合成の値 (種類ごとの表)。組み込みの 20 種は `builtin_kit`、データのキットは base の値に部分上書き
 #[derive(Debug, Clone, PartialEq)]
 pub struct KitDef {
     /// 変種 (`var`) の表を引くキット
@@ -2596,6 +2599,8 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         K::Raw => (48.0, 13.0, 0.02, 0.11, 1.1, 0.003, 10.0, false, 0.45),
         // 低い正弦波の長い尾 (bigroom より長い)。音程の落ちは短く浅く (2.2 倍から 12 ms)、クリックは弱く、歪みはごく軽く
         K::Tr808 => (50.0, 2.2, 0.012, 0.3, 0.15, 0.0015, 1.1, false, 0.8),
+        // 終点を高めに置いて掃引を浅く (胴の中域が出る)、短く切る
+        K::Tr707 => (62.0, 5.2, 0.018, 0.09, 1.0, 0.002, 1.8, false, 0.95),
         // 締まった生寄りのキック (55 Hz、ビーター音のクリック強め)。アタックの歪みは 150 Hz より上だけ (`split`)
         K::Live => (55.0, 5.0, 0.02, 0.13, 0.8, 0.003, 1.3, false, 1.0),
         K::Data(_) => unreachable!("データのキットは DrumKit::def で引く"),
@@ -2643,6 +2648,8 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         K::Raw => (85.0, 1.3, 0.05, 0.2, 0.25, false),
         // 正弦波に近い丸いタム (音程の落ちは小さく、ノイズはわずか)
         K::Tr808 => (130.0, 0.45, 0.04, 0.2, 0.04, false),
+        // 録ったアコースティックのタム (少しシモンズ寄りの落ち)
+        K::Tr707 => (125.0, 0.5, 0.05, 0.14, 0.08, false),
         // 生のタム: 音程の落ちは小さく (打った直後の張力の増え分だけ)、胴は長め
         K::Live => (110.0, 0.25, 0.05, 0.17, 0.08, false),
         K::Data(_) => unreachable!(),
@@ -2654,7 +2661,11 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         decay,
         noise,
         tri,
-        modes: if kit == K::Live { 6.0 } else { 0.0 },
+        modes: match kit {
+            K::Live => 6.0,
+            K::Tr707 => 4.0,
+            _ => 0.0,
+        },
     };
     // (胴 Hz, 掃引 Hz, ピッチの時定数, 胴の減衰, 胴の量, ノイズの基本量, ノイズの時定数, ノイズの HPF, 三角波)
     let (f, sweep, pitch, decay, body, noise, noise_t, hp, tri) = match kit {
@@ -2680,6 +2691,8 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         K::Raw => (190.0, 150.0, 0.01, 0.05, 0.6, 0.5, 0.1, 1800.0, false),
         // 短い胴 (238 Hz。808 の胴鳴り 2 本のうち低い方。2 本目は作れない) + 明るく短いノイズ (HPF 高め)
         K::Tr808 => (238.0, 60.0, 0.008, 0.06, 0.5, 0.55, 0.075, 2600.0, false),
+        // 録った生のスネア: 丸い胴、尾は短く切れる
+        K::Tr707 => (190.0, 50.0, 0.008, 0.075, 0.5, 0.4, 0.07, 1500.0, false),
         // 生のスネア: 胴の (0,1) を 180 Hz に (Synth Secrets の実測)、胴は長めで掃引は小さく、HP のノイズは控えめにして
         // 響き線 (`wires`) で埋める
         K::Live => (180.0, 30.0, 0.008, 0.1, 0.42, 0.3, 0.09, 1800.0, false),
@@ -2697,8 +2710,16 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         hp,
         tri,
         gate,
-        modes: if kit == K::Live { 8.0 } else { 0.0 },
-        wires: if kit == K::Live { 0.6 } else { 0.0 },
+        modes: match kit {
+            K::Live => 8.0,
+            K::Tr707 => 5.0,
+            _ => 0.0,
+        },
+        wires: match kit {
+            K::Live => 0.6,
+            K::Tr707 => 0.3,
+            _ => 0.0,
+        },
     };
     let (bp, q, win, gap, tail, level, gain) = clap_shape(kit);
     let clap = ClapDef {
@@ -2742,6 +2763,14 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
             0.9,
             if ride { 1.1 } else { 2.1 },
         ),
+        // 録ったシンバル 1 枚を短く切ったもの
+        K::Tr707 => (
+            1.05,
+            if ride { 0.75 } else { 0.5 },
+            1.0,
+            0.7,
+            if ride { 0.8 } else { 1.38 },
+        ),
         // FM の金物 (`fm`) を主に。少し長め
         K::Live => (
             1.0,
@@ -2762,7 +2791,11 @@ pub(crate) fn builtin_kit(kit: DrumKit) -> KitDef {
         decay,
         gain,
         ride_gain,
-        fm: if kit == K::Live { 3.0 } else { 0.0 },
+        fm: if matches!(kit, K::Live | K::Tr707) {
+            3.0
+        } else {
+            0.0
+        },
     };
     KitDef {
         base: kit,
@@ -2902,6 +2935,8 @@ fn clap_shape(kit: DrumKit) -> (f32, f32, f32, f32, f32, f32, f32) {
         K::Raw => (1500.0, 0.4, 0.022, 0.008, 0.09, 0.55, 0.95),
         // 前打ち 3 発 + 主バーストの 4 発、余韻は少し長め
         K::Tr808 => (1100.0, 0.35, 0.03, 0.01, 0.15, 0.65, 1.0),
+        // 前打ちが少なく余韻の短い、電子的なクラップ
+        K::Tr707 => (1450.0, 0.45, 0.02, 0.01, 0.08, 0.5, 1.1),
         K::Live => (1250.0, 0.4, 0.032, 0.008, 0.12, 0.6, 1.0),
         K::Data(_) => unreachable!(),
     }
@@ -2930,6 +2965,7 @@ fn kick_punch(kit: DrumKit) -> (f32, f32) {
         K::Raw => (3.0, 0.02),
         // ごく軽く (正弦波の胴を保つ)
         K::Tr808 => (0.5, 0.006),
+        K::Tr707 => (3.0, 0.012),
         K::Live => (3.0, 0.015),
         K::Data(_) => unreachable!(),
     }
@@ -2962,8 +2998,11 @@ fn drum_var(kit: DrumKit, kind: DrumKind, var: u8) -> (f32, f32, f32, f32) {
         (D::Kick, K::Techno | K::Dub) => [(0.0, 1.0, -0.2, 0.0), (0.0, 0.88, 0.15, 0.0)],
         // トランスは終点を 56 Hz 以下に置く (`uplifting_sound`) ので音程は上げない
         (D::Kick, K::Trance) => [(0.0, 1.02, -0.35, 0.0), (0.0, 0.85, 0.15, 0.0)],
+        // 707 は元からクリックが強いので、タイトな側 (キック・スネア) は明るくしない (頭が重なってピークが上がる)
+        (D::Kick, K::Tr707) => [(0.0, 1.02, -0.35, 0.0), (1.0, 0.85, -0.05, -1.0)],
         // 1: 丸い (クリックとアタック弱め) / 2: 短くタイト (高め・アタック強め)。どちらも `kick_punch` の基準の中
         (D::Kick, _) => [(0.0, 1.02, -0.35, 0.0), (1.0, 0.85, 0.15, 0.0)],
+        (D::Snare, K::Tr707) => [(-1.5, 1.2, -0.1, 0.0), (2.0, 0.8, 0.0, -1.4)],
         // 1: 低く太い (尾が長い) / 2: 高く締まる (ノイズ多め)
         (D::Snare, _) => [(-1.5, 1.2, -0.1, 0.0), (2.0, 0.8, 0.15, -0.7)],
         // 1: 低く広い (尾が長い) / 2: 高くタイト

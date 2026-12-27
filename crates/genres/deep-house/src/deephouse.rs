@@ -242,6 +242,30 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Deep,
+        // 定番と、909・707 (docs/genres/deep-house.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    Some((DrumKit::House, 1.0)),
+                    Some((DrumKit::House, 0.74)),
+                    Some((DrumKit::House, 1.07)),
+                    Some((DrumKit::House, 1.38)),
+                    Some((DrumKit::House, 1.22)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    Some((DrumKit::Tr707, 1.04)),
+                    Some((DrumKit::Tr707, 0.76)),
+                    Some((DrumKit::Tr707, 0.97)),
+                    Some((DrumKit::Tr707, 1.45)),
+                    Some((DrumKit::Tr707, 1.43)),
+                ],
+            ),
+        ],
         // ディープハウスは少し低め (丸く深い)
         kick_tune: KickTune::Pick(&[-2.0, -1.0, -1.0, 0.0]),
         chimes: (9, 16.0, -8.0, 1.1, 0.3),

@@ -411,7 +411,7 @@ fn acid_house_source() {
     assert!(bad.is_empty(), "{bad:?}: {at:?} / {techno:?}");
 }
 
-/// キット 808 (docs/genres/acid-house.md): 各部品の 1 発の RMS が basic と ±5 dB (タムは ±7)、キックは bigroom より尾が長く
+/// キット 808・707 (docs/genres/acid-house.md): 各部品の 1 発の RMS が basic と ±5 dB (タムは ±7)、808 のキックは bigroom より尾が長く
 /// (120 Hz 未満 -20 dB まで)、音程の落ちが速く (基音が 100 ms の値の 1.2 倍に下がるまで)、歪みが軽い (2 kHz 以上が bigroom より 10 dB 以上少ない)
 #[test]
 fn kit_808_parts() {
@@ -420,16 +420,21 @@ fn kit_808_parts() {
         super::super::common::render_one(&inst, "{ notes: \"x:1\" }", "1", "none", 2).pcm
     };
     let mut bad = vec![];
-    for kind in [
-        "kick", "snare", "clap", "hat", "open_hat", "tom", "crash", "ride",
-    ] {
-        let x = hit(kind, "808");
+    for (kit, kind) in ["808", "707"].into_iter().flat_map(|kit| {
+        [
+            "kick", "snare", "clap", "hat", "open_hat", "tom", "crash", "ride",
+        ]
+        .map(|kind| (kit, kind))
+    }) {
+        let x = hit(kind, kit);
         let rms_db = super::super::common::rms_db;
         let (r, rb) = (rms_db(&x), rms_db(&hit(kind, "basic")));
-        println!("{kind}: RMS {r:.1} (basic {rb:.1})");
+        println!("{kit} {kind}: RMS {r:.1} (basic {rb:.1})");
         let lim = if kind == "tom" { 7.0 } else { 5.0 };
         if !x.iter().all(|v| v.is_finite()) || (r - rb).abs() > lim {
-            bad.push(format!("キット 808 の {kind}: RMS {r:.1} (basic {rb:.1})"));
+            bad.push(format!(
+                "キット {kit} の {kind}: RMS {r:.1} (basic {rb:.1})"
+            ));
         }
     }
     let kick = |kit: &str| {

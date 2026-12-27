@@ -251,6 +251,30 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Disco,
+        // 生寄りが定番。707 と、生のスネア + 808 のクラップ・ハット (docs/genres/nu-disco.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    Some((DrumKit::Tr707, 1.01)),
+                    Some((DrumKit::Tr707, 0.97)),
+                    Some((DrumKit::Tr707, 1.07)),
+                    Some((DrumKit::Tr707, 1.12)),
+                    Some((DrumKit::Tr707, 1.1)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::Tr808, 0.88)),
+                    None,
+                    Some((DrumKit::Tr808, 1.16)),
+                    Some((DrumKit::Tr808, 1.16)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
         chimes: (11, 18.0, -4.0, 1.0, 0.3),
         // コンガ / タンバリン風 (金属音の多いハットを長めに) / カウベル
