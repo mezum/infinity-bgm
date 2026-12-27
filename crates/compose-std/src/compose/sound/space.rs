@@ -386,6 +386,7 @@ fn share(s: &mut Draft, d: &ShareDef) {
         let fx = t.fx.clone();
         let is_src = src.as_ref().is_some_and(|x| x.0 == name);
         let mut keep = vec![];
+        let taped = t.clips.iter().any(|c| c.clip.starts_with("tape_dry"));
         for mut pl in std::mem::take(&mut s.tracks[ti].clips) {
             let hit = pl.param.as_deref().and_then(|q| {
                 moves
@@ -405,11 +406,14 @@ fn share(s: &mut Draft, d: &ShareDef) {
                         FxSpec::Reverb(x) => x.mix,
                         _ => continue,
                     };
-                    // 送る量にも同じ形を残す (ギャップの間は入力を閉じているので、効くのは返りの方)
-                    let mut send = pl.clone();
-                    send.clip = scaled(&mut s.clips, &pl.clip, amt);
-                    send.param = Some(format!("send.{bus}"));
-                    keep.push(send);
+                    // 送る量にも同じ形を残す (ギャップの間は入力を閉じているので、効くのは返りの方)。
+                    // テープストップで送る量を絞ったパートは、その動きを崩さないように残さない
+                    if !taped {
+                        let mut send = pl.clone();
+                        send.clip = scaled(&mut s.clips, &pl.clip, amt);
+                        send.param = Some(format!("send.{bus}"));
+                        keep.push(send);
+                    }
                     pl.clip = scaled(&mut s.clips, &pl.clip, 1.0 / m.max(1e-3));
                     pl.param = Some(format!("fx.{}.mix", fx[i].name()));
                     lanes.push((bus, pl));

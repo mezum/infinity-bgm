@@ -1123,7 +1123,7 @@ pub fn throws(s: &mut crate::score::Draft, p: &Plan) {
 }
 
 /// トラック `ti` の `param` のオートメーションの点 (拍, 値, 次の点まで指数か)。描画のレーンと同じく配置をまたいで時刻順に並べる
-fn lane(s: &crate::score::Draft, ti: usize, param: &str) -> Vec<(f64, f32, bool)> {
+pub(super) fn lane(s: &crate::score::Draft, ti: usize, param: &str) -> Vec<(f64, f32, bool)> {
     let mut pts = vec![];
     for pl in &s.tracks[ti].clips {
         if pl.param.as_deref() != Some(param) {
@@ -1147,7 +1147,7 @@ fn lane(s: &crate::score::Draft, ti: usize, param: &str) -> Vec<(f64, f32, bool)
 }
 
 /// 点の列の `x` 拍での値 (描画の `Lane::value` と同じ補間)。最初の点より前は None
-fn lane_at(pts: &[(f64, f32, bool)], x: f64) -> Option<f32> {
+pub(super) fn lane_at(pts: &[(f64, f32, bool)], x: f64) -> Option<f32> {
     let i = pts.iter().rposition(|p| p.0 <= x)?;
     let (x0, v0, exp) = pts[i];
     let Some(&(x1, v1, _)) = pts.get(i + 1) else {

@@ -5,7 +5,8 @@ use super::super::sound::*;
 use crate::compose::genre::SoundDef;
 use crate::compose::internals::*;
 use crate::compose::public::*;
-use crate::score::Score;
+use crate::score::{Instrument, Placement, Score};
+use crate::synth::ModSrc;
 
 /// エフェクトのチェーンの型 (`sound::chains`) をすべて 1 回ずつ、チップチューン以外の全ジャンルの seed 1 の曲の上物の
 /// 全トラックに当てて、最初のドロップ相当 (drop / sabi / theme A。`lead_stands_out` と同じ) の終わりまで描画: 描画側で解決でき、
@@ -688,6 +689,196 @@ fn bass_note_length() {
                 })
                 .collect();
             hs.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        for (ok, line) in lines {
+            println!("{line}");
+            if !ok {
+                bad.push(line);
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// テープストップ (sound/tape.rs): 使う曲は 2 割前後で、使わない曲は何も変わらず、使う曲も 1〜2 か所の `mods` の深さと残響への送りだけが
+/// 変わる。最初の 3 曲を描画して、止めるパートの音程 (零交差の数) が前の半分以下まで落ち、最後は 18 dB (残響込みで 20 dB) 以上小さく
+/// (止まる)、その後は元に戻ることを音で測る
+#[test]
+fn tape_stop() {
+    const SR: f64 = 48_000.0;
+    let mut bad = vec![];
+    for g in [
+        Genre::Trap,
+        Genre::Bigroom,
+        Genre::ElectroHouse,
+        Genre::MelodicDubstep,
+    ] {
+        if skip_genre(g) {
+            continue;
+        }
+        let d = g.def();
+        let flat: &'static GenreDef = Box::leak(Box::new(GenreDef {
+            sound: SoundDef {
+                tape: 0.0,
+                ..d.sound.clone()
+            },
+            ..d.clone()
+        }));
+        let mut hits = vec![];
+        for seed in 1..=80 {
+            let (new, old) = (
+                generate(g, seed, &Options::default()),
+                generate(flat, seed, &Options::default()),
+            );
+            if new == old {
+                continue;
+            }
+            // 止めるパートの `mods` と残響・ディレイの量を除くと、元と同じ
+            let taped: Vec<String> = new
+                .tracks
+                .iter()
+                .filter(|t| t.clips.iter().any(|c| c.clip.starts_with("tape_")))
+                .map(|t| t.name.clone())
+                .collect();
+            let strip = |s: &Score| {
+                let mut s = s.clone();
+                let wet = |c: &Placement| {
+                    c.param.as_deref().is_some_and(|p| {
+                        p.starts_with("send.") || p.starts_with("mods.") || p.ends_with(".mix")
+                    })
+                };
+                for t in s.tracks.iter_mut().filter(|t| taped.contains(&t.name)) {
+                    t.clips.retain(|c| !wet(c));
+                    if let Instrument::Synth(s) = &mut t.inst {
+                        s.mods
+                            .retain(|m| m.src != ModSrc::Velocity || m.depth != 0.0);
+                    }
+                }
+                s.clips
+                    .retain(|k, c| c.notes.is_some() && !k.starts_with("tape_"));
+                s
+            };
+            assert!(strip(&new) == strip(&old), "{g:?} {seed}: ほかが変わった");
+            // (パート, 頭 (拍), 長さ, 前の音)
+            let mut spots = vec![];
+            for t in &new.tracks {
+                for c in t.clips.iter().filter(|c| c.clip.starts_with("tape_pitch")) {
+                    let at = (c.at.bar - 1) as f64 * 4.0 + c.at.beat - 1.0;
+                    spots.push((
+                        t.name.clone(),
+                        at,
+                        new.clips[&c.clip].env.as_ref().unwrap().0[6].0,
+                    ));
+                }
+            }
+            let mut at: Vec<i64> = spots.iter().map(|s| (s.1 * 100.0) as i64).collect();
+            at.sort();
+            at.dedup();
+            assert!(
+                (1..=2).contains(&at.len()),
+                "{g:?} {seed}: {} か所",
+                at.len()
+            );
+            hits.push((seed, new, old, spots));
+        }
+        println!("{g:?}: {} / 80 曲", hits.len());
+        if !(8..=26).contains(&hits.len()) {
+            bad.push(format!("{g:?}: {} / 80 曲", hits.len()));
+        }
+        let lines: Vec<(bool, String)> = std::thread::scope(|sc| {
+            let hs: Vec<_> = hits
+                .iter()
+                .take(3)
+                .map(|(seed, new, old, spots)| {
+                    crate::test_jobs::spawn(sc, move || {
+                        let mut out = vec![];
+                        let fpb = SR * 60.0 / new.tempo[0].bpm;
+                        let mono = |s: &Score| -> Vec<f32> {
+                            let pcm = crate::render(s).unwrap().pcm;
+                            let f = pcm.as_chunks::<2>().0;
+                            f.iter().map(|c| 0.5 * (c[0] + c[1])).collect()
+                        };
+                        // パートだけ (`wet` でなければ、エフェクト・残響のバス・音量のオートメーションも外す)
+                        let solo = |s: &Score, t: &str, wet: bool| {
+                            let mut x = s.clone();
+                            // サイドチェインの検出元 (キック) は無音で残す
+                            x.tracks
+                                .retain(|y| y.name == t || (wet && y.name.starts_with("kick")));
+                            for y in x.tracks.iter_mut().filter(|y| y.name != t) {
+                                y.volume = 0.0;
+                                y.clips.retain(|c| c.param.is_none());
+                                y.fx.clear();
+                            }
+                            if !wet {
+                                let y = &mut x.tracks[0];
+                                y.fx.clear();
+                                y.clips.retain(|c| {
+                                    c.param.as_deref().is_none_or(|p| p.starts_with("mods."))
+                                });
+                                x.buses.clear();
+                            }
+                            x.prune_buses();
+                            mono(&x)
+                        };
+                        let mix = {
+                            let mut x = new.clone();
+                            x.master.clips.clear();
+                            mono(&x)
+                        };
+                        for (t, at, len) in spots {
+                            let (a, b) = (solo(new, t, false), solo(old, t, false));
+                            let (aw, bw) = (solo(new, t, true), solo(old, t, true));
+                            let cut = |x: &[f32], p: f64, q: f64| -> Vec<f32> {
+                                let i = |p: f64| (((at + p * len) * fpb) as usize).min(x.len());
+                                x[i(p)..i(q)].to_vec()
+                            };
+                            let hz = |x: Vec<f32>| {
+                                let n = x.windows(2).filter(|w| w[0] <= 0.0 && w[1] > 0.0).count();
+                                n as f64 / (x.len() as f64 / SR)
+                            };
+                            let (hz0, hz1) = (hz(cut(&b, 0.65, 0.8)), hz(cut(&a, 0.65, 0.8)));
+                            let end = rms_db(&cut(&a, 0.97, 1.0)) - rms_db(&cut(&b, 0.9, 1.0));
+                            let head = rms_db(&cut(&a, 0.0, 0.2)) - rms_db(&cut(&b, 0.0, 0.2));
+                            let share = rms_db(&cut(&b, 0.0, 0.5)) - rms_db(&cut(&mix, 0.0, 0.5));
+                            // ほとんど鳴っていない層は見ない
+                            if share < -30.0 {
+                                continue;
+                            }
+                            let wet = rms_db(&cut(&aw, 0.95, 1.0)) - rms_db(&cut(&bw, 0.9, 1.0));
+                            // 止めた 1 小節後から 2 小節
+                            let (p, q) = (1.0 + 4.0 / len, 1.0 + 12.0 / len);
+                            // (前も余韻だけなら見ない)
+                            let was = rms_db(&cut(&b, p, q));
+                            let back = if was > rms_db(&cut(&b, 0.0, 0.2)) - 30.0 {
+                                rms_db(&cut(&a, p, q)) - was
+                            } else {
+                                0.0
+                            };
+                            // 止めてから戻るまでのプツッ (2 階差分の最大) は、前の同じパートの 4 小節の最大を超えない
+                            let snap = |x: &[f32]| {
+                                let d = x.windows(3).map(|w| (w[0] - 2.0 * w[1] + w[2]).abs());
+                                20.0 * d.fold(1e-9, f32::max).log10()
+                            };
+                            let span = 1.0 + 8.0 / len;
+                            let snap = snap(&cut(&aw, 0.0, span)) - snap(&cut(&bw, -4.0 / len, span));
+                            out.push((
+                                snap <= 3.0
+                                    && hz1 <= hz0 / 2.0
+                                    && end <= -18.0
+                                    && wet <= -20.0
+                                    && head.abs() < 1.5
+                                    && back.abs() < 1.0,
+                                format!(
+                                    "{g:?} {seed} {t} 拍 {at} 長さ {len}: 音程 {hz0:.0} → {hz1:.0} Hz、終わり {end:.1} dB (残響込み {wet:.1})、\
+                                     頭 {head:+.1} dB、戻り {back:+.1} dB、跳ね {snap:+.1} dB、全体との差 {share:.1} dB"
+                                ),
+                            ));
+                        }
+                        out
+                    })
+                })
+                .collect();
+            hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
         });
         for (ok, line) in lines {
             println!("{line}");

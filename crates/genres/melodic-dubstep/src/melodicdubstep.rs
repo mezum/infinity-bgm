@@ -308,6 +308,7 @@ pub const DEF: GenreDef = GenreDef {
             shimmer: &[("pad", 1.2, &[crate::compose::Part::Break])],
             ..crate::compose::sound::space::ShareDef::STD
         }),
+        tape: 0.2,
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {

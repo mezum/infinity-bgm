@@ -1,6 +1,6 @@
 (head) c151179f0c78afd9
 arp dec1a4314cfc10bc
-bass a1dc347fddd1a96d
+bass c5b9a77f5ef0c429
 bass2 f46a1f7b8cdd5a72
 bongo b171b4a35e534297
 brk 7f1005cf50934200
@@ -16,15 +16,15 @@ hat 6cf36c51c0d57acb
 impact 9a41a67c8f573a7e
 keys 5c395094ed7531f3
 kick ac770d1176dbdf41
-lead 481d55e4b6ef72d5
-lead2 24fb823480899e14
-lead_click f1dcb073dfbcc194
+lead d2f8692d8be2531c
+lead2 36fc18d69a222080
+lead_click b159d8ed58026bb5
 lead_dbl 1ed72fbfd0fbe4f3
 lead_oct cd50df854ab3255a
-lead_pluck dc8169369198ea84
+lead_pluck becd8a5b5b4b97fc
 master cf75e71bcddf0a2c
 ohat 4469e3dcf3cda72f
-pad 59a0bfa87a1393eb
+pad fb036c4c176cabb6
 pad2 79d3f11a0f8dd11d
 perc d380e55a22d590d6
 rev_clap 9b75375cba1f4202
@@ -34,7 +34,7 @@ riser ab18d6a36da37ee1
 riser_short 6d743fb9d45b10c4
 siren b866319a20419476
 snare 56330c3f6c357409
-sub 993223f3257ec225
+sub ea63268324cad990
 subdrop 2231f8c588f62683
 talk 6798d736efa70023
 toms 34e633965ea25a23
