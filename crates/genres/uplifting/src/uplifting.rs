@@ -83,6 +83,9 @@ pub const DEF: GenreDef = GenreDef {
             "x---x---x-x---x-",
             "x---x---x-----x-",
         ],
+        // 句の終わりを空けて返す楽器 (docs/melody.md 6.26): 鍵盤かストリングス。トランスの「リードに別のシンセが 3 拍目から 8 分の下行で返す」例から。楽器は類推
+        reply: 0.75,
+        reply_by: &[("keys", 0.6, 26), ("vox", 0.4, 68)],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

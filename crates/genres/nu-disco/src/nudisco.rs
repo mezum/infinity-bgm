@@ -88,6 +88,9 @@ pub const DEF: GenreDef = GenreDef {
         color: 0.25,
         // 半音下からのアプローチ・短 3 度のすり上げ (スケール外の装飾音。docs/melody_issues_plan.md M6-1)
         chroma: 0.2,
+        // 句の終わりを空けて返す楽器 (docs/melody.md 6.26): ストリングス (ディスコはストリングスとホーンが合間を埋める)、時々エレピ (類推)
+        reply: 0.6,
+        reply_by: &[("arp", 0.7, 105), ("keys", 0.3, 65)],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

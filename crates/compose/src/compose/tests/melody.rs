@@ -1971,6 +1971,121 @@ fn grids_spread_openings() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// 句の終わりの返し (`reply`。docs/melody.md 6.26): 使うジャンルは曲の 3〜8 割で、句末を空けて別の楽器が返す。空けた句末の
+/// 9 割以上に返しが入り、返す句末は全体の 6 割まで (毎回は返さない)。返しは主旋律と重ならず、コードトーンで、主旋律より弱い。
+/// 主旋律の音の頭は変わらない
+#[test]
+fn replies_fill_phrase_ends() {
+    use crate::compose::reply::REPLY;
+    const SEEDS: u64 = 64;
+    let mut bad = vec![];
+    for g in heavy_genres() {
+        let def = g.def();
+        if def.theme.reply == 0.0 {
+            continue;
+        }
+        let off = with_theme(def, |t| t.reply = 0.0);
+        let (mut songs, mut ends, mut open, mut was, mut filled, mut notes) = (0, 0, 0, 0, 0, 0);
+        let mut by = std::collections::BTreeMap::<String, usize>::new();
+        for seed in 1..=SEEDS {
+            let (s, s0) = (
+                generate_draft(def, seed, &Options::default()),
+                generate_draft(off, seed, &Options::default()),
+            );
+            let p = plan_for(def, seed, &Options::default());
+            let sung = |s: &crate::score::Draft| -> Vec<stats::Ev> {
+                ["lead", "lead_alt"]
+                    .iter()
+                    .flat_map(|t| stats::expand(s, t))
+                    .collect()
+            };
+            let (lead, lead0) = (sung(&s), sung(&s0));
+            // ハモリを除いた一番上の音
+            let heads = |v: &[stats::Ev]| {
+                let mut m = std::collections::BTreeMap::new();
+                for e in v {
+                    let top = m.entry((e.beat * 960.0).round() as i64).or_insert(e.midi);
+                    *top = e.midi.max(*top);
+                }
+                m
+            };
+            if heads(&lead) != heads(&lead0) {
+                let (a, b) = (heads(&lead0), heads(&lead));
+                let d = (a.iter())
+                    .find(|x| b.get(x.0) != Some(x.1))
+                    .map(|x| (x.0 / 960 / 4 + 1, x.0 % 3840, x.1, b.get(x.0)));
+                bad.push(format!("{g:?} seed {seed}: 主旋律の音の頭が変わる {d:?}"));
+            }
+            // [a, a + 2) 拍で鳴っている主旋律の音
+            let busy = |v: &[stats::Ev], a: f64| {
+                v.iter()
+                    .any(|e| e.beat < a + 2.0 - 0.01 && e.beat + e.dur > a + 0.01)
+            };
+            // 返しの小節
+            let mut at = std::collections::BTreeSet::new();
+            for t in &s.tracks {
+                for c in t.clips.iter().filter(|c| c.clip.starts_with(REPLY)) {
+                    at.insert(c.at.bar);
+                    let a = c.at.bar as f64 * 4.0 - 2.0;
+                    if busy(&lead, a) {
+                        bad.push(format!(
+                            "{g:?} seed {seed} 小節 {}: 主旋律と重なる",
+                            c.at.bar
+                        ));
+                    }
+                    let ev: Vec<_> = stats::expand(&s, &t.name)
+                        .into_iter()
+                        .filter(|e| e.beat > a - 0.01 && e.beat < a + 2.0 - 0.01)
+                        .collect();
+                    notes += ev.len();
+                    let ct = |e: &stats::Ev| e.mask >> e.midi.rem_euclid(12) & 1 == 1;
+                    if !(3..=4).contains(&ev.len()) || !ev.iter().all(ct) {
+                        bad.push(format!(
+                            "{g:?} seed {seed} 小節 {} {}: コードトーン 3〜4 音でない {:?}",
+                            c.at.bar,
+                            t.name,
+                            ev.iter()
+                                .map(|e| (e.beat, e.midi, ct(e)))
+                                .collect::<Vec<_>>()
+                        ));
+                    }
+                    *by.entry(t.name.clone()).or_default() += 1;
+                }
+            }
+            songs += !at.is_empty() as usize;
+            for x in p.secs.iter().filter(|x| x.part == Part::Drop) {
+                for bar in (x.at + 3..x.end()).step_by(4) {
+                    let a = bar as f64 * 4.0 - 2.0;
+                    // 主旋律のある句だけ
+                    if !lead.iter().any(|e| e.beat >= a - 2.0 && e.beat < a + 2.0) {
+                        continue;
+                    }
+                    ends += 1;
+                    was += !busy(&lead0, a) as usize;
+                    open += !busy(&lead, a) as usize;
+                    filled += at.contains(&bar) as usize;
+                }
+            }
+        }
+        let pct = |a: usize, b: usize| 100.0 * a as f64 / b.max(1) as f64;
+        println!(
+            "{g:?}: 返す曲 {:.0} %、句末 {ends} のうち空き {:.0} → {:.0} %・返し {:.0} %、1 回 {:.1} 音、楽器 {by:?}",
+            pct(songs, SEEDS as usize),
+            pct(was, ends),
+            pct(open, ends),
+            pct(filled, ends),
+            notes as f64 / filled.max(1) as f64,
+        );
+        if !(30.0..=80.0).contains(&pct(songs, SEEDS as usize))
+            || pct(filled, open - was.min(open)) < 90.0
+            || pct(filled, ends) > 60.0
+        {
+            bad.push(format!("{g:?}: 割合が外れる"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// 主題の先取り (`anticipate`。docs/melody.md 6.24): 使うジャンルは小節線をまたぐ音が 2 % 以上で、曲の半分前後が使う。
 /// 使わないときと比べて曲の中の反復が 1 ポイントを超えて減らない。食った音は前の和音と半音でぶつからず、重ねたハモリも
 /// 一緒に入る (小節の頭に取り残されない)

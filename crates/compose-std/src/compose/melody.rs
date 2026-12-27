@@ -367,6 +367,10 @@ pub struct ThemeDef {
     /// 主題の頭の小節のリズムを置き換える型 ([`regrid`]。docs/melody.md 6.25。書き方は [`Style::cells`]。系列 `melody-grid`)。
     /// 空なら置き換えない
     pub grids: &'static [&'static str],
+    /// ドロップの主題の句の終わりを空けて、別の楽器が短く返す確率 (曲ごと。[`super::reply`]。系列 `melody-reply`)。0 は返さない
+    pub reply: f64,
+    /// 返す楽器 (トラック名)・重み・強さ (velocity。主旋律は 100)。曲ごとに 1 つ選ぶ
+    pub reply_by: &'static [(&'static str, f64, u8)],
 }
 
 impl ThemeDef {
@@ -396,6 +400,8 @@ impl ThemeDef {
         rest_in: 0.0,
         ahead: 0.0,
         grids: &[],
+        reply: 0.0,
+        reply_by: &[],
     };
 }
 

@@ -28,6 +28,7 @@ pub mod leak;
 pub mod melody;
 pub mod parts;
 mod plan;
+pub mod reply;
 pub mod rhythm;
 pub mod sound;
 pub mod stats;
@@ -320,6 +321,8 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     }
     // 主題の先取り: 食う小節の頭を決める (使うジャンルだけ)。ずらすのはハモリを付けた後
     let ahead = anticipate::pick(&plan, &harm, &mut mel);
+    // 句の終わりを空けて別の楽器が返す所を決める (使うジャンルだけ)
+    let mut replies = reply::pick(&plan, &mel);
     // ベースが跳ぶところを転回形で順次進行にする (コードの構成音は変えないのでメロディはそのまま)
     plan.inversions = inversion::apply(&mut plan, &mel, &mut Rng::new(mixed, "inversion"));
     // ルート位置のベースも直前のベース音に近いオクターブへ (docs/harmony.md 12.6)
@@ -330,7 +333,9 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     plan.peaks = peaks(&plan, &mel);
     let mut shifted = mel.clone();
     anticipate::shift(&plan, &harm, &mut shifted, &ahead);
+    reply::cut(&mut shifted, &mut replies);
     plan.melody = backing::melody(&shifted);
+    plan.replies = replies.iter().map(|r| r.bar).collect();
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
     if let Some(f) = genre.hooks.arranged {
@@ -346,7 +351,9 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     spread_euro(&plan, &harm, &mut mel);
     underpin(&plan, &harm, &mut mel);
     anticipate::shift(&plan, &harm, &mut mel, &ahead);
+    reply::cut(&mut mel, &mut replies);
     emit_melody(&mut b, &plan, &harm, mel);
+    reply::place(&mut b, &plan, &harm, &replies);
     layer_copies(&mut b, &plan);
     transition::orch_fills(&mut b, &plan);
     transition::space(&mut b, &plan);
@@ -369,6 +376,7 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     if let Some(f) = genre.hooks.mixed {
         f(&mut b, &plan);
     }
+    reply::prune(&mut b);
     // 主題を外したドロップの伴奏を半分戻す (`Hooks::mixed` が外した後に)
     sound::ease_bare_drops(&mut b, &plan, &cuts);
     // 強弱とフィルタの動き (音符は変えない。乱数は専用の系列)

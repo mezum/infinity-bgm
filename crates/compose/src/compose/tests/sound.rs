@@ -1056,6 +1056,59 @@ pub(super) fn euro_shape(seeds: &[u64]) -> EuroShape {
     r
 }
 
+/// 句の終わりの返し (`reply`。docs/melody.md 6.26) は主旋律より前に出ない: 同じフレーズを、返しの強さで返す楽器で、
+/// 主旋律の強さでリードで鳴らすと、返しの方が小さい。小さすぎて聞こえない音にもしない
+#[test]
+fn replies_stay_behind() {
+    use crate::compose::reply::REPLY;
+    let mut bad = vec![];
+    for g in heavy_genres() {
+        if g.def().theme.reply == 0.0 {
+            continue;
+        }
+        let mut by = BTreeMap::<String, Vec<f64>>::new();
+        for seed in 1..=32 {
+            let s = generate(g, seed, &Options::default());
+            let Some((track, oct)) = s.tracks.iter().find_map(|t| {
+                let c = t.clips.iter().find(|c| c.clip.starts_with(REPLY))?;
+                Some((t.name.clone(), c.octave))
+            }) else {
+                continue;
+            };
+            let vel = g
+                .def()
+                .theme
+                .reply_by
+                .iter()
+                .find(|x| x.0 == track)
+                .unwrap()
+                .2;
+            let level = |track: &str, vel: u8| {
+                let text = format!("5:8@{vel} 3:8@{vel} 1:8@{vel} 5,:8@{vel}");
+                let pcm = solo_pcm(&s, track, &text, Follow::None, oct).unwrap();
+                rms_db(&pcm[..(2.0 * 60.0 / 145.0 * 48000.0) as usize * 2])
+            };
+            by.entry(track.clone())
+                .or_default()
+                .push(level(&track, vel) - level("lead", 100));
+        }
+        for (t, v) in by {
+            let avg = v.iter().sum::<f64>() / v.len() as f64;
+            let (lo, hi) = v
+                .iter()
+                .fold((f64::MAX, f64::MIN), |a, x| (a.0.min(*x), a.1.max(*x)));
+            println!(
+                "{g:?} {t}: 主旋律比 {avg:.1} dB ({lo:.1}〜{hi:.1}、{} 曲)",
+                v.len()
+            );
+            if hi > 0.0 || avg > -3.0 || avg < -14.0 {
+                bad.push(format!("{g:?} {t}: {avg:.1} dB ({lo:.1}〜{hi:.1})"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// トラックを決まったフレーズ (TIMBRE_PARTS) でソロ描画した RMS (dBFS)。トラックの音量は残し、サイドチェインは外す
 pub(super) fn solo_rms(s: &Score, track: &str) -> Option<f64> {
     let &(_, text, follow, octave) = TIMBRE_PARTS.iter().find(|p| p.0 == track)?;
