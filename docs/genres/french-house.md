@@ -39,6 +39,7 @@ docs/new_genres.md N3.6・N4.5・N5 #8 の案を出発点に、実装の値で�
 
 ## 5. ベースライン
 
+- **ベースの音の長さの強弱** (2026-12): 4 割の曲で、同じ打点のまま拍の頭を短く、8 分の裏を長くする (docs/sound_design.md)。
 - ディスコのベース (`disco_bass` / `synth_bass` を曲ごと)。型はファンク `bass_funk`・16 分のオクターブ `bass_oct16`・`bass_dot8`・`bass_oct`
   (nudisco の oct・disco・slap と分布を変えた)。
 - ループの一部としてチェーンの頭のローパスを通す (掃引の下限 350 Hz。低域を残す)。サイドチェイン 9 dB。

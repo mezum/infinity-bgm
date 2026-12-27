@@ -85,6 +85,9 @@ pub struct SoundDef {
     /// リリースカットピアノ (使う曲の割合, 切るトラック。ピアノの音色のときだけ。sound/cut.rs。データのジャンルは使わない)
     #[serde(skip)]
     pub cut: (f64, &'static [&'static str]),
+    /// ベースの音の長さの強弱を付ける曲の割合 (sound/bass_len.rs。データのジャンルは使わない)
+    #[serde(skip)]
+    pub bass_len: f64,
     /// 残響の共有 (sound/space.rs)。None はトラックごとのリバーブ・ディレイのまま
     #[serde(default, deserialize_with = "crate::compose::leak::de")]
     pub share: Option<&'static space::ShareDef>,
@@ -115,6 +118,7 @@ impl SoundDef {
         classic: None,
         step: step::StepDef::NONE,
         cut: (0.0, &[]),
+        bass_len: 0.0,
         share: None,
     };
 }
@@ -333,6 +337,7 @@ const SHAKER_VOL: f32 = 0.16;
 const KICK_PEAK_DB: f32 = 0.0;
 
 pub mod acid;
+pub mod bass_len;
 pub mod chains;
 pub mod cut;
 pub mod expression;

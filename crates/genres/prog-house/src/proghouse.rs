@@ -308,6 +308,7 @@ pub const DEF: GenreDef = GenreDef {
             ],
             ..crate::compose::sound::space::ShareDef::STD
         }),
+        bass_len: 0.4,
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {

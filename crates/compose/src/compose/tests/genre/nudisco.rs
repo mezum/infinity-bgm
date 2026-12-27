@@ -142,7 +142,7 @@ fn nudisco_shape() {
                     .any(|x| x.kind == SectionKind::Drop && x.at == c.at.bar)
             })
         {
-            let c = c.clip.trim_end_matches("_f");
+            let c = c.clip.trim_end_matches("_len").trim_end_matches("_f");
             drops += 1;
             oct += matches!(c, "bass_oct" | "bass_disco" | "bass_disco_slap") as u64;
             if ![
