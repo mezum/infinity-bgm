@@ -2623,26 +2623,47 @@ fn accomp_cut(g: &'static GenreDef, track: &str) -> f32 {
 /// 伴奏の明瞭度の帯域 (2.5 kHz) の常時のカット (dB)。-3 から戻した (高域の戻し)
 const ACCOMP_CLARITY_CUT: f32 = -2.0;
 
-/// 編曲・楽器の割り当ての後に呼ぶ。セクションの半分以上の小節で主旋律のトラックにノートがあれば、伴奏を
-/// `accomp_cut` だけ下げた音量をセクションの頭で保持し (`hold`)、主旋律の無いセクションの頭で元に戻す
-pub fn balance(b: &mut Builder, p: &Plan) {
-    // ビルドのロール (直前の主旋律の断片の反復、stats::is_roll) は主旋律に数えない (ビルドは vox のロングトーンが主役)
-    let bars_of = |b: &Builder, track: &str| -> BTreeSet<u32> {
-        let mut bars = BTreeSet::new();
-        for t in b.tracks.iter().filter(|t| t.name == track) {
-            for pl in t
-                .clips
-                .iter()
-                .filter(|c| c.param.is_none() && !super::stats::is_roll(&c.clip))
-            {
-                let n = (pl.loops as f64 * b.clips[&pl.clip].body_len() / 4.0).ceil() as u32;
-                bars.extend(pl.at.bar..pl.at.bar + n.max(1));
-            }
+/// 主旋律のトラック (lead・鍵盤の主題・vox のロングトーン)。ユーロビートのリフ (`riff`) と一時的に替えた主旋律 (`lead_alt`) も
+/// lead と同じに扱う (lead から分けたトラック)
+const SUNG: [&[&str]; 3] = [&["lead", "riff", "lead_alt"], &["keys"], &["vox"]];
+
+/// `track` にノートのある小節。ビルドのロール (直前の主旋律の断片の反復、stats::is_roll) は数えない (ビルドは vox の
+/// ロングトーンが主役)
+fn bars_of(b: &Builder, track: &str) -> BTreeSet<u32> {
+    let mut bars = BTreeSet::new();
+    for t in b.tracks.iter().filter(|t| t.name == track) {
+        for pl in t
+            .clips
+            .iter()
+            .filter(|c| c.param.is_none() && !super::stats::is_roll(&c.clip))
+        {
+            let n = (pl.loops as f64 * b.clips[&pl.clip].body_len() / 4.0).ceil() as u32;
+            bars.extend(pl.at.bar..pl.at.bar + n.max(1));
         }
-        bars
-    };
-    // ユーロビートのリフ (`riff`) と一時的に替えた主旋律 (`lead_alt`) も lead と同じに扱う (lead から分けたトラック)
-    let melody: Vec<BTreeSet<u32>> = [&["lead", "riff", "lead_alt"][..], &["keys"], &["vox"]]
+    }
+    bars
+}
+
+/// [`balance`] が伴奏の 1 トラックに掛けた下げ幅
+pub struct Cut {
+    track: String,
+    /// Side を保つ幅の param (`fx.width<N>.amount`)
+    width: String,
+    /// セクションごとの下げ幅 (dB、0 以下)
+    db: Vec<f32>,
+}
+
+/// 下げ幅 `db` の間の幅 (Side を元の大きさに保つ。1 倍未満にはしない)
+fn side_kept(db: f32) -> f32 {
+    (10f32.powf(-db / 20.0).max(1.0) * 1e3).round() / 1e3
+}
+
+/// 編曲・楽器の割り当ての後に呼ぶ。セクションの半分以上の小節で主旋律のトラックにノートがあれば、伴奏を
+/// `accomp_cut` だけ下げた音量をセクションの頭で保持し (`hold`)、主旋律の無いセクションの頭で元に戻す。
+/// この後に主旋律を外したドロップは [`ease_bare_drops`] が戻す
+pub fn balance(b: &mut Builder, p: &Plan) -> Vec<Cut> {
+    let mut cuts = vec![];
+    let melody: Vec<BTreeSet<u32>> = SUNG
         .iter()
         .map(|ts| ts.iter().flat_map(|t| bars_of(b, t)).collect())
         .collect();
@@ -2688,6 +2709,7 @@ pub fn balance(b: &mut Builder, p: &Plan) {
         let round = |x: f32| (x * 1e3).round() / 1e3;
         let cut = accomp_cut(p.genre, &name);
         let (mut vol, mut wide) = (base, 1.0);
+        let mut dbs = vec![];
         for (s, &on) in p.secs.iter().zip(&sung) {
             let db = match on {
                 0 => 0.0,
@@ -2704,8 +2726,9 @@ pub fn balance(b: &mut Builder, p: &Plan) {
                 } else {
                     round(base * 10f32.powf(db / 20.0)).max(0.001)
                 },
-                round(10f32.powf(-db / 20.0).max(1.0)),
+                side_kept(db),
             );
+            dbs.push(db);
             if v != vol {
                 b.hold(&name, "volume", s.at, v);
                 vol = v;
@@ -2714,6 +2737,52 @@ pub fn balance(b: &mut Builder, p: &Plan) {
                 b.hold(&name, &width_param, s.at, w);
                 wide = w;
             }
+        }
+        cuts.push(Cut {
+            track: name,
+            width: width_param,
+            db: dbs,
+        });
+    }
+    cuts
+}
+
+/// 主旋律が 1 音も鳴らないドロップの伴奏の下げ幅を、dB で半分に戻す (`Hooks::mixed` の後)。[`balance`] は主題のある譜面で下げ幅を
+/// 決めるので、その後にジャンルが主題を外したドロップ (リフ・ループ・303 だけのドロップなど) では、主旋律の無いまま伴奏が
+/// 下がっていた。リフやスクリーチが主役になるので、全部は戻さない。後半から主題が入るドロップは変えない
+pub fn ease_bare_drops(b: &mut Builder, p: &Plan, cuts: &[Cut]) {
+    let sung: BTreeSet<u32> = SUNG
+        .iter()
+        .flat_map(|ts| ts.iter())
+        .flat_map(|t| bars_of(b, t))
+        .collect();
+    let set = |b: &mut Builder, track: &str, param: &str, bar: u32, v: f32| {
+        if let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) {
+            t.clips.retain(|c| {
+                c.param.as_deref() != Some(param) || c.at != crate::score::Pos::bar(bar)
+            });
+        }
+        b.hold(track, param, bar, v);
+    };
+    for (i, s) in p.secs.iter().enumerate() {
+        if s.part != super::Part::Drop || sung.range(s.at..s.end()).next().is_some() {
+            continue;
+        }
+        for c in cuts.iter().filter(|c| c.db[i] != 0.0) {
+            if bars_of(b, &c.track).range(s.at..s.end()).next().is_none() {
+                continue;
+            }
+            let (Some(v), Some(after)) = (vol_at(b, &c.track, s.at), vol_at(b, &c.track, s.end()))
+            else {
+                continue;
+            };
+            let half = c.db[i] / 2.0;
+            let up = (v * 10f32.powf(-half / 20.0) * 1e4).round() / 1e4;
+            set(b, &c.track, "volume", s.at, up);
+            set(b, &c.track, "volume", s.end(), after);
+            set(b, &c.track, &c.width, s.at, side_kept(half));
+            let next = c.db.get(i + 1).copied().unwrap_or(0.0);
+            set(b, &c.track, &c.width, s.end(), side_kept(next));
         }
     }
 }

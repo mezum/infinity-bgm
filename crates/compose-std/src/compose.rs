@@ -360,7 +360,7 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     // リリースカットピアノ (リリースの揺らぎ・チェーンの型で上書きされないよう後に)
     sound::cut::apply(&mut b, &plan);
     sound::stereo(&mut b, &plan);
-    sound::balance(&mut b, &plan);
+    let cuts = sound::balance(&mut b, &plan);
     sound::groove(&mut b, &plan);
     // 区切りのフィルの型 (専用の乱数。音作りの後に掛けて、ほかの抽選とトラックの並びを変えない)
     fills::vary(&mut b, &plan);
@@ -369,6 +369,8 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     if let Some(f) = genre.hooks.mixed {
         f(&mut b, &plan);
     }
+    // 主題を外したドロップの伴奏を半分戻す (`Hooks::mixed` が外した後に)
+    sound::ease_bare_drops(&mut b, &plan, &cuts);
     // 強弱とフィルタの動き (音符は変えない。乱数は専用の系列)
     sound::expression::apply(&mut b, &plan);
     // ベースの長さの強弱 (強弱の後: クリップの写しが増えても揺らぎの乱数がずれない)

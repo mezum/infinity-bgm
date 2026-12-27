@@ -25,7 +25,7 @@ master e16e038335cb520a
 ohat 6a81a81e01a8f0ad
 orch d6596b27c01f4999
 pad bf374729c33c426c
-pad2 0bab8642c2ab78d7
+pad2 70ad249796c875b7
 perc 2559bcee85007980
 rev_clap 8cc3fecc82049da8
 rev_crash 9edf0caac57afb9b
