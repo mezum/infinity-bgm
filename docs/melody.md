@@ -1664,6 +1664,60 @@ j-core は音数が多く、またぐ音の割合が上がりにくいので、�
 
 「反復」は、同じ 1 小節のリズムがほかにもある小節の割合。テストは `anticipation_crosses_bars`。
 
+## 6.25 出だしのリズムを散らす (2026-12-27)
+
+主題の 1 小節のリズムは `Style.cells` から選ぶ。型が少ないジャンルでは、違う曲の出だしが同じリズムになりやすかった。
+9 ジャンルで、できた主題の頭の小節のリズムを別の型に置き換える (`melody::regrid`、`ThemeDef::grids` = ジャンルごとの型。
+空なら掛けない)。eurobeat・future-bass・rawstyle は旋律のリズムを決めてあるので使わない。
+
+### 決まり
+
+- **どの小節**: 主題の頭の小節と、それと同じリズムの小節。全部同じ型にするので、曲の中の反復は残る。
+- **どの型**: `grids` から 1 つ引き、元と同じ音数になるまで引き直す (分割・結合・食いの変異は `cells` と同じ)。
+  音の順と高さは変えない。使う確率は主題ごとに 7 割。
+- **引き返す条件**: 次のどれかに当たる型は引き直し、駄目なら元のまま。アウフタクトに重なる・アウフタクトの直後が休符になる、
+  強拍のコードトーンが減る、仕上げ (`tidy`) で直す音や 5 段以上の跳躍が増える、仕上げの後の高さの並びが変わる、
+  5 度以上の跳躍とその受けが休符で切れる (または繋がる)。
+- 乱数は専用の系列 (`melody-grid`)。`cells` に足すと主の乱数の引きがずれて曲が丸ごと入れ替わり、検査に落ちる seed が
+  型の組み合わせごとに変わったので、後から置き換える方式にした。
+
+### 根拠
+
+型の形には出典があり、ジャンルへの割り当ては detroit-techno を除いて**類推**。ジャンル名つきで旋律の位置を書いた資料は見つからなかった
+(製作の解説は、位置を画像だけで示すものが多い)。
+
+- 3+3+2 とその並べ替え (3+2+3・2+3+3)、倍にした 3+3+3+3+2+2:
+  [Open Music Theory 7.1](https://human.libretexts.org/Bookshelves/Music/Music_Theory/Open_Music_Theory_2e_(Gotham_et_al.)/07%3A_Popular_Music/7.01%3A_Rhythm_and_Meter_in_Pop_Music)
+- 4 つ打ちに 16 分 3 つ組のシンセとベースのリフを重ねる (Calvin Harris "I'm Not Alone"):
+  [同 11.6](https://human.libretexts.org/Bookshelves/Music/Music_Theory/Open_Music_Theory_2e_(Gotham_et_al.)/11%3A_Rhythm_and_Meter/11.06%3A_Metrical_Dissonance)
+- 3+3+3+3+4 のシンセ (808 State "Cubik")、2+1+2+1+2 のシンセ ("Compression")、拍の間の 16 分 3 つ (Underworld "Moaner")、
+  非対称の型がセクション全体を占めるデトロイトの曲 (Walt J "Reborn"):
+  [Butler 2001](https://mtosmt.org/issues/mto.01.7.6/mto.01.7.6.butler.php)
+- ハウスとテクノのスタブは、ドラムの主な打点を避けて 16 分の裏を強調し、長い音と短い音で掛け合う:
+  [Attack Magazine](https://www.attackmagazine.com/technique/passing-notes/levelling-up-your-chord-stabs/)
+- ミニマルは 1 小節 3 音の型から組む:
+  [MusicRadar](https://musicradar.com/how-to/less-is-more-the-beginners-guide-to-minimal-dance-music)
+
+型の一覧と、どの形から取ったかは各ジャンルの `grids` のコメントにある。
+
+### 計測 (主題の頭 16 小節、300 曲。前 → 後)
+
+「一致」は、同じジャンルの 2 曲の出だし 1 小節が同じリズムになる確率。「反復」は 6.24 と同じ。
+
+| ジャンル | 一致 % | 反復 % |
+|---|---|---|
+| electro-house | 13.5 → 6.6 | 75.7 → 75.7 |
+| gabber | 11.6 → 5.4 | 88.7 → 88.7 |
+| tech-house | 9.7 → 4.5 | 74.7 → 74.7 |
+| uplifting | 5.3 → 1.8 | 86.7 → 87.1 |
+| hard-techno | 5.8 → 2.8 | 92.0 → 92.0 |
+| minimal-techno | 5.9 → 4.4 | 72.3 → 72.3 |
+| french-house | 5.5 → 2.3 | 89.0 → 89.5 |
+| deep-house | 5.5 → 3.4 | 78.8 → 79.4 |
+| detroit-techno | 5.1 → 3.1 | 88.6 → 88.6 |
+
+テストは `grids_spread_openings`。
+
 ## 7. 既知の問題と妥協点
 
 - 耳では確かめていない。数値と譜面の目視だけで、「跳躍が増えてランダムに聞こえないか」は聴いて確認する必要がある

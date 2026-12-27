@@ -51,6 +51,17 @@ pub const DEF: GenreDef = GenreDef {
             arc: 0.0,
             gap_fill: 0.7,
         },
+        // 頭の小節のリズムを散らす型 (docs/melody.md 6.25): 3+3+2 とその並べ替えを、4 分の押しか隙間と組む。ジャンル固有の出典は無く類推
+        grids: &[
+            "x---x---.x-.x-x-",
+            "x-.x-x-.x-x-....",
+            "x-x-.x-.x---x---",
+            "x-x-.x-.x-x-....",
+            "x---x-x-.x-.x---",
+            "x-----x-x-.x-...",
+            "x---x---..x-x---",
+            "x---x-.x-...x---",
+        ],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

@@ -1888,6 +1888,89 @@ fn peak_tensions_share() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// 主題の作り方だけを変えた定義 (型違いの定義も)
+fn with_theme(def: &'static GenreDef, f: fn(&mut melody::ThemeDef)) -> &'static GenreDef {
+    let mut d = GenreDef {
+        variant: def.variant.map(|(v, p)| (with_theme(v, f), p)),
+        ..def.clone()
+    };
+    f(&mut d.theme);
+    Box::leak(Box::new(d))
+}
+
+/// 主題の頭の小節のリズムを散らす型 (`ThemeDef::grids`。docs/melody.md 6.25): 使うジャンルは、置き換えないときと比べて
+/// 2 曲の出だし 1 小節が同じリズムになる確率が下がり、曲の中の反復が 1 ポイントを超えて減らない
+#[test]
+fn grids_spread_openings() {
+    const SEEDS: u64 = 128;
+    // 最初のドロップの主旋律の、頭から 16 小節のリズム (主旋律が入る小節から。小節ごとの音の位置)
+    let cells = |def: &'static GenreDef, seed: u64| -> Vec<Vec<i32>> {
+        let s = generate_draft(def, seed, &Options::default());
+        let p = plan_for(def, seed, &Options::default());
+        let lead = stats::expand(&s, "lead");
+        for x in p.secs.iter().filter(|x| x.part == Part::Drop) {
+            let mut v = vec![vec![]; x.bars as usize];
+            for e in &lead {
+                let t = ((e.beat - (x.at - 1) as f64 * 4.0) * 4.0).round() as i32;
+                if let Some(c) = v.get_mut(t.div_euclid(16) as usize) {
+                    c.push(t % 16);
+                }
+            }
+            let mut v = v.split_off(v.iter().take_while(|c| c.is_empty()).count());
+            // 途中から入る主題の、前の小節のアウフタクトは数えない
+            if v.len() % 4 == 1 {
+                v.remove(0);
+            }
+            v.truncate(16);
+            v.retain(|c| !c.is_empty());
+            if !v.is_empty() {
+                return v;
+            }
+        }
+        vec![]
+    };
+    // (出だしが同じ組の割合 %, 反復する小節の割合 %)
+    let count = |def: &'static GenreDef| -> (f64, f64) {
+        let songs: Vec<_> = (1..=SEEDS)
+            .map(|seed| cells(def, seed))
+            .filter(|v| !v.is_empty())
+            .collect();
+        let same: usize = songs
+            .iter()
+            .map(|a| songs.iter().filter(|b| a[0] == b[0]).count() - 1)
+            .sum();
+        let (mut rep, mut bars) = (0, 0);
+        for v in &songs {
+            bars += v.len();
+            rep += v
+                .iter()
+                .filter(|c| v.iter().filter(|x| x == c).count() > 1)
+                .count();
+        }
+        let n = songs.len();
+        (
+            100.0 * same as f64 / (n * (n - 1)) as f64,
+            100.0 * rep as f64 / bars as f64,
+        )
+    };
+    let mut bad = vec![];
+    for g in heavy_genres() {
+        let def = g.def();
+        if def.theme.grids.is_empty() {
+            continue;
+        }
+        let (was, now) = (count(with_theme(def, |t| t.grids = &[])), count(def));
+        println!(
+            "{g:?}: 一致 {:.1} → {:.1} %、反復 {:.1} → {:.1} %",
+            was.0, now.0, was.1, now.1
+        );
+        if now.0 >= was.0 || now.1 < was.1 - 1.0 {
+            bad.push(format!("{g:?}: {was:?} → {now:?}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// 主題の先取り (`anticipate`。docs/melody.md 6.24): 使うジャンルは小節線をまたぐ音が 2 % 以上で、曲の半分前後が使う。
 /// 使わないときと比べて曲の中の反復が 1 ポイントを超えて減らない。食った音は前の和音と半音でぶつからず、重ねたハモリも
 /// 一緒に入る (小節の頭に取り残されない)
@@ -1930,24 +2013,14 @@ fn anticipation_crosses_bars() {
         }
         out
     };
-    // 先取りを使わない同じ定義 (型違いの定義も)
-    fn off(def: &'static GenreDef) -> &'static GenreDef {
-        Box::leak(Box::new(GenreDef {
-            theme: melody::ThemeDef {
-                ahead: 0.0,
-                ..def.theme
-            },
-            variant: def.variant.map(|(v, p)| (off(v), p)),
-            ..def.clone()
-        }))
-    }
     let mut bad = vec![];
     for g in heavy_genres() {
         let def = g.def();
         if def.theme.ahead == 0.0 {
             continue;
         }
-        let off = off(def);
+        // 先取りを使わない同じ定義
+        let off = with_theme(def, |t| t.ahead = 0.0);
         let (mut on, mut was, mut songs, mut use_n) = ([0; 6], [0; 6], 0, 0);
         for seed in 1..=SEEDS {
             let (x, y) = (count(def, seed), count(off, seed));

@@ -54,6 +54,17 @@ pub const DEF: GenreDef = GenreDef {
             arc: 0.8,
             gap_fill: 0.7,
         },
+        // 頭の小節のリズムを散らす型 (docs/melody.md 6.25): 拍の間の 3 連打・1 小節 3〜4 音の隙間の多い形・16 分の裏。割り当ては類推
+        grids: &[
+            ".xxx....x---....",
+            "x-....x-.....x-.",
+            "..x-....x-...x-.",
+            "x-.x-.....x-.x-.",
+            ".x-..x-...x-.x-.",
+            "x-...x-.x---..x-",
+            ".x-...x-x---.x-.",
+            "x-....x-..x-....",
+        ],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

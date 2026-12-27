@@ -55,6 +55,17 @@ pub const DEF: GenreDef = GenreDef {
         climaxes: &[(0.0, 0.45), (0.25, 0.6), (0.5, 0.85)],
         // 半音下からのアプローチ・短 3 度のすり上げ (スケール外の装飾音。docs/melody_issues_plan.md M6-1)
         chroma: 0.2,
+        // 頭の小節のリズムを散らす型 (docs/melody.md 6.25): 8 分の裏や付点の後から入る形・キックを避けた裏の形。スタブの書き方からの類推
+        grids: &[
+            "..x-.x-..x-x-.x-",
+            "..x-.x-x-..x-.x-",
+            "x-x-..x-x-.x-.x-",
+            ".x-x-.x-x---..x-",
+            "x-.x-x-..x-.x---",
+            "x--x-x-x..x-..x-",
+            "x-..x-x-..x---..",
+            "x-.x-...x-..x-..",
+        ],
         ..melody::ThemeDef::DEFAULT
     },
     form: FormDef {

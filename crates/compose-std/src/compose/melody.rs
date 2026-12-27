@@ -364,6 +364,9 @@ pub struct ThemeDef {
     /// 小節の頭の音を 16 分か 8 分早めて、小節線をまたいで伸ばす (先取り。[`super::anticipate`]) 確率 (曲ごと。系列 `melody-ahead`)。
     /// 0 は掛けない
     pub ahead: f64,
+    /// 主題の頭の小節のリズムを置き換える型 ([`regrid`]。docs/melody.md 6.25。書き方は [`Style::cells`]。系列 `melody-grid`)。
+    /// 空なら置き換えない
+    pub grids: &'static [&'static str],
 }
 
 impl ThemeDef {
@@ -392,6 +395,7 @@ impl ThemeDef {
         off_tonic: false,
         rest_in: 0.0,
         ahead: 0.0,
+        grids: &[],
     };
 }
 
@@ -2712,6 +2716,10 @@ pub fn theme(
             th.respond_long,
         );
     }
+    if !th.grids.is_empty() {
+        let mut r = Rng::new(rng.0, "melody-grid");
+        regrid(&mut r, st, h, &mut line, at, th.grids);
+    }
     start(rng, h, &mut line, at, form, th);
     if th.color > 0.0 {
         color_tones(
@@ -2734,6 +2742,94 @@ pub fn theme(
     }
     probe(3, (8 / form.len() as i32).max(1), &line);
     (shift(&line, -at, 0), base)
+}
+
+/// 主題の頭の小節のリズムを型 `grids` に置き換える確率 (主題ごと)
+const REGRID: f64 = 0.7;
+/// 型を引き直す回数
+const TRIES: usize = 24;
+
+/// 主題の頭の小節と、それと同じリズムの小節のリズムを、型 `grids` から引いた同じ音数のリズム ([`rhythm`]) に置き換える
+/// (docs/melody.md 6.25)。音の順と高さは変えない。同じリズムの小節は全部同じ型にするので、曲の中の反復は減らない。
+/// アウフタクトに重なる型・アウフタクトの後に休符が来る型・強拍のコードトーンが減る型・仕上げ (`tidy`) の後の高さの並びか
+/// 跳躍と受けのつながりが変わる型は引き直し、どれも駄目なら置き換えない
+fn regrid(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    line: &mut Vec<Note>,
+    at: i32,
+    grids: &'static [&'static str],
+) {
+    // `b` 小節目の (アウフタクト以外の音の番号, 頭からの位置)
+    let bar = |b: i32| -> (Vec<usize>, Vec<i32>) {
+        let t = at + b * BAR;
+        (0..line.len())
+            .filter(|&i| line[i].role != Role::Pickup && (t..t + BAR).contains(&line[i].start))
+            .map(|i| (i, line[i].start - t))
+            .unzip()
+    };
+    let old = bar(0).1;
+    if old.is_empty() || !rng.chance(REGRID) {
+        return;
+    }
+    let same: Vec<(i32, Vec<usize>)> = (0..16)
+        .map(|b| (at + b * BAR, bar(b)))
+        .filter(|(_, x)| x.1 == old)
+        .map(|(t, x)| (t, x.0))
+        .collect();
+    let off = |v: &[Note]| {
+        v.iter()
+            .filter(|n| n.role != Role::Pickup && is_strong(st, n.start - at))
+            .filter(|n| !h.is_ct(n.start, n.step))
+            .count()
+    };
+    // 音数を元の小節と同じに限った、型 `grids` だけの語法 (変異は元のまま)
+    let st1 = Style {
+        cells: grids,
+        bars: 1,
+        notes: (old.len(), old.len()),
+        ..*st
+    };
+    let tidied = |v: &[Note]| {
+        let mut v = v.to_vec();
+        tidy(h, &mut v);
+        // 5 度以上の跳躍とその受けが、1 拍を超える休符で切れるかどうかも変えない
+        let near = |a: &Note, b: &Note| b.start - a.end() <= 4 * S16;
+        let leaps: Vec<bool> = v
+            .windows(3)
+            .filter(|w| (semi(h, &w[1]) - semi(h, &w[0])).abs() >= 7)
+            .map(|w| near(&w[0], &w[1]) && near(&w[1], &w[2]))
+            .collect();
+        let steps: Vec<_> = v.iter().map(|n| (n.step, n.acc)).collect();
+        (steps, leaps)
+    };
+    let steps = tidied(line);
+    for _ in 0..TRIES {
+        let c = rhythm(rng, &st1, 0, 1);
+        if c.len() != old.len() || c.iter().map(|n| n.start).eq(old.iter().copied()) {
+            continue;
+        }
+        let mut v = line.clone();
+        let fits = same.iter().all(|(t, idx)| {
+            // 次の小節へのアウフタクトの頭までに収める
+            let end = (line.iter())
+                .filter(|n| n.role == Role::Pickup && (*t..t + BAR).contains(&n.start))
+                .map(|n| n.start)
+                .min()
+                .unwrap_or(t + BAR);
+            for (&i, n) in idx.iter().zip(&c) {
+                v[i].start = t + n.start;
+                v[i].len = n.len.min(end - v[i].start);
+            }
+            let led = idx[0] > 0 && line[idx[0] - 1].role == Role::Pickup;
+            idx.iter().all(|&i| v[i].len > 0) && !(led && c[0].start > 0)
+        });
+        if fits && off(&v) <= off(line) && no_worse(h, line, &v) && tidied(&v) == steps {
+            *line = v;
+            return;
+        }
+    }
 }
 
 /// 素材 (`at` からの、反復の構造 `form` の線。絶対位置) の出だしを変える ([`rest_in`]・[`turn_start`]。docs/melody.md 6.23)。

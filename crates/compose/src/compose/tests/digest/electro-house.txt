@@ -1,7 +1,7 @@
-(head) d36db64c1508ea12
+(head) bf7260d6cde35717
 bass aee29f41ad343139
 chime_down fddc81b5cad6420e
-chords dcb52a64c16f20a4
+chords d588c05c0088433d
 clap c60e7dcb0f9108db
 crash f406f2eab4777498
 downlift 9469f1b232f2a6b9
@@ -11,11 +11,11 @@ gap_kick 853058b568bda200
 gap_snare 384f7c7382b84ba9
 hat 04ab92e60449098c
 impact f61de58ad0e01c7a
-keys efbe473dbba9237b
+keys 7d1c48f266daff8a
 kick 9f109560cc5bef8e
 kick_sc c13a17d11e2b3739
-lead 7f5d3581d2c1acb8
-lead2 79f4e888edbd15a8
+lead d65da12849570bfb
+lead2 a92b4a7bd5e43c68
 master 3c49c84d3ce6918c
 ohat d20767f04a37179c
 pad 1cf3acf306f92f3e
@@ -23,11 +23,11 @@ perc ffb2a02eea838485
 rev_clap 1ec9897e685c6199
 rev_crash 6a09202b5160a491
 rev_kick b8bb7cf0fca847d3
-ride 1d69a943556791db
+ride 66306aa1f95569aa
 riser 0951ac5143db65c3
 riser_short 8a16e63ac94d5463
 shaker 5c551af20a02a860
-snare 9f25f4d3ab179e73
+snare a5ee402497a1c9a2
 stab_growl dd634f7bddab5118
 stab_loop 5116861e6884abcd
 stab_pluck 641d31c570e9065f
@@ -36,4 +36,4 @@ toms 553ad41d295920cb
 uplift d019a11e7184fc0b
 verb_hall b6a141ad64b5de5f
 verb_room a7f0ebdd4c9de2fd
-vox 7d903b4444435465
+vox 964e324888d50855

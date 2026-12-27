@@ -62,6 +62,17 @@ pub const DEF: GenreDef = GenreDef {
             (crate::compose::melody::DropVary::Push, 0.5),
             (crate::compose::melody::DropVary::Answer, 0.3),
         ],
+        // 頭の小節のリズムを散らす型 (docs/melody.md 6.25): トレシーロの倍 (3+3+3+3+2+2)・3+3+2 の並べ替え・3 つ組の並びの 1 か所だけ 4 の形。4 つ打ちに 3 つ組を重ねるリフからの類推
+        grids: &[
+            "x-.x-.x-.x-.x-x-",
+            "x-x-.x-.x-..x---",
+            "x-x-.x-.x-x-.x-.",
+            "x-.x-x-.x-.x-x-.",
+            "x-.x-.x-x-x-x---",
+            "..x-.x-.x-x-.x-.",
+            "x-.x-..x-.x-.x-.",
+            "x-.x-.x-.x-..x-.",
+        ],
         ..melody::ThemeDef::DEFAULT
     },
     form: FormDef {

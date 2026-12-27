@@ -55,6 +55,17 @@ pub const DEF: GenreDef = GenreDef {
             arc: 0.8,
             gap_fill: 0.7,
         },
+        // 頭の小節のリズムを散らす型 (docs/melody.md 6.25): 2+1+2+1+2・3 つ組を 16 分ずつずらした形・3+3+3+3+4 の終わりを遅らせた形。非対称の型を通すデトロイトの曲から
+        grids: &[
+            "x.xx.xx.x---....",
+            "..x--x--x--x--x-",
+            ".x--x--x--x--x--",
+            "x--x--x--x---.x-",
+            ".x-x-..x-.x-x---",
+            "x-x--x--x--x--x-",
+            "x--x--x--x------",
+            "x--x-----x--x---",
+        ],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
