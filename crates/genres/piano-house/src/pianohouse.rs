@@ -59,6 +59,8 @@ pub const DEF: GenreDef = GenreDef {
         },
         climaxes: &[(0.0, 0.45), (0.25, 0.6), (0.5, 0.85)],
         // 反復の単位を原型の形のまま写す (docs/melody_issues_plan.md M1)
+        // 小節の頭を食う先取り (割り当ては類推。docs/melody.md 6.24)
+        ahead: 0.6,
         keep_shape: 0.8,
         // 句の 2 小節目の 4 拍目以降を、休符か長い音で空ける (呼びかけと応え。docs/melody_issues_plan.md M3)
         respond: 0.6,

@@ -9,6 +9,7 @@
 //!
 //! ジャンルごとの規則の根拠は docs/genres.md、メロディの作法は docs/melody.md (【確】= 出典あり、【補】= 補完)。
 
+pub mod anticipate;
 mod arrange;
 pub mod backing;
 mod builder;
@@ -317,6 +318,8 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
             }
         }
     }
+    // 主題の先取り: 食う小節の頭を決める (使うジャンルだけ)。ずらすのはハモリを付けた後
+    let ahead = anticipate::pick(&plan, &harm, &mut mel);
     // ベースが跳ぶところを転回形で順次進行にする (コードの構成音は変えないのでメロディはそのまま)
     plan.inversions = inversion::apply(&mut plan, &mel, &mut Rng::new(mixed, "inversion"));
     // ルート位置のベースも直前のベース音に近いオクターブへ (docs/harmony.md 12.6)
@@ -325,7 +328,9 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
         .map(|v| v.iter().map(|x| x.1).collect())
         .collect();
     plan.peaks = peaks(&plan, &mel);
-    plan.melody = backing::melody(&mel);
+    let mut shifted = mel.clone();
+    anticipate::shift(&plan, &harm, &mut shifted, &ahead);
+    plan.melody = backing::melody(&shifted);
     let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
     arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
     if let Some(f) = genre.hooks.arranged {
@@ -340,6 +345,7 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     chop_euro(&plan, &harm, &mut mel);
     spread_euro(&plan, &harm, &mut mel);
     underpin(&plan, &harm, &mut mel);
+    anticipate::shift(&plan, &harm, &mut mel, &ahead);
     emit_melody(&mut b, &plan, &harm, mel);
     layer_copies(&mut b, &plan);
     transition::orch_fills(&mut b, &plan);
@@ -687,12 +693,13 @@ fn chord_info(c: &Chord, scale: Scale) -> ChordInfo {
 // ---------------------------------------------------------------------------
 
 /// トラック 1 本分のメロディ: 音 (絶対位置) と clip に切り出す区間 (開始, 長さ, 素材名, オクターブ)
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct MelTrack {
     pub notes: Vec<Note>,
     units: Vec<(i32, i32, &'static str, i32)>,
 }
 
+#[derive(Clone)]
 pub struct Mel {
     pub tracks: BTreeMap<&'static str, MelTrack>,
     kime: Option<u32>,

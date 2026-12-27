@@ -51,6 +51,8 @@ pub const DEF: GenreDef = GenreDef {
     feel_energy: 0.7,
     theme: crate::compose::melody::ThemeDef {
         // 半分ほどの曲は休符のあとから入る (docs/melody.md 6.23)
+        // 小節の頭を食う先取り (割り当ては類推。docs/melody.md 6.24)
+        ahead: 0.85,
         rest_in: 0.7,
         style: &JCORE,
         mid: crate::compose::melody::CAD_HALF,
