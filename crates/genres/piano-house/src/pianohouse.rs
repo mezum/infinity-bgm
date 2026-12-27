@@ -82,6 +82,9 @@ pub const DEF: GenreDef = GenreDef {
         color: 0.3,
         // 半音下からのアプローチ・短 3 度のすり上げ (スケール外の装飾音。docs/melody_issues_plan.md M6-1)
         chroma: 0.2,
+        // 句の終わりを空けて返す楽器 (docs/melody.md 6.26): クワイア。類推
+        reply: 0.85,
+        reply_by: &[("vox", 1.0, 90)],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

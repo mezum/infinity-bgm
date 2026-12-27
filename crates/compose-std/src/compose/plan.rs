@@ -496,6 +496,8 @@ pub struct Plan {
     pub peaks: BTreeMap<u32, u32>,
     /// 主旋律の音の (頭, 終わり) (曲頭からの拍。バッキングのキメ・合いの手・食いの判定用。編曲の直前に載せる)
     pub melody: Vec<(f64, f64)>,
+    /// 句の終わりを空けて別の楽器が返す小節 ([`super::reply`])。ドラムのフィルを重ねないために見る
+    pub replies: Vec<u32>,
     /// 最後のドロップで主題を崩して上がったか ([`super::climb_last_drop`])
     pub(super) climbed: bool,
     /// エネルギーカーブの型 (form.rs。集計用)
@@ -1092,6 +1094,7 @@ pub(super) fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan 
         seed,
         peaks: BTreeMap::new(),
         melody: vec![],
+        replies: vec![],
         climbed: false,
         arc,
         intro,

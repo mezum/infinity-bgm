@@ -139,6 +139,9 @@ const SONG: GenreDef = GenreDef {
         ],
         // 強拍・長い音の 9 度・6 度・sus4 → 3 度 (docs/melody_issues_plan.md M6-2)
         color: 0.3,
+        // 句の終わりを空けて返す楽器 (docs/melody.md 6.26): DX 風のエレピかブラスのスタブ。類推
+        reply: 0.75,
+        reply_by: &[("keys", 0.6, 52), ("chords", 0.4, 120)],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
@@ -707,9 +710,11 @@ pub fn verse_beat(b: &mut Builder, p: &Plan) {
                     pl.clip = "sw_hat".into();
                     pl.loops /= 2;
                 }
-                // 転調の直前の小節はスネアのフィルのまま (転調をドラムで知らせる)
+                // 転調の直前の小節はスネアのフィルのまま (転調をドラムで知らせる)。別の楽器が返す句末も (タムと重ねない)
                 ("snare", "fill")
-                    if rng.chance(0.5) && !p.mods.iter().any(|m| m.bar == bar + 1) =>
+                    if rng.chance(0.5)
+                        && !p.mods.iter().any(|m| m.bar == bar + 1)
+                        && !p.replies.contains(&bar) =>
                 {
                     toms.push(bar)
                 }
