@@ -101,6 +101,14 @@ pub fn touches_watcher(changed: &[String]) -> bool {
         .any(|f| f.starts_with("crates/xtask/") || f == ".cargo/config.toml")
 }
 
+fn warn_watcher(changed: &[String]) {
+    if touches_watcher(changed) {
+        log(
+            "監視コマンド (cargo live = crates/xtask) 自体も変わりました。反映するには cargo live を手で起動し直してください",
+        );
+    }
+}
+
 /// 再起動の引数: 元の引数に `--resume` を足す (既にあれば足さない)
 pub fn restart_args(args: &[String]) -> Vec<String> {
     let mut v = args.to_vec();
@@ -166,9 +174,15 @@ impl Live {
             .map_err(|e| format!("{}: {e}", self.run_copy.display()))
     }
 
-    /// 上流を確かめて、早送りで取り込めたら true (取り込めない・失敗は知らせるだけで、今のコードのまま)
-    pub fn pull(&self) -> bool {
-        let mut merged = false;
+    /// 今のコミット (分からなければ None)
+    fn head(&self) -> Option<String> {
+        run(&self.repo, &["git", "rev-parse", "HEAD"])
+            .map_err(|e| log(&e))
+            .ok()
+    }
+
+    /// 上流を確かめて、早送りで取り込めるなら取り込む (取り込めない・失敗は知らせるだけで、今のコードのまま)
+    pub fn pull(&self) {
         match update(&self.repo, &self.upstream) {
             Ok(Update::UpToDate) => {}
             Ok(Update::Merged(changed)) => {
@@ -176,12 +190,7 @@ impl Live {
                     "更新を取り込みました ({} ファイル)",
                     changed.len()
                 ));
-                if touches_watcher(&changed) {
-                    log(
-                        "監視コマンド (cargo live = crates/xtask) 自体も変わりました。反映するには cargo live を手で起動し直してください",
-                    );
-                }
-                merged = true;
+                warn_watcher(&changed);
             }
             Ok(Update::Dirty) => {
                 log("作業ツリーに変更があるので取り込みません (今のまま動かします)")
@@ -193,20 +202,29 @@ impl Live {
                 "更新の確認に失敗しました (今のまま動かします): {e}"
             )),
         }
-        merged
     }
 
-    /// 1 回分の確認: 取り込んでビルドできたら true (呼び出し側がアプリを入れ替える)。
-    /// `pending` は前回取り込んだがビルドに失敗したこと (今回ビルドし直す)
-    pub fn check(&self, pending: &mut bool) -> bool {
-        *pending |= self.pull();
-        if !*pending {
+    /// 1 回分の確認: 取り込んで、今のコミットが最後にビルドしたもの (`built`) と違えばビルドする。できたら true (呼び出し側が
+    /// アプリを入れ替える)。別の端末で `git pull` した分も、ビルドに失敗した分も、`built` と違うままなのでここで拾う
+    pub fn check(&self, built: &mut Option<String>) -> bool {
+        let before = self.head();
+        self.pull();
+        let head = self.head();
+        if head.is_none() || head == *built {
             return false;
+        }
+        if before == head
+            && let (Some(a), Some(b)) = (&*built, &head)
+        {
+            log("前のビルドの後に、手元のコードが変わっています");
+            if let Ok(x) = run(&self.repo, &["git", "diff", "--name-only", a, b]) {
+                warn_watcher(&x.lines().map(String::from).collect::<Vec<_>>());
+            }
         }
         log("ビルドしています (その間もアプリは動き続けます)");
         match self.build() {
             Ok(()) => {
-                *pending = false;
+                *built = head;
                 true
             }
             Err(e) => {
@@ -223,6 +241,8 @@ impl Live {
         // 起動の直後にも取り込む (止めていた間の更新を、最初のビルドに入れる)
         log("最新のコードを確認しています");
         self.pull();
+        // ビルドの前に読む (ビルドの間に別の端末で取り込まれた分は、次の確認で拾う)
+        let mut built = self.head();
         log("ビルドしています");
         self.build()?;
         let mut child = if self.run_app {
@@ -230,7 +250,6 @@ impl Live {
         } else {
             None
         };
-        let mut pending = false;
         // 端末で r + Enter: 次の確認を待たずに、いますぐ取り込む (差分があればビルドして入れ替える)
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -260,7 +279,7 @@ impl Live {
                 }
                 std::thread::sleep(Duration::from_millis(200));
             }
-            if self.check(&mut pending)
+            if self.check(&mut built)
                 && let Some(c) = &mut child
             {
                 log("アプリを再起動します");
@@ -406,7 +425,7 @@ mod tests {
     }
 
     /// 差分なし → 何もしない、差分あり → ビルドして入れ替える、ビルド失敗 → 入れ替えずに次で再挑戦、
-    /// ff できない → 取り込まない。ビルドとアプリは小さなコマンドで代用する
+    /// 別の端末で取り込んであった → ビルドして入れ替える、ff できない → 取り込まない。ビルドとアプリは小さなコマンドで代用する
     #[cfg(unix)]
     #[test]
     fn check_builds_and_restarts() {
@@ -423,23 +442,31 @@ mod tests {
         live.run_copy = root.join("run").join("sleep");
         std::fs::write(local.join("build_ok"), "").unwrap();
         let builds = || std::fs::read_to_string(&marker).map_or(0, |s| s.lines().count());
-        let mut pending = false;
-        assert!(!live.check(&mut pending) && builds() == 0, "差分なし");
+        let mut built = live.head();
+        assert!(!live.check(&mut built) && builds() == 0, "差分なし");
         commit(&up, "a.txt", "2");
         assert!(
-            live.check(&mut pending) && builds() == 1 && !pending,
+            live.check(&mut built) && builds() == 1 && built == live.head(),
             "差分あり"
         );
         // ビルドに失敗 → 入れ替えない。次の確認で (差分が無くても) 再挑戦する
         std::fs::remove_file(local.join("build_ok")).unwrap();
         commit(&up, "a.txt", "3");
-        assert!(!live.check(&mut pending) && pending && builds() == 1);
+        assert!(!live.check(&mut built) && built != live.head() && builds() == 1);
         std::fs::write(local.join("build_ok"), "").unwrap();
-        assert!(live.check(&mut pending) && builds() == 2 && !pending);
-        // ff できない → 取り込まずビルドもしない
-        commit(&local, "b.txt", "local");
+        assert!(live.check(&mut built) && builds() == 2);
+        assert!(!live.check(&mut built) && builds() == 2);
+        // 別の端末で先に pull してある (上流との差は無い) → それでもビルドする
         commit(&up, "a.txt", "4");
-        assert!(!live.check(&mut pending) && builds() == 2);
+        git(&local, &["pull", "--quiet", "--ff-only"]);
+        assert!(live.check(&mut built) && builds() == 3);
+        assert!(!live.check(&mut built) && builds() == 3);
+        // ff できない → 取り込まない (手元のコミットの分は 1 回だけビルドする)
+        commit(&local, "b.txt", "local");
+        commit(&up, "a.txt", "5");
+        let head = live.head();
+        assert!(live.check(&mut built) && builds() == 4 && live.head() == head);
+        assert!(!live.check(&mut built) && builds() == 4);
         // 写して起動 → 終了 → 引数を足して起動し直す
         let mut c = live.start(&live.args).unwrap();
         assert!(c.try_wait().unwrap().is_none());
