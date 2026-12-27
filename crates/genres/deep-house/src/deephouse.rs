@@ -77,6 +77,17 @@ pub const DEF: GenreDef = GenreDef {
         ],
         // 半音下からのアプローチ・短 3 度のすり上げ (スケール外の装飾音。docs/melody_issues_plan.md M6-1)
         chroma: 0.2,
+        // 頭の小節のリズムを散らす型 (docs/melody.md 6.25): 付点 4 分の 3+3+2 とその並べ替え・キックを避けた裏の形。長めの音で少なく。類推
+        grids: &[
+            "x-----x-----x---",
+            "..x---x--x------",
+            "x--x--x-------x-",
+            "..x--x---x--x---",
+            ".x--x---x--x----",
+            "x-----x--x----x-",
+            "x-----x---x-----",
+            "x--x------x-----",
+        ],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

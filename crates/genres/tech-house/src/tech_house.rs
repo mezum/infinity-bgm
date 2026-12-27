@@ -53,6 +53,17 @@ pub const DEF: GenreDef = GenreDef {
         },
         stair: 0.85,
         climaxes: &[(0.0, 0.45), (0.25, 0.6), (0.5, 0.85)],
+        // 頭の小節のリズムを散らす型 (docs/melody.md 6.25): 3+3+2 とその並べ替え・キックを避けた裏の形に、4 分の音を 1 つは残す。類推
+        grids: &[
+            "..x---x-x---..x-",
+            "x-....x-x---....",
+            "x-x-.x-.x---....",
+            "x---..x-.x-.x---",
+            "x---..x-....x-..",
+            "x-.x----x---..x-",
+            "x-.x-x-.x---....",
+            "x-.x---.....x---",
+        ],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

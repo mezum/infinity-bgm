@@ -72,6 +72,17 @@ pub const DEF: GenreDef = GenreDef {
         ],
         // 強拍・長い音の 9 度・6 度・sus4 → 3 度 (docs/melody_issues_plan.md M6-2)
         color: 0.3,
+        // 頭の小節のリズムを散らす型 (docs/melody.md 6.25): 長い音の歌う線のまま、3+3+2 とその並べ替えを混ぜる。ジャンル固有の出典は無く類推
+        grids: &[
+            "x-----x-----x-x-",
+            "x--x--x---x---x-",
+            "x-x--x--x-----x-",
+            "x---x-----x-----",
+            "x-----x---x---x-",
+            "x-------x--x--x-",
+            "x---x---x-x---x-",
+            "x---x---x-----x-",
+        ],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
