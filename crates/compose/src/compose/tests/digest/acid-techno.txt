@@ -1,9 +1,9 @@
 (head) 07d505a97776a7f2
 acid_main 967ab2d57f61d3e7
-arp 3cc2de64b0940cbe
+arp 4addab9b41ca622f
 bass b58969de9f3f70b0
 chime_down 817baaaa25607186
-chords 7f4ebb28b098ac0d
+chords 3ad2b033b95dfaf2
 clap 8ccda9bb1d85b066
 crash 03345e9894dcec49
 downlift e7f54a92a03f88de

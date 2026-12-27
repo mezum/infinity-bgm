@@ -2281,6 +2281,96 @@ fn held_cutoffs_vary() {
     assert!(bad.is_empty(), "固定した値が揺れない:\n{}", bad.join("\n"));
 }
 
+/// 主旋律が 1 音も鳴らないドロップでは、主旋律に場所を空ける伴奏の下げ幅 (`sound::balance`) が dB で半分になっている
+/// (`sound::ease_bare_drops`)。後半から主旋律が入るドロップは下げたまま
+#[test]
+fn bare_drop_backing_eased() {
+    let mut bad = vec![];
+    let mut seen = BTreeSet::new();
+    for g in heavy_genres() {
+        for seed in 1..=12 {
+            let d = generate_draft(g, seed, &Options::default());
+            let bars = |t: &crate::score::Track| -> BTreeSet<u32> {
+                t.clips
+                    .iter()
+                    .filter(|c| c.param.is_none() && !stats::is_roll(&c.clip))
+                    .flat_map(|c| {
+                        let n = (c.loops as f64 * d.clips[&c.clip].body_len() / 4.0).ceil() as u32;
+                        c.at.bar..c.at.bar + n.max(1)
+                    })
+                    .collect()
+            };
+            let sung: BTreeSet<u32> = d
+                .tracks
+                .iter()
+                .filter(|t| ["lead", "riff", "lead_alt", "keys", "vox"].contains(&t.name.as_str()))
+                .flat_map(bars)
+                .collect();
+            for s in d.sections.iter().filter(|s| s.kind == SectionKind::Drop) {
+                let on = sung.range(s.at..s.at + s.bars).count();
+                for t in &d.tracks {
+                    // 主旋律のあるドロップの下げ幅 (dB。和音はハウス以外)
+                    let full = match t.name.as_str() {
+                        "pad" => 7.0,
+                        "pad2" => 4.0,
+                        "arp" => 3.0,
+                        "chords" if !g.def().arrange.house => 2.0,
+                        _ => continue,
+                    };
+                    if bars(t).range(s.at..s.at + s.bars).next().is_none() {
+                        continue;
+                    }
+                    let at = |param: &dyn Fn(&str) -> bool| {
+                        t.clips
+                            .iter()
+                            .filter(|c| c.at.bar <= s.at && c.param.as_deref().is_some_and(param))
+                            .max_by_key(|c| c.at.bar)
+                            .map(|c| d.clips[&c.clip].env.as_ref().unwrap().0[0].1)
+                    };
+                    // 下げている間の幅 (最後の `width`) は下げ幅の逆数
+                    let n = t.fx.iter().filter(|f| f.name() == "width").count();
+                    let last = format!("fx.width{n}.amount");
+                    let wide = at(&|x| x == last).map_or(0.0, |w| 20.0 * w.log10());
+                    // 構成の行 (`plays`) が主旋律を抜くドロップなどは、もともと下げていない
+                    if wide < 0.2 {
+                        continue;
+                    }
+                    let want = match on {
+                        0 => full / 2.0,
+                        _ if on * 2 >= s.bars as usize => full,
+                        _ => continue,
+                    };
+                    let mut dbs = vec![wide];
+                    if on == 0 {
+                        seen.insert(g.name());
+                        // パッドはドロップの音量を自分で上げ直すジャンルがある
+                        if !t.name.starts_with("pad") {
+                            dbs.push(
+                                at(&|x| x == "volume")
+                                    .map_or(0.0, |v| -20.0 * (v / t.volume).log10()),
+                            );
+                        }
+                    }
+                    if dbs.iter().any(|x| (x - want).abs() > 0.2) {
+                        bad.push(format!(
+                            "{} {seed} {} ({} 小節目) {}: 幅・音量 {dbs:.1?} dB ({want} dB のはず)",
+                            g.name(),
+                            s.name,
+                            s.at,
+                            t.name
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    assert!(
+        !all_heavy() || seen.len() >= 6,
+        "対象のジャンルが少ない: {seen:?}"
+    );
+}
+
 /// 区切りのドラムのフィル (`fills::vary`): 同じ型ばかりにならない、1 曲で何種類か使う、主旋律が混む小節では短い型か
 /// キック抜き、タムは表に書いたジャンルだけ。型はキックのリズム変化も 1 種類と数える (4 小節ごとに必ず入るキックの刻み `hs_kick_8`・`gb_kick_8` は除く)
 #[test]
