@@ -377,6 +377,8 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     sound::bass_len::apply(&mut b, &plan);
     // ステップ型 LFO (使う曲・パートは専用の乱数。ドロップと後半のビルドだけ)
     sound::step::song(&mut b, &plan);
+    // テープストップ (ステップ型 LFO の `mods` の番号を動かさないよう後に)
+    sound::tape::apply(&mut b, &plan);
     // 3 連のセクションの音を 3 連の格子へ (全トラック。編曲・強弱の後)
     grid::apply(&mut b, &plan);
     for (track, over) in YIELDS {
@@ -386,6 +388,7 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     if let Some(f) = genre.hooks.finish {
         f(&mut score, &plan);
     }
+    sound::tape::dry(&mut score);
     transition::throws(&mut score, &plan);
     // 残響の共有 (トラックのリバーブ・ディレイを 3 系統のバスへの送りに。ジャンルの `SoundDef::share`)
     sound::space::apply(&mut score, &plan);

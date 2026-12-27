@@ -301,6 +301,24 @@ polyBLEP より重い)、リリースも 2 秒と長い。負荷は他の処理�
   https://theproducerschool.com/blogs/featured-blogs/building-a-rolling-bassline-like-chris-stussy-the-3-note-pattern-that-defines-modern-tech-house 。
   上限の 0.24 拍・リリース・音量の補い方は、このエンジンで測って決めた値。
 
+### テープストップ (`sound/tape.rs`、2026-12)
+
+ドロップの直前で 1 つのパートだけ、テープの回転が落ちて止まるように音程と音量を落とす。ドラムとほかのパートは続く。
+trap・big-room・electro-house・melodic-dubstep の 2 割の曲 (`SoundDef::tape`、専用の乱数 `tape-stop:<ジャンル>`)。使わない曲は変わらない。
+
+- **場所**: ドロップの直前。1 曲に 1〜2 か所で、候補が多い曲は乱数で選ぶ。ギャップ (無音) のある境界では、ギャップの頭で止まりきる。
+- **長さ**: 半小節か 1 小節 (乱数)。パッドは響きが長く、半小節では落ちるのが聞こえないので 1 小節だけ。
+- **パート**: その間ずっと鳴っているものから、`lead` → `keys` → `chords` → `arp` → `pad` → `bass` の順に選ぶ。2 か所目はできれば別のパート。
+  同じクリップを鳴らす層 (`lead2`・`sub` など) は一緒に止める。
+- **落ち方**: 回転が一定の割合で落ちるときの音程 12·log2(1 − x) (半分の時点で 1 オクターブ下)。音量は後半で 0 へ。
+  シンセの `mods` に `velocity` → `pitch`・`amp` を足し、深さを動かす (常に 1 の変調元が無いので、ベロシティで割って揃える)。次の音の頭で 0 に戻す。
+- **残響**: 止め始める 2 拍前から残響・ディレイへ送る量を絞り、止まる間は送らない。送ったままだと、元の高さの響きに隠れて音程の落ちるのが聞こえない。
+- ドラムのフィルとは重なってよい (フィルはドラムだけ、テープストップは上物とベースだけを動かす)。
+- 検査は `tape_stop` (割合・ほかが変わらない・音程と音量を描画で測る)。
+- 出典: ドロップの直前・1 曲に 1〜2 回・半小節〜1 小節・ドラムを残して 808 か旋律だけ止める
+  https://nameonthebeat.com/en/blogs/alles-over-beats/how-to-do-a-tape-stop-effect 、EDM と trap の定番 https://squelchy.studio/modules/tape-stop 。
+  big-room・electro-house・melodic-dubstep に入れるのは「EDM」からの類推。割合・パートの順・残響の絞り方・音量の落ち方は、このエンジンで測って決めた値。
+
 ### ドラムキット (`kit`)
 
 同じ `kind` でも、キットで合成パラメータ (キック: 終点の音程・ピッチの掃引量と時定数・減衰・クリック・歪み・胴の波形、

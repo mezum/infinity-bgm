@@ -88,6 +88,9 @@ pub struct SoundDef {
     /// ベースの音の長さの強弱を付ける曲の割合 (sound/bass_len.rs。データのジャンルは使わない)
     #[serde(skip)]
     pub bass_len: f64,
+    /// ドロップの直前で 1 つのパートをテープストップさせる曲の割合 (sound/tape.rs。データのジャンルは使わない)
+    #[serde(skip)]
+    pub tape: f64,
     /// 残響の共有 (sound/space.rs)。None はトラックごとのリバーブ・ディレイのまま
     #[serde(default, deserialize_with = "crate::compose::leak::de")]
     pub share: Option<&'static space::ShareDef>,
@@ -119,6 +122,7 @@ impl SoundDef {
         step: step::StepDef::NONE,
         cut: (0.0, &[]),
         bass_len: 0.0,
+        tape: 0.0,
         share: None,
     };
 }
@@ -345,6 +349,7 @@ pub mod filter_loop;
 pub mod lead_layers;
 pub mod space;
 pub mod step;
+pub mod tape;
 pub mod uppers;
 pub mod vary;
 
