@@ -8,7 +8,7 @@ crash c4853d34971c9843
 downlift 46e8b4219f57af02
 echo e373ffea8e81c384
 fall_short 666b6fec8fde5c19
-hat c7fa2d3ad6b4dbc0
+hat 80c125212df54ba7
 impact 49b77bfae623e63b
 keys 1bb6527f1cd3fe35
 kick 61e7aa6ffd8e5565
@@ -16,7 +16,7 @@ kick_sc 6cc23a3996684934
 lead 54b4e00ef1935e84
 lead2 0824f1817cd8f292
 master 9fa106ca170b6a34
-ohat fa8fd319c03df57f
+ohat 8036b633af3b92e8
 pad 1591fb2a5a725cb6
 perc 81dd5991bfd34cfe
 rev_clap 6bc647ba2102c891

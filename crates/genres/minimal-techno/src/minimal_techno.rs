@@ -226,14 +226,15 @@ pub const DEF: GenreDef = GenreDef {
         expression: 1.0,
         filter_lfo: true,
         steady: &[],
-        // 細く暗めのハット、短いキックは少し控えめ
+        // 細く暗めのハット、短いキックは少し控えめ。フィルの型でスネアの 16 分が減った分の高域を、
+        // ハット・裏のオープンハット (どちらも +1.6 dB) で補う (`master_highs`)
         drum_mix: DrumMix {
             kick: 0.3,
             backbeat: Backbeat::Clap,
             hat_tone: 0.4,
-            hat_vol: 0.2,
+            hat_vol: 0.24,
             hat_lp: 9000.0,
-            ohat_vol: 0.17,
+            ohat_vol: 0.205,
             notch: true,
         },
         // ストレート〜弱いシャッフル 50 / 51.6 / 53.1 % (ハット・パーカッションだけ)

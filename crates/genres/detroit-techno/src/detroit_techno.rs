@@ -229,14 +229,15 @@ pub const DEF: GenreDef = GenreDef {
         expression: 1.0,
         filter_lfo: true,
         steady: &[],
-        // 硬すぎない 909: キックを少し控えめ、ハットは明るすぎず
+        // 硬すぎない 909: キックを少し控えめ、ハットは明るすぎず。フィルの型でスネアの 16 分が減った分の高域を、
+        // ハット (+1.8 dB) と裏のオープンハット (+2.2 dB) で補う (`master_highs`)
         drum_mix: DrumMix {
             kick: 0.48,
             backbeat: Backbeat::Clap,
             hat_tone: 0.5,
-            hat_vol: 0.26,
+            hat_vol: 0.32,
             hat_lp: 10000.0,
-            ohat_vol: 0.22,
+            ohat_vol: 0.285,
             notch: true,
         },
         // 曲ごとに 2 つのモード (ユーザーの仕様、docs/genres/detroit-techno.md 11 章): ストレート系 50.0 / 51.6 % と

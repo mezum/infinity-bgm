@@ -6,13 +6,13 @@ clap 003a14f8ded86e75
 crash 4be67ba3a068c16b
 downlift 1c0170882e7d10e6
 echo e6a3d363f6773146
-hat 831fb91cb6a94ec2
+hat 3cb01a8357fd6e5e
 kick 418388678cb425a2
 kick_sc 41b5c69130efd302
 lead b4ab45407333d344
 lead2 d0e2665a6fc56a42
 master 11c1ee8609a16510
-ohat 4a0a267681133418
+ohat eeb210e618229571
 pad ad32d061000df2cb
 perc c2e6b63b2f0cb6b7
 rev_clap c00679804eee5ec6
