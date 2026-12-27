@@ -28,6 +28,9 @@ use std::collections::BTreeSet;
 pub struct SoundDef {
     /// ドラムキット (docs/sound_design.md「ドラムキット」)
     pub kit: DrumKit,
+    /// 曲ごとのドラムの音色 (重み, 部品ごとの差し替え)。先頭は `kit` のまま。空は全曲 `kit` ([`kit_part`]。データのジャンルは使わない)
+    #[serde(skip)]
+    pub kits: &'static [(f64, KitParts)],
     /// キックの音程 ([`kick_inst`])
     pub kick_tune: KickTune,
     /// ウインドチャイム (変わり目の FX) の (棒の数, 音域, 高さ, 120 BPM での余韻, 揺れ) ([`fx_tracks`])
@@ -100,6 +103,7 @@ impl SoundDef {
     /// 既定値 (項目を足すときの既定。キット・ドラムの音量・チェーンは仮の値で、ジャンルは書く。ほかは使わない・空・1 倍)
     pub const DEFAULT: SoundDef = SoundDef {
         kit: DrumKit::Basic,
+        kits: &[],
         kick_tune: KickTune::Fixed(0.0),
         chimes: (12, 24.0, -4.0, 1.0, 0.3),
         percs: [Perc::NONE; 3],
@@ -750,7 +754,18 @@ pub fn define_tracks(b: &mut Builder, p: &Plan) {
     let mut sd = choose(g, &mut Rng::new(p.seed, "sound"));
     sd.bass = fit_bass(g, p.kit.bass, sd.bass);
     choose_layers(g, &mut Rng::new(p.seed, "layers"), &mut sd);
-    let kick = drums(b, g, p, &mut Rng::new(p.seed, "kit"));
+    let mut kick = drums(b, g, p, &mut Rng::new(p.seed, "kit"));
+    for t in &mut b.tracks {
+        if let Some((kit, gain)) = kit_part(p, &t.name)
+            && let Instrument::Drum(d) = &mut t.inst
+        {
+            d.kit = kit;
+            t.volume *= gain;
+            if t.name == "kick" {
+                kick = t.inst.clone();
+            }
+        }
+    }
     fx_tracks(b, g, p.bpm);
     if g.family == Family::Chip {
         chip(b, p, &sd);
@@ -816,6 +831,24 @@ pub fn drum_vars(p: &Plan) -> [u8; 5] {
         }
     }
     v
+}
+
+/// 部品 ([`DRUM_PARTS`] の並び) ごとの (キット, 音量の倍率)。None は `SoundDef::kit` のまま
+pub type KitParts = [Option<(DrumKit, f32)>; 5];
+
+/// 変種・キットを選ぶドラムのトラック
+pub const DRUM_PARTS: [&str; 5] = ["kick", "clap", "snare", "hat", "ohat"];
+
+/// 曲のドラムの音色 (`SoundDef::kits`) で `track` を差し替えるキットと音量の倍率 (専用の乱数)
+pub fn kit_part(p: &Plan, track: &str) -> Option<(DrumKit, f32)> {
+    let kits = p.genre.sound.kits;
+    let part = DRUM_PARTS.iter().position(|t| *t == track)?;
+    if kits.is_empty() {
+        return None;
+    }
+    let ws: Vec<(usize, f64)> = kits.iter().enumerate().map(|(i, k)| (i, k.0)).collect();
+    let i = *Rng::new(p.seed, &format!("drum-kit:{}", p.genre.rng_name())).weighted(&ws);
+    timbre(track, kits, i, |k| k.1[part].map_or(1.0, |x| x.1)).1[part]
 }
 
 /// (部品の番号, 変種)
@@ -2369,6 +2402,8 @@ pub fn live_drums(b: &mut Builder, p: &Plan) {
     for t in b.tracks.iter_mut().filter(|t| t.name != "shaker") {
         if let Instrument::Drum(d) = &mut t.inst
             && p.genre.sound.live.contains(&d.kind)
+            // 差し替えたキットはその機材の音のまま
+            && kit_part(p, &t.name).is_none()
         {
             d.live = true;
         }

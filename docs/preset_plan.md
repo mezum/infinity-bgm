@@ -281,7 +281,7 @@ A = 計測で 100% か 60% 以上 / 慣習で欠けている核の音、B = 1 �
 | A **済** | `gabber` | jcore (ユーザーの決定)、予定の gabber・UK hardcore・happy hardcore | 高く長い音程の尾 (終点 60〜70 Hz)・強い歪み・短い胴の「ドゥフ」、クラップは薄く | キックの値 (`f`・`sweep`・`decay`・`drive` 4〜6・`punch`) で近似可。歪みの形 (4.3 の `drive` の `shape: hard/fold`) があると本物に近い |
 | A **済** | `break` (ブレイクビーツ用) | jcore、(予定) UK hardcore・happy hardcore | 明るく短いスネア (ゴーストノート向き)・乾いたハット・タイトなキック | 可 (dub のスネアの値を土台に。melodicdubstep の `brk` と同じ作り方) |
 | A | `hard` の別案 `raw` | euphoric、(予定) rawstyle | ローストール: 音程の落ちが速く、尾がより歪む・高い | 可 (近似)。`drive` の形があると良い |
-| A | キットの曲ごとの選択 (仕組み) | 全ジャンル | `SoundDef::kit` を候補の表にし、キット専用の乱数で選ぶ | **作曲側の変更** (全ジャンルの `SoundDef` に項目)。compose_parallel.md の既定値の定数の後に |
+| A **済** (5 ジャンル。sound_design.md「曲ごとのキット」) | キットの曲ごとの選択 (仕組み) | 全ジャンル | `SoundDef::kit` を候補の表にし、キット専用の乱数で選ぶ | **作曲側の変更** (全ジャンルの `SoundDef` に項目)。compose_parallel.md の既定値の定数の後に |
 | B | `prog` | proghouse (今 house と共有) | house より丸く低いキック・柔らかいクラップ | 可 |
 | B | `hardtechno` | peaktime の一部、(予定) hard techno・acid techno | 歪んだ短いキック・金属的なハット | 可 (近似) |
 | B | bigroom ← `hard` の横展開 | bigroom (big room 寄りの曲) | sound_design.md「ハードスタイル」の提案 | 可 (キットの候補の仕組みが要る) |

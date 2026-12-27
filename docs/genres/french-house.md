@@ -499,3 +499,11 @@ tech-house (10 章)・minimal-techno (10 章) と同じ手順で、制作の解�
 | keys | 0.6 → 1.2 | −1.8〜+3.4 |
 
 聴こえ方: フィルタのループ・ギター・主旋律が同じ部屋とホールに入る。ループと鍵盤のこだまは主旋律と同じ間隔になる (主旋律が付点 8 分の曲では、8 分だったループのこだまも付点 8 分)。
+
+## 17. 曲ごとのキット (2026-12)
+
+定番の 909 (`house`) が半分、707 と、909 のキック + 808 のクラップ・スネア・ハットが 1/4 ずつ (仕組みは [sound_design.md](../sound_design.md)「曲ごとのキット」)。
+
+- 根拠: Daft Punk「Homework」の機材の一覧に TR-909・TR-808・TR-707・LinnDrum がある。 https://mixmag.net/read/daft-punk-homework-tech-gear-equipment-news 。Attack Magazine「Raw French House」は 909 のキックに 707 のキックを重ねる。 https://www.attackmagazine.com/technique/beat-dissected/raw-french-house/
+  808 の曲でキックを 909 に残したのは判断 (ベースの帯域を変えない)。
+- 聴こえ方: 707 の曲はスネアの胴が丸く太く、クラップが乾いて短い。808 の曲はハットが細く金属的で、スネアは短く軽い。

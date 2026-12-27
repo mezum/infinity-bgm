@@ -1837,9 +1837,9 @@ mod tests {
     }
 
     /// 全キット (`DrumKit` の serde 名。キットを足したらここにも足す)
-    const KITS: [&str; 19] = [
+    const KITS: [&str; 20] = [
         "basic", "house", "trance", "bigroom", "euro", "chip", "techno", "deep", "dub", "retro",
-        "disco", "psy", "hard", "gabber", "break", "hardcore", "raw", "808", "live",
+        "disco", "psy", "hard", "gabber", "break", "hardcore", "raw", "808", "707", "live",
     ];
 
     /// どのキットでもクラップ・スネアの主アタックが拍から ±3 ms、キックから ±3 ms 以内。ブロックサイズで変わらない

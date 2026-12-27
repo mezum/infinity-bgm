@@ -195,6 +195,30 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::House,
+        // 909 が定番。707 と、909 のキック + 808 (docs/genres/french-house.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    Some((DrumKit::Tr707, 1.04)),
+                    Some((DrumKit::Tr707, 1.05)),
+                    Some((DrumKit::Tr707, 0.94)),
+                    Some((DrumKit::Tr707, 1.17)),
+                    Some((DrumKit::Tr707, 1.16)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::Tr808, 0.98)),
+                    Some((DrumKit::Tr808, 0.92)),
+                    Some((DrumKit::Tr808, 1.24)),
+                    Some((DrumKit::Tr808, 1.24)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
         chimes: (11, 18.0, -4.0, 1.0, 0.3),
         // コンガ風のタム / タンバリン風 (長めのハット) / リム

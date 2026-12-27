@@ -386,3 +386,10 @@ tech-house・detroit-techno などと同じ手順で、制作の解説を調べ 
 出典:
 - Attack Magazine「Dub Techno Synth Chords」(和音のスタブに RE-201 の模倣と付点 8 分のテープディレイ) https://www.attackmagazine.com/technique/synth-secrets/dub-techno-synth-chords/
 - igloomag の DeepChord の評 (まばらなキーのスタブに Space Echo と Korg のテープディレイ) https://igloomag.com/reviews/deepchord-vantage-isle-sessions-echospace-detroit
+
+## 18. 曲ごとのキット (2026-12)
+
+定番の `deep` が半分、909 (`house`) と 707 が 1/4 ずつ (仕組みは [sound_design.md](../sound_design.md)「曲ごとのキット」)。
+
+- 根拠: Larry Heard は 84 年に TR-707 を買い、「Can You Feel It」は Juno-60 と TR-909 だけで作った。 https://equipboard.com/pros/larry-heard (Music Tech・Vice の引用)
+- 聴こえ方: 909 の曲はスネアとハットがざらついて明るく、707 の曲はキックとスネアの胴が前に出て、ハットが短く切れる。
