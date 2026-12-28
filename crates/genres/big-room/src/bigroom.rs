@@ -288,6 +288,7 @@ pub const DEF: GenreDef = GenreDef {
         // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7、docs/genres/big-room.md の末尾の章)
         share: Some(&SHARE),
         tape: 0.2,
+        last_note: (0.65, &[("vox", 0.5), ("lead", 0.3), ("snare", 0.2)]),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {

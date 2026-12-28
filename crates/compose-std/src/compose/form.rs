@@ -741,6 +741,9 @@ pub enum GapFill {
     Kick,
     /// リバースのクラッシュ (チップはノイズのスイープ) がドロップの頭へ膨らむ
     Swell,
+    /// 1 音だけ ([`last_note`] が選ぶ。`gap_fills` には書かない)
+    #[serde(skip)]
+    One,
 }
 
 /// ギャップの長さ (拍) → フィルの長さ (拍)。1 拍のギャップは前半を残響、最後の 8 分 (時々 16 分) をフィルにする。
@@ -766,34 +769,118 @@ pub fn gap_fill_len(beats: u8, r: &mut Rng) -> f64 {
 ///   リバースのクラッシュ (FX のトラックをフィルの頭で開ける) を選ぶ。変わり目の吸い込み系の FX (リバースの
 ///   クラッシュ・キック・クラップ) はフィルがリバースのときだけフィルの頭から鳴らし、他はギャップの間は止める
 pub fn gaps(b: &mut Builder, p: &Plan) {
+    let last = last_note(b, p);
     for s in &p.secs {
         let Var::Gap(beats) = s.var else { continue };
         let bar = s.end() - 1;
         if p.kime == Some(bar) {
             continue;
         }
-        gap(b, p, bar, beats);
+        let one = last.as_ref().filter(|x| x.0 == bar).map(|x| &x.1);
+        gap(b, p, bar, beats, one);
     }
     // ユーロビートのキメの全休止の型 (docs/genres/eurobeat.md 4 章): キメの小節の最後の 1〜2 拍をギャップと同じく閉じる
     if let (Some(bar), super::Kime::Rest(beats)) = (p.kime, p.kime_kind) {
-        gap(b, p, bar, beats);
+        gap(b, p, bar, beats, None);
     }
 }
 
-/// `bar` 小節の最後の `beats` 拍のギャップ
-fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
-    use super::transition::{Fx, fx_at};
-    let mut r = Rng::new(p.seed, &format!("gap{bar}"));
-    let drop = bar + 1;
-    let start = 4.0 - beats as f64;
-    let flen = gap_fill_len(beats, &mut r);
-    // 次のセクションの頭に弱起のある配置 (メロディ・その写し)。弱起の頭 (ギャップの小節の拍)
-    let mut open: BTreeMap<String, f64> = BTreeMap::new();
+/// 1 音残しのクリップの名前の頭
+pub const ONE: &str = "gap_fill_one_";
+/// 1 音残しの歌の音量の倍率 (+6 dB。測って決めた)
+const LAST_VOX: f32 = 2.0;
+
+/// 1 音残しの音: (元のトラック, 音の文字列, 配置の (移調, オクターブ, follow))
+type One = (&'static str, String, (i32, i32, crate::score::Follow));
+
+/// 1 音残し (`SoundDef::last_note`) を使う曲なら、その 1 か所 (ギャップの小節) と残す音。乱数は専用。
+/// 1 拍のギャップ (残響がまだ大きく 1 音が埋もれる)・弱起のあるギャップ (メロディが先に入る)・転調の直前には置かない
+fn last_note(b: &Builder, p: &Plan) -> Option<(u32, One)> {
+    let (share, parts) = p.genre.sound.last_note;
+    let mut r = Rng::new(p.seed, &format!("last-note:{}", p.genre.rng_name()));
+    if share <= 0.0 || !r.chance(share) {
+        return None;
+    }
+    let mut spots = vec![];
+    for w in p.secs.windows(2) {
+        let (bar, drop) = (w[0].end() - 1, w[1].at);
+        if !matches!(w[0].var, Var::Gap(2..))
+            || w[1].part != Part::Drop
+            || p.kime == Some(bar)
+            || p.mod_at(drop).is_some()
+            || !pickups(b, drop).is_empty()
+        {
+            continue;
+        }
+        let on: Vec<(One, f64)> = parts
+            .iter()
+            .filter_map(|&(t, w)| Some((one(b, t, drop)?, w)))
+            .collect();
+        if !on.is_empty() {
+            spots.push((bar, on));
+        }
+    }
+    if spots.is_empty() {
+        return None;
+    }
+    let (bar, on) = spots.swap_remove(r.below(spots.len()));
+    Some((bar, r.weighted(&on).clone()))
+}
+
+/// `track` の 1 音。太鼓は 1 打、旋律はドロップで最初に鳴る音 (和音ならそのまま) を 8 分で先に見せる
+fn one(b: &Builder, track: &'static str, drop: u32) -> Option<One> {
+    use crate::score::{NoteSeq, Token};
+    let t = b.tracks.iter().find(|t| t.name == track)?;
+    let (follow, octave) = b.defaults.get(track).copied().unwrap_or_default();
+    if matches!(t.inst, crate::score::Instrument::Drum(_)) {
+        return Some((track, "x:8@124".into(), (0, octave, follow)));
+    }
+    // ドロップで最初に鳴る音。ドロップで鳴らないトラック (歌) は直前に鳴らした音
+    let mut near: Vec<_> = t
+        .clips
+        .iter()
+        .filter(|c| c.param.is_none() && (drop.saturating_sub(24)..drop + 8).contains(&c.at.bar))
+        .collect();
+    near.sort_by(|a, b| {
+        (a.at.bar, a.at.beat)
+            .partial_cmp(&(b.at.bar, b.at.beat))
+            .unwrap()
+    });
+    let next = near.iter().find(|c| c.at.bar >= drop);
+    let pl = next.or(near.last())?;
+    let mut toks = b.clips[&pl.clip]
+        .notes
+        .as_ref()?
+        .0
+        .iter()
+        .filter_map(|t| match t {
+            Token::Note { pitches, .. } => Some(Token::Note {
+                pitches: pitches.clone(),
+                dur: 0.5,
+                tie: false,
+                vel: Some(120),
+            }),
+            _ => None,
+        });
+    let tok = if next.is_some() {
+        toks.next()
+    } else {
+        toks.next_back()
+    }?;
+    Some((
+        track,
+        NoteSeq(vec![tok]).to_string(),
+        (pl.transpose, pl.octave, pl.follow),
+    ))
+}
+
+/// `drop` 小節の頭の配置に弱起のあるトラックと、弱起の頭 (前の小節の拍)。変わり目の FX の吸い込み (`fx_in_*`) は数えない
+fn pickups(b: &Builder, drop: u32) -> BTreeMap<String, f64> {
+    let mut open = BTreeMap::new();
     for t in &b.tracks {
         let pk = t
             .clips
             .iter()
-            // 変わり目の FX の吸い込み (`fx_in_*`) は弱起に数えない
             .filter(|c| c.param.is_none() && c.at == Pos::bar(drop) && !c.clip.starts_with("fx_"))
             .map(|c| b.clips[&c.clip].pickup)
             .fold(0.0, f64::max);
@@ -801,12 +888,27 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
             open.insert(t.name.clone(), 4.0 - pk);
         }
     }
+    open
+}
+
+/// `bar` 小節の最後の `beats` 拍のギャップ
+fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8, one: Option<&One>) {
+    use super::transition::{Fx, fx_at};
+    let mut r = Rng::new(p.seed, &format!("gap{bar}"));
+    let drop = bar + 1;
+    let start = 4.0 - beats as f64;
+    // 2 拍以上なら 1 拍 (1 音残しはギャップの最後の拍の頭に置く)
+    let flen = gap_fill_len(beats, &mut r);
+    // 次のセクションの頭に弱起のある配置 (メロディ・その写し)。弱起の頭 (ギャップの小節の拍)
+    let mut open = pickups(b, drop);
     let swell = if p.genre.family == Family::Chip {
         Fx::ChipSweep
     } else {
         Fx::RevCrash
     };
-    let kind = if !open.is_empty() {
+    let kind = if one.is_some() {
+        GapFill::One
+    } else if !open.is_empty() {
         GapFill::Pickup
     } else {
         let w = p.genre.form.gap_fills;
@@ -849,12 +951,13 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
                 open.insert(fx.track().into(), fill_at);
             }
         }
-        GapFill::Snare | GapFill::Kick => {
-            let (src, name) = if kind == GapFill::Kick {
-                ("kick", "gap_kick")
-            } else {
-                ("snare", "gap_snare")
+        GapFill::Snare | GapFill::Kick | GapFill::One => {
+            let src = match (one, kind) {
+                (Some(o), _) => o.0,
+                (_, GapFill::Kick) => "kick",
+                _ => "snare",
             };
+            let name = &format!("gap_{src}");
             if let Some(t) = b.tracks.iter().find(|t| t.name == src).cloned() {
                 if !b.has(name) {
                     // サイドチェインの検出元を参照する fx と、リバーブ・ディレイ (フィルの尾をドロップに残さない) は写さない
@@ -866,9 +969,12 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
                             })
                             .collect();
                     let def = b.defaults.get(src).copied().unwrap_or_default();
-                    b.track(name, t.inst, t.volume, t.pan, fx, def);
+                    // 歌はほかの音の後ろに置く音量なので、1 音だけ残すときは上げる
+                    let up = if src == "vox" { LAST_VOX } else { 1.0 };
+                    b.track(name, t.inst, t.volume * up, t.pan, fx, def);
                 }
                 let text = match (kind, flen) {
+                    (GapFill::One, _) => &one.unwrap().1,
                     (GapFill::Kick, 1.0) => "x:16@75 x@85 x@100 x@120",
                     (GapFill::Kick, 0.5) => "x:16@95 x@120",
                     (GapFill::Kick, _) => "x:32@100 x@120",
@@ -876,8 +982,10 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
                     (_, 0.5) => "x:16@95 x@120",
                     _ => "x:32@105 x@125",
                 };
-                let clip = b.notes(&format!("gap_fill_{}_{flen}", src), text);
+                let what = if one.is_some() { ONE } else { "gap_fill_" };
+                let clip = b.notes(&format!("{what}{src}_{flen}"), text);
                 let (follow, octave) = b.defaults.get(src).copied().unwrap_or_default();
+                let (transpose, octave, follow) = one.map_or((0, octave, follow), |o| o.2);
                 b.place(
                     name,
                     Placement {
@@ -887,7 +995,7 @@ fn gap(b: &mut Builder, p: &Plan, bar: u32, beats: u8) {
                             beat: fill_at + 1.0,
                         },
                         loops: 1,
-                        transpose: 0,
+                        transpose,
                         octave,
                         follow,
                         param: None,

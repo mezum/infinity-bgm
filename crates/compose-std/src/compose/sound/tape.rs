@@ -2,7 +2,7 @@
 //! 落とす。ドラムとほかのパートは続ける。使う曲・場所・長さ・パートは専用の乱数で決め、使わない曲は何も変えない
 
 use crate::compose::builder::{beat_of, pos};
-use crate::compose::form::Var;
+use crate::compose::form::{ONE, Var};
 use crate::compose::transition::{lane, lane_at};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
@@ -43,7 +43,7 @@ pub fn apply(b: &mut Builder, p: &Plan) {
     }
     let mut rng = Rng::new(p.seed, "tape-stop-place");
     let parts: Vec<(&str, Vec<Sound>)> = PARTS.iter().map(|&t| (t, sounds(b, t))).collect();
-    // (止まりきる拍, (パート, 長さ) の候補)
+    // (ドロップの前の小節, 止まりきる拍, (パート, 長さ) の候補)
     let mut spots = vec![];
     for w in p.secs.windows(2) {
         let (s, bar) = (&w[0], w[0].end() - 1);
@@ -65,18 +65,22 @@ pub fn apply(b: &mut Builder, p: &Plan) {
             .map(|(x, len)| (x.0, len))
             .collect();
         if !on.is_empty() {
-            spots.push((end, on));
+            spots.push((bar, end, on));
         }
     }
     while spots.len() > MAX {
         spots.remove(rng.below(spots.len()));
     }
     let mut last = "";
-    for (end, on) in spots {
+    for (bar, end, on) in spots {
         // 2 回目は、できれば別のパート
         let (part, len) = *on.iter().find(|t| t.0 != last).unwrap_or(&on[0]);
         last = part;
-        stop(b, part, end, len);
+        // 1 音残し (`form::last_note`) と重なった所は取り消す (抽選の後なので、ほかの場所は動かない)
+        let one = |c: &Placement| c.at.bar == bar && c.clip.starts_with(ONE);
+        if !b.tracks.iter().flat_map(|t| &t.clips).any(one) {
+            stop(b, part, end, len);
+        }
     }
 }
 

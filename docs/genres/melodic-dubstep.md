@@ -534,3 +534,7 @@ clap −8.6 → −7.7、snare −9.0 → −10.0、perc −20.3 → −20.0、l
   https://samples.landr.com/packs/melodic-dubstep 、「softer plucks or mallets」を対旋律に使うという記事 https://musicproductionwiki.com/articles/how-to-make-melodic-dubstep
   (書き手の分からない記事で、裏付けは弱い)。声を合唱のパッドで代えたこと・役への当てはめ・重みは**類推**。
 - 聴こえ方: ドロップの前の長い音が、柔らかいパッドのほかに声や弦になる。最後の山の上の重ねは、鐘の余韻か、はじく粒になる。
+
+## 15. ドロップ直前の 1 音残し (2026-12)
+
+3 割の曲で、2 拍以上のギャップの 1 か所だけ、いつものフィルの代わりに短い 1 音 (スネア・歌・リードのどれか) を鳴らす (../sound_design.md「ドロップ直前の 1 音残し」)。

@@ -94,6 +94,10 @@ pub struct SoundDef {
     /// ドロップの直前で 1 つのパートをテープストップさせる曲の割合 (sound/tape.rs。データのジャンルは使わない)
     #[serde(skip)]
     pub tape: f64,
+    /// ドロップ直前の 1 音残し (docs/sound_design.md): (使う割合, 残すトラックの重み)。使う曲の 1 か所のギャップで、フィルの代わりに
+    /// 1 音だけ鳴らす ([`super::form::gaps`]。データのジャンルは使わない)
+    #[serde(skip)]
+    pub last_note: (f64, &'static [(&'static str, f64)]),
     /// 残響の共有 (sound/space.rs)。None はトラックごとのリバーブ・ディレイのまま
     #[serde(default, deserialize_with = "crate::compose::leak::de")]
     pub share: Option<&'static space::ShareDef>,
@@ -127,6 +131,7 @@ impl SoundDef {
         cut: (0.0, &[]),
         bass_len: 0.0,
         tape: 0.0,
+        last_note: (0.0, &[]),
         share: None,
     };
 }
