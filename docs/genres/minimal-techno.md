@@ -534,3 +534,10 @@ clap −7.5 → −6.4、snare −14.0 → −14.4、perc −23.2 → −23.2、
 - gearnews「Dub techno: a perfect match」(まばらな和音を大きな空間に置くディレイと残響、Space Echo の雑音のあるテープディレイ) https://www.gearnews.com/dub-techno-perfect-match/
 - Attack Magazine「Dub Techno Synth Chords」(和音のスタブに RE-201 の模倣と付点 8 分のテープディレイ) https://www.attackmagazine.com/technique/synth-secrets/dub-techno-synth-chords/
 - igloomag の DeepChord の評 (まばらなキーのスタブに Space Echo と Korg のテープディレイ) https://igloomag.com/reviews/deepchord-vantage-isle-sessions-echospace-detroit
+
+## 18. 曲ごとのキット (2026-12)
+
+定番の `psy` のほかは、909 か 808 のクラップ・ハット (重み 0.5・0.25・0.25。キックは替えない。仕組みと表は [sound_design.md](../sound_design.md)「曲ごとのキット」)。
+
+- 根拠: 初期のミニマルテクノの多くは 808 か 909 で作られた (https://en.wikipedia.org/wiki/Minimal_techno)。重みは**類推**。
+- 聴こえ方: 乾いた金物の代わりに、ノイズ寄り (909) や金物寄り (808) のハットになる。

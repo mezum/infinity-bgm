@@ -77,7 +77,7 @@ fn solo(g: Genre, seed: u64, track: &str, k: usize) -> Option<(Score, Vec<f32>)>
     s.tracks
         .iter()
         .find(|t| t.name == track && t.clips.iter().any(|c| c.param.is_none()))?;
-    let sources: Vec<String> = s
+    let mut sources: Vec<String> = s
         .tracks
         .iter()
         .filter(|t| t.name == track)
@@ -85,6 +85,20 @@ fn solo(g: Genre, seed: u64, track: &str, k: usize) -> Option<(Score, Vec<f32>)>
         .chain(s.buses.iter().flat_map(|b| &b.fx))
         .filter_map(|f| f.source().map(String::from))
         .collect();
+    // 検出元が別の検出元を持つことがある (バスが lead を検出元にし、lead の comp は kick を見る) ので、辿って全部残す
+    let mut i = 0;
+    while i < sources.len() {
+        let next: Vec<String> = s
+            .tracks
+            .iter()
+            .filter(|t| t.name == sources[i])
+            .flat_map(|t| &t.fx)
+            .filter_map(|f| f.source().map(String::from))
+            .filter(|x| !sources.contains(x))
+            .collect();
+        sources.extend(next);
+        i += 1;
+    }
     s.tracks
         .retain(|t| t.name == track || sources.contains(&t.name));
     for t in s.tracks.iter_mut().filter(|t| t.name != track) {
