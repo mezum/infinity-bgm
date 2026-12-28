@@ -9,7 +9,8 @@
 #
 # 1 本の並列は 8 まで (メモリ。コンテナは 15 GB で、8 並列の描画 1 本が約 3 GB)。音のデバイスが無いので再生エンジン (ibgm-player)・アプリのテストは Mac で流す。
 # ビルドの置き場は作業場所ごと (共有すると、別の作業場所の古いバイナリでテストが走ることがあった)。
-# 送るのはコミット前の内容も含む作業場所そのまま。結果のファイル (ダイジェストなど) は戻らないので、IBGM_BLESS は Mac で。
+# 送るのはコミット前の内容も含む作業場所そのまま。結果のファイルは戻らない。例外は譜面のダイジェストで、コマンドに IBGM_BLESS があり、
+# 成功したときだけ Mac に写す。
 # 送るのは札を待つ前。待っている間に同じ作業場所から送り直すと、待っている方も新しい中身でビルドする。
 # 更新時刻は写さない (-a ではなく -rlpD)。中身の違うファイル (-c で比べる) だけを書き、コンテナの今の時刻にする。
 # Mac の更新時刻を写すと、前の回の送信からビルドの開始 (札待ちを含む) までの間に直したファイルが、前のビルドより古く見えて
@@ -19,5 +20,9 @@ root=$(git rev-parse --show-toplevel)
 name=$(basename "$root")
 rsync -rlpD -c --delete --rsync-path="mkdir -p w/$name && rsync" --exclude .git --exclude target --exclude .claude "$root"/ "sandbox:w/$name/"
 # 空いている札を順に試し (99 = 取れなかった)、どれも埋まっていたら 5 秒おきに試し直す (1 枚に決めて待つと、ほかが空いても移れない)。
-exec ssh sandbox "cd ~/w/$name && run() { flock \"\$@\" bash -lc 'export RUSTC_WRAPPER=sccache CARGO_TARGET_DIR=\$HOME/w/target-$name; $1'; }
+run="cd ~/w/$name && run() { flock \"\$@\" bash -lc 'export RUSTC_WRAPPER=sccache CARGO_TARGET_DIR=\$HOME/w/target-$name; $1'; }
 while :; do for i in 1 2 3; do run -n -E 99 ~/heavy.lock.\$i; r=\$?; [ \$r -ne 99 ] && exit \$r; done; sleep 5; done"
+case "$1" in *IBGM_BLESS*) ;; *) exec ssh sandbox "$run" ;; esac
+ssh sandbox "$run"
+digest=crates/compose/src/compose/tests/digest
+rsync -rlpD -c "sandbox:w/$name/$digest/" "$root/$digest/"
