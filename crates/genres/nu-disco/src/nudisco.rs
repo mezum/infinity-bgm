@@ -91,6 +91,21 @@ pub const DEF: GenreDef = GenreDef {
         // 句の終わりを空けて返す楽器 (docs/melody.md 6.26): ストリングス (ディスコはストリングスとホーンが合間を埋める)、時々エレピ (類推)
         reply: 0.6,
         reply_by: &[("arp", 0.7, 105), ("keys", 0.3, 65)],
+        // 小節の動きの型: 跳んで戻る形・和音をなぞる形を主に、隣の音へ動く形は控えめ (割り当ては類推。docs/melody.md 6.27)
+        moves: &[
+            (crate::compose::melody::Move::Up, 0.8),
+            (crate::compose::melody::Move::Down, 0.8),
+            (crate::compose::melody::Move::Hill, 1.0),
+            (crate::compose::melody::Move::Dip, 1.0),
+            (crate::compose::melody::Move::Leap, 1.5),
+            (crate::compose::melody::Move::Dive, 1.5),
+            (crate::compose::melody::Move::PedalDown, 0.8),
+            (crate::compose::melody::Move::PedalUp, 0.8),
+            (crate::compose::melody::Move::ArpUp, 1.0),
+            (crate::compose::melody::Move::ArpDown, 1.0),
+            (crate::compose::melody::Move::FallThirds, 0.8),
+            (crate::compose::melody::Move::ClimbThirds, 0.8),
+        ],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

@@ -59,6 +59,21 @@ pub const DEF: GenreDef = GenreDef {
             (crate::compose::melody::Second::Answer, 0.25),
             (crate::compose::melody::Second::Both, 0.45),
         ],
+        // 小節の動きの型: 和音をなぞる形・動かない音との往復・3 度の折れを多めに (割り当ては類推。docs/melody.md 6.27)
+        moves: &[
+            (crate::compose::melody::Move::Up, 0.8),
+            (crate::compose::melody::Move::Down, 0.8),
+            (crate::compose::melody::Move::Hill, 0.8),
+            (crate::compose::melody::Move::Dip, 0.8),
+            (crate::compose::melody::Move::Leap, 1.2),
+            (crate::compose::melody::Move::Dive, 1.0),
+            (crate::compose::melody::Move::PedalDown, 1.2),
+            (crate::compose::melody::Move::PedalUp, 1.0),
+            (crate::compose::melody::Move::ArpUp, 1.2),
+            (crate::compose::melody::Move::ArpDown, 1.2),
+            (crate::compose::melody::Move::FallThirds, 1.2),
+            (crate::compose::melody::Move::ClimbThirds, 1.0),
+        ],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

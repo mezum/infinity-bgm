@@ -38,6 +38,24 @@ pub const DEF: GenreDef = GenreDef {
         (Scale::Minor, 0.1),
     ],
     master_volume: 1.15,
+    theme: crate::compose::melody::ThemeDef {
+        // 小節の動きの型: 順に動く形・跳んで戻る形・和音をなぞる形 (割り当ては類推。docs/melody.md 6.27)
+        moves: &[
+            (crate::compose::melody::Move::Up, 1.0),
+            (crate::compose::melody::Move::Down, 1.0),
+            (crate::compose::melody::Move::Hill, 1.0),
+            (crate::compose::melody::Move::Dip, 1.0),
+            (crate::compose::melody::Move::Leap, 1.5),
+            (crate::compose::melody::Move::Dive, 1.0),
+            (crate::compose::melody::Move::PedalDown, 0.8),
+            (crate::compose::melody::Move::PedalUp, 0.8),
+            (crate::compose::melody::Move::ArpUp, 1.0),
+            (crate::compose::melody::Move::ArpDown, 1.0),
+            (crate::compose::melody::Move::FallThirds, 0.8),
+            (crate::compose::melody::Move::ClimbThirds, 0.8),
+        ],
+        ..BASE.theme
+    },
     sound: SoundDef {
         // 定番のほかは、break のスネア・ハットと 909 のハット (キックは主音に合わせるので替えない。docs/genres/happy-hardcore.md)
         kits: &[
