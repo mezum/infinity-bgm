@@ -216,6 +216,30 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Techno,
+        // 定番 (techno) のほかは、今あるキットの一部の部品に替える (docs/genres/hard-techno.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::House, 0.78)),
+                    None,
+                    Some((DrumKit::House, 0.9)),
+                    Some((DrumKit::House, 0.9)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    None,
+                    Some((DrumKit::Tr808, 1.08)),
+                    Some((DrumKit::Tr808, 1.08)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Root(31.35),
         // 余韻は 0.7 (他のジャンルは 1.0 前後): 速いテンポでは次のセクションの 2 拍目までの秒数が短く、上昇のチャイムの尾が残る
         // (wind_chime_is_smooth の「次の頭 -8 dB 以下」。1.0 では seed 14・75・115 が -6.3〜-7.7 dB)

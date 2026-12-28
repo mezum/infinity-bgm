@@ -207,6 +207,20 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Hard,
+        // 定番 (hard) のほかは、今あるキットの一部の部品に替える (docs/genres/euphoric.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::House, 1.03)),
+                    None,
+                    Some((DrumKit::House, 1.07)),
+                    Some((DrumKit::House, 1.06)),
+                ],
+            ),
+        ],
         // キックの尾を曲の主音に (キットの終点 50 Hz ≒ MIDI 31.35 から最短で)
         kick_tune: KickTune::Root(KIT_END),
         chimes: (12, 26.0, -2.0, 0.9, 0.35),

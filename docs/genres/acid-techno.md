@@ -565,3 +565,10 @@ saw を一番多く)。変種の中身は `sound::acid::Kind`。音量の倍率�
 - 根拠: Attack Magazine「Orchestral Techno Pad」(テクノのブレイクの弦のパッド)
   https://www.attackmagazine.com/technique/synth-secrets/orchestral-techno-pad-with-spitfire-tundra/ 。acid techno で使うという出典は見つからず、合唱と重みも含めて**類推**。
 - 聴こえ方: ドロップの前の長い音が、暗い弦や遠い声になる曲が出る。
+
+## 21. 曲ごとのキット (2026-12)
+
+909 のクラップ・ハットか 808 のハット (重み 0.5・0.25・0.25)。キックは替えない (仕組みと表は [sound_design.md](../sound_design.md)「曲ごとのキット」)。
+
+- 根拠: アシッドハウスの作例は 909 のクラップ・ハットを使う (Attack Magazine「Armando」 https://www.attackmagazine.com/technique/beat-dissected/armando-acid-house/)。テクノの資料ではなく、808 のハットを含めて**類推**。
+- 聴こえ方: 909 の曲はハットがノイズ寄りで明るくなり、808 の曲は金物寄りになる。

@@ -237,6 +237,20 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::House,
+        // 定番 (909) のほかは、今あるキットの一部の部品に替える (docs/genres/piano-house.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::Tr707, 1.0)),
+                    Some((DrumKit::Tr707, 1.04)),
+                    Some((DrumKit::Tr707, 1.13)),
+                    Some((DrumKit::Tr707, 1.18)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Pick(&[-1.0, -1.0, 0.0, 1.0]),
         chimes: (10, 19.0, -6.0, 1.0, 0.3),
         // コンガ / リムショット / カウベル

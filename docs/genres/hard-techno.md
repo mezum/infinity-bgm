@@ -701,3 +701,10 @@ hard-techno と比べていない。
 - 根拠: Loopmasters「Hard Techno Paralysis」(中身に soft strings・vocal pads、Synth String Loops)
   https://www.loopmasters.com/genres/40-Techno/products/18246-Hard-Techno-Paralysis 。声のパッドを合唱で代えたことと重みは**類推**。
 - 聴こえ方: ドロップの前の長い音が、暗い弦や遠い声になる曲が出る。
+
+## 19. 曲ごとのキット (2026-12)
+
+909 のクラップ・ハットか 808 のハット (重み 0.5・0.25・0.25)。キックは替えない (仕組みと表は [sound_design.md](../sound_design.md)「曲ごとのキット」)。
+
+- 根拠: テクノの機材は 909 と 808 (一般論)。このジャンルでこの組を使うと書いた資料は見つからず、**類推**。
+- 聴こえ方: 909 の曲はハットがノイズ寄りで明るくなり、808 の曲は金物寄りになる。

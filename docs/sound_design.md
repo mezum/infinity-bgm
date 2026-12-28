@@ -419,6 +419,12 @@ trap・big-room・electro-house・future-house・melodic-dubstep (`SoundDef::las
 | minimal-techno | `psy` | 909 (`house`) のクラップ・ハット | 808 のクラップ・ハット |
 | psytrance | `psy` | `techno` のハット | `trance` のハット |
 | future-bass | 808 | 909 (`house`) のスネア・ハット | — |
+| piano-house | 909 (`house`) | 707 のクラップ・スネア・ハット | — |
+| peak-time・hard-techno・acid-techno | `techno` | 909 (`house`) のクラップ・ハット | 808 のハット |
+| gabber | `gabber` | 909 (`house`) のクラップ・ハット | — |
+| rawstyle | `raw` | 909 (`house`) のクラップ・ハット | — |
+| euphoric | `hard` | 909 (`house`) のクラップ・ハット | — |
+| big-room | `bigroom` | `hard` のクラップ・ハット | 909 (`house`) のクラップ・ハット |
 
 - 根拠は各ジャンルの文書。重みは案の値。
 - 差し替えた部品には `live` (生ドラム寄り) を掛けない: 機材の音のまま鳴らして定番との差を残す。

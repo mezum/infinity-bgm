@@ -315,3 +315,10 @@ prog-house と同じ作り)。和音の刻みは 1 小節の型 (`stab`・`stab_
   https://www.musicradar.com/news/sampleradar-classic-house-piano-strings-samples 、MusicRadar「4 '90s house cliches」(オルガン)
   https://musicradar.com/how-to/4-90s-house-cliches-that-we-still-cant-get-enough-of 。エレピと、役への当てはめ・重みは**類推**。
 - 聴こえ方: 合いの手と長い音が、声のほかに弦やオルガンになる。エレピの曲は上の重ねが鐘より丸い。
+
+## 17. 曲ごとのキット (2026-12)
+
+定番の 909 のほかは、707 のクラップ・スネア・ハット (重み 0.25。定番は 0.5)。キックは替えない (仕組みと表は [sound_design.md](../sound_design.md)「曲ごとのキット」)。
+
+- 根拠: シカゴハウスの作例が 909 と 707 のクラップを重ねる (Attack Magazine「21st-Century Chicago House」 https://www.attackmagazine.com/?p=20014)。ピアノハウスの資料ではなく、707 だけに替えることは**類推**。
+- 聴こえ方: クラップが電子的で短く、ハットが金物寄りの曲が出る。
