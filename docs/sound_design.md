@@ -391,7 +391,8 @@ trap・big-room・electro-house・melodic-dubstep の 2 割の曲 (`SoundDef::ta
 | electro-house | 909 (`house`) | `bigroom` のクラップ | 707 のハット |
 | trap | 808 | 909 (`house`) のスネア・ハット | 707 のハット (スネアは 808) |
 | eurobeat | `euro` | 707 のスネア・ハット | 909 (`house`) のスネア・ハット |
-| happy-hardcore・uk-hardcore・breakbeat-hardcore | `hardcore` | `break` のスネア・ハット | 909 (`house`) のスネア・ハット |
+| uk-hardcore・breakbeat-hardcore | `hardcore` | `break` のスネア・ハット | 909 (`house`) のスネア・ハット |
+| happy-hardcore | `hardcore` | `break` のスネア・ハット | 909 (`house`) のハット |
 
 - 根拠は各ジャンルの文書。重みは案の値。
 - 差し替えた部品には `live` (生ドラム寄り) を掛けない: 機材の音のまま鳴らして定番との差を残す。

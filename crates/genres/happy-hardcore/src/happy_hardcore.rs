@@ -39,7 +39,7 @@ pub const DEF: GenreDef = GenreDef {
     ],
     master_volume: 1.15,
     sound: SoundDef {
-        // 定番のほかは、break と 909 のスネア・ハット (キックは主音に合わせるので替えない。docs/genres/happy-hardcore.md)
+        // 定番のほかは、break のスネア・ハットと 909 のハット (キックは主音に合わせるので替えない。docs/genres/happy-hardcore.md)
         kits: &[
             (0.5, [None; 5]),
             (
@@ -57,7 +57,7 @@ pub const DEF: GenreDef = GenreDef {
                 [
                     None,
                     None,
-                    Some((DrumKit::House, 1.55)),
+                    None,
                     Some((DrumKit::House, 0.83)),
                     Some((DrumKit::House, 0.83)),
                 ],

@@ -36,7 +36,7 @@
   重ねる。型は曲ごとに 3 つから 1 つ (`hh_brk_amen`・`hh_brk_two`・`hh_brk_roll`)。キックの音は持たない。
 - 曲ごとのキット (2026-12): キックは全曲 `hardcore` (主音に合わせる)。クラップも同じ。スネア・ハット・オープンハットは、`hardcore` が半分、
   `break` と 909 (`house`) が 1/4 ずつ。90 年代のレイヴの作り直しで 808 のキック + 909 のハットをブレイクに重ねる例: MusicRadar https://www.musicradar.com/tuition/tech/how-to-build-a-layered-90s-style-rave-breakbeat-636596。
-  スネアまで 909 にするのと、ハットを `break` にするのは類推。仕組みは [sound_design.md](../sound_design.md)「曲ごとのキット」。
+  909 はハットだけ (スネアは音量をオートメーションで動かす連打が多く、連打に合わせて倍率を上げると単発が大きくなる)。`break` のスネア・ハットは類推。仕組みは [sound_design.md](../sound_design.md)「曲ごとのキット」。
 
 ## 5. ベースライン
 
