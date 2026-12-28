@@ -197,6 +197,30 @@ pub const DEF: GenreDef = GenreDef {
     sound: SoundDef {
         // 8 分以内で切れる乾いた短いキック (クリック強め)
         kit: DrumKit::Psy,
+        // 定番 (psy) のほかは、今あるキットの一部の部品に替える (docs/genres/minimal-techno.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::House, 0.86)),
+                    None,
+                    Some((DrumKit::House, 0.7)),
+                    Some((DrumKit::House, 0.7)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::Tr808, 0.84)),
+                    None,
+                    Some((DrumKit::Tr808, 0.8)),
+                    Some((DrumKit::Tr808, 0.83)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Root(32.0),
         chimes: (8, 14.0, -10.0, 1.0, 0.3),
         // 乾いた高いリム (クリック) / キットの低いリム / 短いライド

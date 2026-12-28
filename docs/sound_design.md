@@ -412,6 +412,13 @@ trap・big-room・electro-house・future-house・melodic-dubstep (`SoundDef::las
 | eurobeat | `euro` | 707 のスネア・ハット | 909 (`house`) のスネア・ハット |
 | uk-hardcore・breakbeat-hardcore | `hardcore` | `break` のスネア・ハット | 909 (`house`) のスネア・ハット |
 | happy-hardcore | `hardcore` | `break` のスネア・ハット | 909 (`house`) のハット |
+| prog-house | 909 (`house`) | `deep` のクラップ・ハット | `trance` のクラップ・ハット |
+| uplifting | `trance` | 909 (`house`) のクラップ | 909 (`house`) のハット |
+| future-house | 909 (`house`) | `bigroom` のクラップ | 707 のハット |
+| detroit-techno | `techno` | 808 のクラップ・ハット | 909 (`house`) のクラップ・ハット |
+| minimal-techno | `psy` | 909 (`house`) のクラップ・ハット | 808 のクラップ・ハット |
+| psytrance | `psy` | `techno` のハット | `trance` のハット |
+| future-bass | 808 | 909 (`house`) のスネア・ハット | — |
 
 - 根拠は各ジャンルの文書。重みは案の値。
 - 差し替えた部品には `live` (生ドラム寄り) を掛けない: 機材の音のまま鳴らして定番との差を残す。
@@ -419,6 +426,9 @@ trap・big-room・electro-house・future-house・melodic-dubstep (`SoundDef::las
 - 倍率は `timbre_gain_report` で定番に揃えた。`timbre_levels_matched` が部品ごとに ±1.5 dB を見る。キットごとの変種の全通りは `drum_var_combos`、
   出方は `kits_vary_by_song`。
 - acid-house のキックは 808 のまま: 909・707 のキックは尾が短く、曲全体の RMS が下がって `acid_house_loudness` (下限・ばらつき) から外れた。
+- melodic-dubstep は替えない: `live`・`break` のスネアは、ビルドのロール (音量は絶対値で動かすので部品の倍率が効かない) が定番より小さく、
+  `timbre_gain_report` で揃えるには単発が大きくなりすぎる。
+- future-bass の変わり種は 909 の 1 つだけ (定番が 2/3): 0.25 を 2 つにすると、40 曲の曲数が定番と並んで `kits_vary_by_song` から外れた。
 - synthwave のゲートリバーブのスネアはジャンルの型なので替えない。808 のキックも、尾が長く `kick_punch` の基準から外れるので使わない。
 
 ### 曲ごとの vox と lead2 (`sound::pick_alt`、2026-12)

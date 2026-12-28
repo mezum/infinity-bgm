@@ -214,6 +214,30 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Psy,
+        // 定番 (psy) のほかは、今あるキットの一部の部品に替える (docs/genres/psytrance.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    None,
+                    Some((DrumKit::Techno, 0.82)),
+                    Some((DrumKit::Techno, 0.82)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    None,
+                    Some((DrumKit::Trance, 0.67)),
+                    Some((DrumKit::Trance, 0.67)),
+                ],
+            ),
+        ],
         // サイケデリックトランス: キックとベースを同じキーに (キットのキックの終点 52 Hz ≒ MIDI 32.0 から主音へ最短で)
         kick_tune: KickTune::Root(32.0),
         chimes: (12, 22.0, -5.0, 1.0, 0.35),

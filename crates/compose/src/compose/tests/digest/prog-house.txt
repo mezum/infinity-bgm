@@ -3,11 +3,11 @@ arp 2e201c5bcbe61c85
 bass 2295692cce1cacd0
 chime_down faf91343a6c298c6
 chords 31d646136551c7d6
-clap 3279def923c273ff
+clap e18430defc54384b
 crash 3d57b38ef633d4cb
 downlift e7a269fbfc6889b8
 echo 867929e15c5612cd
-hat 6d40f8fab0b560f9
+hat 93998eaba9deccc0
 impact 2031e6c586ee46c3
 keys d9ee223f0a692a9d
 kick fa9dda0eab293eef
@@ -19,7 +19,7 @@ lead_dbl 76fbd8d9906b1641
 lead_oct 6681c37b994b962e
 lead_pluck d8a1f787736dda17
 master 519ff5ebcdab70d9
-ohat 971542f25fe4648c
+ohat a10b192393fa2096
 pad 694f80f0082ff6cb
 pad2 2d97e9581533c425
 perc e9ca02bde86dfd2e

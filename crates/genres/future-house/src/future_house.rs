@@ -208,6 +208,24 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::House,
+        // 定番 (909) のほかは、今あるキットの一部の部品に替える (docs/genres/future-house.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [None, Some((DrumKit::Bigroom, 1.07)), None, None, None],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    None,
+                    Some((DrumKit::Tr707, 1.07)),
+                    Some((DrumKit::Tr707, 1.17)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
         chimes: (10, 20.0, -4.0, 1.0, 0.3),
         // リム・コンガ風のタム・高いリム (ガラージ寄りのパーカッション)

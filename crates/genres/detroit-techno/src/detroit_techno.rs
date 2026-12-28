@@ -201,6 +201,30 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Techno,
+        // 定番 (techno) のほかは、今あるキットの一部の部品に替える (docs/genres/detroit-techno.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::Tr808, 0.77)),
+                    None,
+                    Some((DrumKit::Tr808, 1.07)),
+                    Some((DrumKit::Tr808, 1.08)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::House, 0.79)),
+                    None,
+                    Some((DrumKit::House, 0.93)),
+                    Some((DrumKit::House, 0.9)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Root(31.35),
         chimes: (8, 14.0, -9.0, 1.0, 0.3),
         // ライドの 3 つの音 (明るさ・長さ・高さ)

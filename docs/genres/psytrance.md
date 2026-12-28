@@ -344,3 +344,10 @@ Melodic Dubstep の話なので psytrance では扱わない):
 - 根拠: ADSR「Psy Trance Fractal Forest」(forest・goa 向けの素材集) の中身が「Pad Loops (Glass, Choir, Rotary)」「Bell & Mallet Loops」「Metallic FM Sequence Loops」
   https://www.adsrsounds.com/product/presets/sample-pack-off-psy-trance-fractal-forest/ 。この 2 つの役に当てたことと重みは**類推**。
 - 聴こえ方: 合唱の曲はビルドの長い音が「アー」に、ガラスの曲は硬く澄む。ベルの曲は最後の山の主題の上に鐘の粒が乗る。
+
+## 8. 曲ごとのキット (2026-12)
+
+定番の `psy` のほかは、`techno` か `trance` のハット (重み 0.5・0.25・0.25。キックは替えない。仕組みと表は [sound_design.md](../sound_design.md)「曲ごとのキット」)。
+
+- 根拠: **類推**。ハットの音源を指定した資料は見つからなかった。
+- 聴こえ方: ハットが暗く硬い曲と、少し長い曲が出る。

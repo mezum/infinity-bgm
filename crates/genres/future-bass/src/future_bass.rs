@@ -221,6 +221,20 @@ pub const DEF: GenreDef = GenreDef {
     sound: SoundDef {
         // 808 風 (ユーザーの決定。ハーフタイムのクラップ・スネアとハットのロールが主役)
         kit: DrumKit::Tr808,
+        // 定番 (808) のほかは、今あるキットの一部の部品に替える (docs/genres/future-bass.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    Some((DrumKit::House, 1.1)),
+                    Some((DrumKit::House, 0.84)),
+                    Some((DrumKit::House, 0.82)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
         // きらきらした鈴 (ビルド・ブレイクの頭)
         chimes: (10, 22.0, -4.0, 1.0, 0.35),

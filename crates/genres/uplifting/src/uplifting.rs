@@ -240,6 +240,21 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Trance,
+        // 定番 (trance) のほかは、今あるキットの一部の部品に替える (docs/genres/uplifting.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (0.25, [None, Some((DrumKit::House, 0.97)), None, None, None]),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    None,
+                    Some((DrumKit::House, 1.01)),
+                    Some((DrumKit::House, 1.01)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Pick(&[0.0, -1.0, -2.0]),
         chimes: (14, 24.0, -4.0, 1.1, 0.25),
         // ボンゴ / コンガ風のタム

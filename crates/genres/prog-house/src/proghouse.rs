@@ -219,6 +219,30 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::House,
+        // 定番 (909) のほかは、今あるキットの一部の部品に替える (docs/genres/prog-house.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::Deep, 1.38)),
+                    None,
+                    Some((DrumKit::Deep, 0.87)),
+                    Some((DrumKit::Deep, 0.86)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::Trance, 1.03)),
+                    None,
+                    Some((DrumKit::Trance, 1.02)),
+                    Some((DrumKit::Trance, 0.99)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Pick(&[-1.0, 0.0]),
         chimes: (12, 22.0, -5.0, 1.2, 0.25),
         // リム / 高いタム / 中くらいのタム
