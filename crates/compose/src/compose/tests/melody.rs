@@ -897,8 +897,11 @@ fn lead_harmony() {
             }
             // 箇所 = 頭の音と和音のまま続く音のまとまり (docs/melody.md 6.10。以前は発音ごとに数えていた)
             // 主旋律をほぼ全部和音にした最後のドロップ (docs/melody.md 6.13) は箇所の上限の外
-            let full = full_harm_sections(&s, &hs);
-            let groups: Vec<_> = harm_groups(&hs)
+            // つながりは、16 分で切った音 (future-bass) を伸ばして見る (上の決まりは鳴る長さのまま)
+            let long = uncut(s.clone());
+            let lh = harm_notes(&long);
+            let full = full_harm_sections(&long, &lh);
+            let groups: Vec<_> = harm_groups(&lh)
                 .into_iter()
                 .filter(|g| !full.iter().any(|f| g.0 >= f.0 - 1e-6 && g.0 < f.1))
                 .collect();
@@ -1035,7 +1038,7 @@ fn last_drop_full_harmony() {
     for g in heavy_genres() {
         let (mut gw, mut gf, mut gc, mut climbed) = (0, 0, 0.0, 0);
         for seed in 1..=30 {
-            let s = generate(g, seed, &Options::default());
+            let s = uncut(generate(g, seed, &Options::default()));
             let hs = harm_notes(&s);
             if hs.is_empty() {
                 continue;

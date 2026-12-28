@@ -175,7 +175,7 @@ fn mood_levels_keep_limits() {
                     bad.push(format!("{id}: 小節 {} {}", x.bar, x.kind));
                 }
             }
-            let n = nct(s);
+            let n = nct(&uncut(s.clone()));
             if n.floating * 100 >= n.total().max(1) {
                 bad.push(format!("{id}: 浮いた音 {}/{}", n.floating, n.total()));
             }

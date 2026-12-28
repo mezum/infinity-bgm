@@ -138,18 +138,29 @@ fn character(s: &Score) -> [f64; 5] {
     ]
 }
 
+/// ドロップで和音が鳴っている拍・主旋律が鳴っている 16 分の割合の、1 曲ごとの上限 (seed 1〜30 の最大は 0.370・0.426)。
+/// 前は future-bass との比で見ていた (future-bass が音を 16 分で切るようになり、比べられない。docs/genres/future-bass.md 28 章)
+const MAX_STAB: f64 = 0.4;
+const MAX_LEAD: f64 = 0.45;
+
 /// 決め手が計測に出ている (30 曲、同じ seed の future-bass・melodicdubstep と比べる。`--nocapture` で値を出す):
-/// 短調系の曲が 8 割以上で両方より多い、ドロップで和音が鳴っている拍が future-bass の半分未満 (和音が薄い)、
+/// 短調系の曲が 8 割以上で両方より多い、ドロップで和音が鳴っている拍が 1 曲ごとに [`MAX_STAB`] 以下 (和音が薄い)、
 /// 808 の 1 音が 1.2 拍以上でスライドの音が 5 % 以上 (相手は 0。スライドは句末だけなので少ない。`trap_source`)、ロールの小節が future-bass の 1.3 倍以上
 #[test]
 fn trap_character() {
     let n = 30;
     let gs = [Genre::Trap, Genre::FutureBass, Genre::MelodicDubstep];
     let mut v = [[0.0; 5]; 3];
+    // 和音の鳴る拍の割合の、trap の 1 曲ごとの最大
+    let mut most = 0f64;
     for (i, g) in gs.into_iter().enumerate() {
         for seed in 1..=n {
             let s = generate(g, seed, &Options::default());
-            for (a, b) in v[i].iter_mut().zip(character(&s)) {
+            let c = character(&s);
+            if i == 0 {
+                most = most.max(c[1]);
+            }
+            for (a, b) in v[i].iter_mut().zip(c) {
                 *a += b / n as f64;
             }
         }
@@ -164,11 +175,9 @@ fn trap_character() {
     if t[0] < 0.8 || t[0] <= f[0] || t[0] <= d[0] {
         bad.push(format!("短調系 {:.2}", t[0]));
     }
-    if t[1] >= f[1] * 0.5 {
-        bad.push(format!(
-            "和音の鳴る拍 {:.2} (future-bass {:.2})",
-            t[1], f[1]
-        ));
+    println!("和音の鳴る拍 (trap の 1 曲の最大) {most:.3}");
+    if most > MAX_STAB {
+        bad.push(format!("和音の鳴る拍 {most:.3}"));
     }
     if t[2] < 1.2 {
         bad.push(format!("808 の 1 音 {:.2} 拍", t[2]));
@@ -459,10 +468,16 @@ fn source(s: &Score, v: &mut Src) {
 fn trap_source() {
     let n = 30;
     let mut out = vec![];
+    // 主旋律の鳴る 16 分の割合の、trap の 1 曲ごとの最大
+    let mut most = 0f64;
     for g in [Genre::Trap, Genre::FutureBass] {
         let mut v = Src::default();
         for seed in 1..=n {
+            let (bars, on) = (v.drop_bars, v.lead_sixteenths);
             source(&generate(g, seed, &Options::default()), &mut v);
+            if g == Genre::Trap {
+                most = most.max((v.lead_sixteenths - on) / ((v.drop_bars - bars).max(1.0) * 16.0));
+            }
         }
         let db = v.drop_bars.max(1.0);
         println!(
@@ -529,7 +544,8 @@ fn trap_source() {
         "ドロップの主旋律の発音 / 小節",
         0,
     );
-    check(t[1] <= 0.5 && t[1] < f[1] * 0.6, "主旋律の鳴る 16 分", 1);
+    println!("主旋律の鳴る 16 分 (trap の 1 曲の最大) {most:.3}");
+    check(most <= MAX_LEAD, "主旋律の鳴る 16 分 (1 曲の最大)", 1);
     check(
         t[2] >= 0.8 && t[2] > f[2] + 0.5,
         "スタブが主旋律の休みに答える",
