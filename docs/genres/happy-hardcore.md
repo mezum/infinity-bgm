@@ -34,6 +34,9 @@
 - 4 つ打ちのキックは替えない (jcore のブレイクビーツのキックの型は使わない)。裏のオープンハット (`ohat_vol` 0.18)、16 分 / 8 分のハット、2・4 拍のクラップ。
 - ブレイクビーツの層 (2026-12-16、11 章): 曲の 7 割で、ヴァース・サビのキックが 4 つ打ちの小節に、トラック `brk` (キット break のスネア) を
   重ねる。型は曲ごとに 3 つから 1 つ (`hh_brk_amen`・`hh_brk_two`・`hh_brk_roll`)。キックの音は持たない。
+- 曲ごとのキット (2026-12): キックは全曲 `hardcore` (主音に合わせる)。クラップも同じ。スネア・ハット・オープンハットは、`hardcore` が半分、
+  `break` と 909 (`house`) が 1/4 ずつ。90 年代のレイヴの作り直しで 808 のキック + 909 のハットをブレイクに重ねる例: MusicRadar https://www.musicradar.com/tuition/tech/how-to-build-a-layered-90s-style-rave-breakbeat-636596。
+  スネアまで 909 にするのと、ハットを `break` にするのは類推。仕組みは [sound_design.md](../sound_design.md)「曲ごとのキット」。
 
 ## 5. ベースライン
 

@@ -35,6 +35,10 @@ docs/new_genres.md N3.1 の案を出発点に、実装の値で直したもの (
 - キット `house` (パンチのある短いキック、音程は −1〜+1 半音から)、2・4 拍のクラップ、16 分 / 8 分のハット、裏のオープンハット。
   スウィング無し。ゴーストキック (サイドチェイン) あり。
 - パーカッション: 低いタム・高低 2 つのリム、`perc_tribal`。
+- 曲ごとのキット (2026-12): キックは全曲 `house`。半分は定番 (909)、1/4 は big room の厚いクラップ (`bigroom`)、1/4 は 707 のハット・オープンハット。
+  どちらも electro house の出典は見つからず類推 (909 のクラップに別のクラップを重ねて厚くする例は Attack Magazine: Big room house
+  https://www.attackmagazine.com/technique/beat-dissected/big-room-house/ 、ハウス系で 707 のハットを使う例は Twisted tech house
+  https://www.attackmagazine.com/technique/beat-dissected/twisted-tech-house/ )。仕組みは [sound_design.md](../sound_design.md)「曲ごとのキット」。
 
 ## 5. ベースライン
 

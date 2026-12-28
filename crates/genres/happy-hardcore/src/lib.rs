@@ -7,6 +7,6 @@
 
 use ibgm_compose_std::compose;
 use ibgm_compose_std::compose::genre::*;
-use ibgm_core::score;
+use ibgm_core::{score, synth};
 
 pub mod happy_hardcore;

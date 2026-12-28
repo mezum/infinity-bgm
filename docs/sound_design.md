@@ -378,6 +378,7 @@ trap・big-room・electro-house・melodic-dubstep の 2 割の曲 (`SoundDef::ta
 
 ジャンルの表 (重み, 部品ごとの (キット, 音量の倍率)) から、専用の乱数 (`drum-kit:<ジャンル>`) で 1 行を選び、kick・clap・snare・hat・ohat の
 キットを差し替える (`sound::kit_part`)。先頭の行が定番 (`SoundDef::kit` のまま、重み 0.5)。音符・ほかの音色は変わらない。区切りのフィルのタムはスネアのキットに揃う。
+表の「ハット」はクローズドとオープンの両方、書いていない部品は定番のまま。
 
 | ジャンル | 定番 (0.5) | 0.25 | 0.25 |
 |---|---|---|---|
@@ -386,6 +387,11 @@ trap・big-room・electro-house・melodic-dubstep の 2 割の曲 (`SoundDef::ta
 | french-house | 909 (`house`) | 707 | 909 のキック + 808 |
 | nu-disco | `disco` | 707 | `disco` のキック・スネア + 808 のクラップ・ハット |
 | synthwave | `retro` (LinnDrum 風) | 707 のキック・ハット (スネアは `retro`) | 808 のハット (ほかは `retro`) |
+| tech-house | `techno` | 909 (`house`) のクラップ・スネア・ハット | 707 のクラップ・スネア + 808 のオープンハット |
+| electro-house | 909 (`house`) | `bigroom` のクラップ | 707 のハット |
+| trap | 808 | 909 (`house`) のスネア・ハット | 707 のハット (スネアは 808) |
+| eurobeat | `euro` | 707 のスネア・ハット | 909 (`house`) のスネア・ハット |
+| happy-hardcore・uk-hardcore・breakbeat-hardcore | `hardcore` | `break` のスネア・ハット | 909 (`house`) のスネア・ハット |
 
 - 根拠は各ジャンルの文書。重みは案の値。
 - 差し替えた部品には `live` (生ドラム寄り) を掛けない: 機材の音のまま鳴らして定番との差を残す。

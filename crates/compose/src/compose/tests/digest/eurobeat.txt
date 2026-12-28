@@ -5,11 +5,11 @@ chords f08f067bba43c565
 crash 178a7473527b9009
 downlift 4b29d58f3a185ba6
 echo 62914764100ca20e
-gap_snare c4231095b4928c26
+gap_snare a8e88e5e9bc873ad
 gtr 5bca400ebec483f7
 gtr2 b0bc2080e937df3a
 gtr_lead 1bcce91ee3c1126a
-hat 1da067f808d0451d
+hat c3d0652e6cbf6dcb
 impact 3e3c7300b2665c83
 kick 52344a9d94d7898a
 lead b567a3b14055b42d
@@ -21,7 +21,7 @@ lead_pluck 7151a1479fb7be29
 lead_sub 4517136ca2278020
 lead_wide 540d0c57bfa81a19
 master 5716d6bb8d50f0a4
-ohat ffe693f242fabde4
+ohat 058fc1cf6d7a681a
 orch 78a9452f11629d7a
 orch_air 8e11111116921bba
 orch_bus f6d7caed21327ecd
@@ -38,9 +38,9 @@ rev_clap 9eda6c9330999e9d
 rev_crash a47351520c58fef3
 riff 534cdb1db69b33ab
 riser 0285dee6c796c364
-snare d372d1c3c7fa1f76
+snare 595918c7c80ce9ba
 str 7b0796e39fc6ad65
-toms 6954b009efbec0eb
+toms 2dd8dd795be35734
 verb_hall 4fbdcadfcd763c01
 verb_room 14c2c466cb5c5f2a
 vox e84aa16b17da0b74

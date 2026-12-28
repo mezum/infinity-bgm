@@ -208,6 +208,30 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Hardcore,
+        // 定番のほかは、break と 909 のスネア・ハット (キックは主音に合わせるので替えない。docs/genres/uk-hardcore.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    Some((DrumKit::Break, 1.15)),
+                    Some((DrumKit::Break, 1.02)),
+                    Some((DrumKit::Break, 1.02)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    Some((DrumKit::House, 1.26)),
+                    Some((DrumKit::House, 0.85)),
+                    Some((DrumKit::House, 0.85)),
+                ],
+            ),
+        ],
         // キット hardcore の終点 56 Hz (MIDI 33.3) から主音へ (happy-hardcore と同じ)
         kick_tune: KickTune::Root(33.3),
         chimes: (12, 26.0, -2.0, 0.9, 0.35),

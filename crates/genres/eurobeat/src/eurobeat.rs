@@ -201,6 +201,30 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Euro,
+        // 定番のほかは、707 と 909 のスネア・ハット (docs/genres/eurobeat.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    Some((DrumKit::Tr707, 0.89)),
+                    Some((DrumKit::Tr707, 0.65)),
+                    Some((DrumKit::Tr707, 0.64)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    Some((DrumKit::House, 0.95)),
+                    Some((DrumKit::House, 0.55)),
+                    Some((DrumKit::House, 0.55)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Pick(&[0.0, 1.0, 2.0]),
         chimes: (16, 22.0, -1.0, 0.9, 0.2),
         // タンバリン風の金属的なハット / カウベル

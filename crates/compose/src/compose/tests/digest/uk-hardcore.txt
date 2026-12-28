@@ -10,15 +10,15 @@ echo ab6d6770acab9448
 fall a198ee7b4e9eb82b
 fall_short 2fe21af53ba29455
 gap_kick 0b760f91ec5e03de
-gap_snare 5c2a41c60a33f509
-hat e86855b83b76565c
+gap_snare feadd406fbc85b2f
+hat a7661806eebd3928
 impact 5b056caa40403955
 keys a6fceb0bf6b45776
 kick 7fa0774d4e3a1a09
 lead b80e0ecb841d00b9
 lead2 35c94923d1f4ad5f
 master 2aeeeec694d73583
-ohat 1f562ec7626c3430
+ohat 790ca052772172b4
 pad 4f3b4b83d2835ec9
 pad2 0cca6146f39f3919
 perc d13d873cf4f5b695
@@ -27,7 +27,7 @@ rev_crash b25f9dd5fc89f01f
 rev_kick e8cae5c5f25a6614
 riser 76b4be619024ea3a
 riser_short 32837796286e814e
-snare 2aff6f9b1c96bc64
+snare 1ea65736a0ad3444
 subdrop 10f325413e655e06
 uplift cb2d3ae211e51bbc
 verb_hall d28222645a47d862

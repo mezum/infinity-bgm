@@ -214,6 +214,24 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::House,
+        // 909 が定番。big room の厚いクラップと、707 のハット (docs/genres/electro-house.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [None, Some((DrumKit::Bigroom, 1.08)), None, None, None],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    None,
+                    Some((DrumKit::Tr707, 1.17)),
+                    Some((DrumKit::Tr707, 1.17)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
         chimes: (12, 26.0, -2.0, 0.9, 0.35),
         percs: [

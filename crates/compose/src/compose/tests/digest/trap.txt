@@ -9,8 +9,8 @@ downlift 0059006ad47810ae
 echo f6643fcea5497eba
 fall 246648022bf9a394
 gap_kick 298c52f58b48ca8b
-gap_snare dfdd313e83a85f50
-hat f52ced93ffaa300b
+gap_snare 9bbb13f8c1d9d6d9
+hat 7ffcbea0ddf8bbd8
 impact 791beaf36b8143e1
 keys 4c67eff839291eec
 kick 3d5c584127fa915c
@@ -18,7 +18,7 @@ kick_sc f019b4d70b03b024
 lead 97c3f087d81306f1
 lead2 32d5b80435e8a8c7
 master 2771a1c2c515e045
-ohat f7206546301e1010
+ohat fdc614fd2f7a3c88
 pad 986c79cdce0c1953
 pad2 89341ef4c98bac90
 perc 553b12b77f7a27ad
@@ -27,7 +27,7 @@ rev_crash df10daa170bb4837
 rev_kick dbb2f687020b3545
 riser 85ce1ab312222e16
 riser_short 89a3990faf224f84
-snare 301538ed5694604b
+snare 1094126bcfccd924
 subdrop 17782f86302e06fd
 uplift 76fe6eaf4ae715e6
 verb_hall c680011b20fa38e9
