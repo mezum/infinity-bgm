@@ -367,6 +367,9 @@ pub struct ThemeDef {
     /// 主題の頭の小節のリズムを置き換える型 ([`regrid`]。docs/melody.md 6.25。書き方は [`Style::cells`]。系列 `melody-grid`)。
     /// 空なら置き換えない
     pub grids: &'static [&'static str],
+    /// 小節の中の音の動きの型 ([`moves`]。docs/melody.md 6.27) の重み。曲ごとに主な型を 2 つと、5・6 小節目だけの型を 1 つ選ぶ。
+    /// 歌ものの A メロにも掛ける。系列 `melody-moves`。空なら掛けない (掛けるなら 3 つ以上)
+    pub moves: &'static [(Move, f64)],
     /// ドロップの主題の句の終わりを空けて、別の楽器が短く返す確率 (曲ごと。[`super::reply`]。系列 `melody-reply`)。0 は返さない
     pub reply: f64,
     /// 返す楽器 (トラック名)・重み・強さ (velocity。主旋律は 100)。曲ごとに 1 つ選ぶ
@@ -400,6 +403,7 @@ impl ThemeDef {
         rest_in: 0.0,
         ahead: 0.0,
         grids: &[],
+        moves: &[],
         reply: 0.0,
         reply_by: &[],
     };
@@ -2690,7 +2694,7 @@ pub fn theme(
         ..*st
     };
     let stair = (th.stair > 0.0 && sr.chance(th.stair)).then_some(&mut sr);
-    let (mut line, base, form) = theme_base(rng, st, h, at, cad, th.qa);
+    let (mut line, mut base, form) = theme_base(rng, st, h, at, cad, th.qa);
     probe(2, (8 / form.len() as i32).max(1), &line);
     shape_line(&mut own, st, h, &mut line, at, form, th.line, stair);
     connect(st, h, &mut line);
@@ -2726,7 +2730,15 @@ pub fn theme(
         let mut r = Rng::new(rng.0, "melody-grid");
         regrid(&mut r, st, h, &mut line, at, th.grids);
     }
-    start(rng, h, &mut line, at, form, th);
+    start(rng, st, h, &mut line, at, form, th);
+    if !th.moves.is_empty() {
+        // 予告 (`tease`) に使う原型の 1 小節目も、できた主題の高さにする (頭の音を抜いた主題は後ろから対応させる)
+        let head = |n: &&Note| n.role != Role::Pickup && (at..at + BAR).contains(&n.start);
+        let old = base.iter_mut().filter(|n| (0..BAR).contains(&n.start));
+        for (b, n) in old.rev().zip(line.iter().filter(head).rev()) {
+            (b.step, b.acc, b.role, b.fig) = (n.step, n.acc, n.role, n.fig);
+        }
+    }
     if th.color > 0.0 {
         color_tones(
             &mut Rng::new(rng.0, "melody-color"),
@@ -2838,9 +2850,18 @@ fn regrid(
     }
 }
 
-/// 素材 (`at` からの、反復の構造 `form` の線。絶対位置) の出だしを変える ([`rest_in`]・[`turn_start`]。docs/melody.md 6.23)。
-/// 乱数は専用の系列
-pub fn start(rng: &Rng, h: &Harm, line: &mut Vec<Note>, at: i32, form: &[Op], th: &ThemeDef) {
+/// 素材 (`at` からの、反復の構造 `form` の線。絶対位置) の仕上げ: 出だしを変え ([`rest_in`]・[`turn_start`]。docs/melody.md
+/// 6.23)、その間で小節の動きの型を掛ける ([`moves`])。音の位置を変える処理は全部この前に終わっているので、型の有無で主題の
+/// リズムは変わらない。乱数は専用の系列
+pub fn start(
+    rng: &Rng,
+    st: &Style,
+    h: &Harm,
+    line: &mut Vec<Note>,
+    at: i32,
+    form: &[Op],
+    th: &ThemeDef,
+) {
     if th.rest_in > 0.0 {
         rest_in(
             &mut Rng::new(rng.0, "melody-enter"),
@@ -2851,9 +2872,317 @@ pub fn start(rng: &Rng, h: &Harm, line: &mut Vec<Note>, at: i32, form: &[Op], th
             th.rest_in,
         );
     }
+    if !th.moves.is_empty() {
+        moves(
+            &mut Rng::new(rng.0, "melody-moves"),
+            st,
+            h,
+            line,
+            at,
+            th.moves,
+        );
+    }
     if th.off_root > 0.0 {
         turn_start(&mut Rng::new(rng.0, "melody-start"), h, line, at, th);
     }
+}
+
+/// 小節の中の音の動きの型 (docs/melody.md 6.27)。`at` の値は小節の頭の音からの段
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Move {
+    /// 順に上る・下りる
+    Up,
+    Down,
+    /// 山・谷
+    Hill,
+    Dip,
+    /// 上へ跳んで順に下りる・下へ跳んで順に上る
+    Leap,
+    Dive,
+    /// 動かない音と、下りる・上る線の往復
+    PedalDown,
+    PedalUp,
+    /// 和音をなぞる (上・下)
+    ArpUp,
+    ArpDown,
+    /// 3 度ずつ折れながら下りる・上る
+    FallThirds,
+    ClimbThirds,
+}
+
+impl Move {
+    /// `n` 音のうち `i` 番目
+    fn at(self, i: i32, n: i32) -> i32 {
+        let hill = i.min(n - 1 - i);
+        let top = (n - 1).clamp(3, 4);
+        match self {
+            Move::Up => i,
+            Move::Down => -i,
+            Move::Hill => hill,
+            Move::Dip => -hill,
+            Move::Leap => (i > 0) as i32 * (top + 1 - i),
+            Move::Dive => (i > 0) as i32 * -(top + 1 - i),
+            Move::PedalDown => (i % 2) * (4 - i / 2),
+            Move::PedalUp => (i % 2) * (2 + i / 2),
+            Move::ArpUp => [0, 2, 4, 2][(i % 4) as usize],
+            Move::ArpDown => [0, -2, -4, -2][(i % 4) as usize],
+            Move::FallThirds => -(i / 2) - (i % 2) * 2,
+            Move::ClimbThirds => i / 2 + (i % 2) * 2,
+        }
+    }
+    /// `n` 音の小節の段の並び。6 音以上なら半分ずつ同じ型にし、後ろ半分を `d` 段ずらす (反復進行)
+    pub fn bar(self, n: usize, d: i32) -> Vec<i32> {
+        let half = if n >= 6 { n.div_ceil(2) } else { n };
+        (0..n)
+            .map(|i| {
+                let k = i / half;
+                self.at((i % half) as i32, half.min(n - k * half) as i32) + k as i32 * d
+            })
+            .collect()
+    }
+}
+
+/// 型を引いて比べる回数
+const MOVE_TRIES: usize = 48;
+
+/// 線 (`at` から) の小節ごとの高さを、曲ごとに選んだ動きの型 ([`Move`]) に沿って選び直す (docs/melody.md 6.27)。リズムと小節の
+/// 平均の高さは変えない。主な型 2 つを小節の偶数・奇数に割り当て (同じリズムの小節は同じ型)、5・6 小節目は別の型にする。
+/// 4 小節の句の最後の 2 拍 (終止・問いと答え・語尾の飾り) と、アウフタクトの付いた頭は動かさない。
+/// 型に沿って置けない小節と、置くと強拍のコードトーンでない音・仕上げが直す音・大きな跳躍が増えるか音域が広がりすぎる小節は、
+/// 元のまま残す。それが 4 分の 1 を超える引きと、音階をなぞる音・小節の頭のジグザグが増えるか、仕上げの後に同じ高さの反復が
+/// 減るか句の終わりが変わる引きは捨てる。残りのうち、反復 (同じ高さと、高さをずらした同じ形) が最も多い引きを使う。
+/// 全部捨てたら元の線のまま
+fn moves(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i32, pool: &[(Move, f64)]) {
+    let n = line.last().map_or(0, |n| (n.start - at) / BAR + 1);
+    // 小節ごとの (アウフタクト以外の音の番号, 頭からの位置)
+    let bars: Vec<(Vec<usize>, Vec<i32>)> = (0..n)
+        .map(|b| {
+            let t = at + b * BAR;
+            (0..line.len())
+                .filter(|&i| line[i].role != Role::Pickup && (t..t + BAR).contains(&line[i].start))
+                .map(|i| (i, line[i].start - t))
+                .unzip()
+        })
+        .collect();
+    let third = |b: usize| (4..6).contains(&(b % 8));
+    // 同じリズムの最初の小節 (5・6 小節目どうし、それ以外どうし)
+    let first = |b: usize| {
+        let same = |&a: &usize| third(a) == third(b) && bars[a].1 == bars[b].1;
+        (0..b).find(same).unwrap_or(b)
+    };
+    let mean = |v: &[i32]| v.iter().sum::<i32>() as f64 / v.len() as f64;
+    let steps =
+        |v: &[Note], b: usize| -> Vec<i32> { bars[b].0.iter().map(|&i| v[i].step).collect() };
+    // 4 小節の句の最後の 2 拍
+    let tail = |n: &Note| (n.start - at).rem_euclid(4 * BAR) >= 4 * BAR - 8 * S16;
+    let main = |v: &[Note]| -> Vec<Note> {
+        (v.iter().filter(|n| n.role != Role::Pickup).copied()).collect()
+    };
+    let off = |v: &[Note]| {
+        (main(v).iter())
+            .filter(|n| n.start % (8 * S16) == 0 && !h.is_ct(n.start, n.step))
+            .count()
+    };
+    let span = |v: &[Note]| {
+        let v = main(v);
+        let x = || v.iter().map(|n| n.step);
+        x().max().zip(x().min()).map_or(0, |(a, b)| a - b)
+    };
+    let good =
+        |v: &[Note]| off(v) <= off(line) && no_worse(h, line, v) && span(v) <= span(line).max(12);
+    // 音階をなぞる音 (5 音以上続く順次) は 6 分の 1 まで
+    let scales = scale_run_len(line).max(line.len() / 6);
+    // 小節の頭の高さが 8 小節のあいだ上下を繰り返す (docs/bar_head_contour.md)
+    let zigzag = |v: &[Note]| {
+        let x: Vec<i32> = (0..8).filter_map(|b| bar_head(v, at + b * BAR)).collect();
+        let d: Vec<i32> = x.windows(2).map(|w| (w[1] - w[0]).signum()).collect();
+        d.len() == 7 && d.windows(2).all(|w| w[0] * w[1] < 0)
+    };
+    let tidied = |v: &[Note]| {
+        let mut v = v.to_vec();
+        tidy(h, &mut v);
+        main(&v)
+    };
+    let ends = |v: &[Note]| -> Vec<_> {
+        (v.iter().filter(|n| tail(n)))
+            .map(|n| (n.start, n.step))
+            .collect()
+    };
+    // 前の小節と (同じ高さ, 同じ形) で繰り返す小節の数
+    let repeats = |v: &[Note]| -> (usize, usize) {
+        let pat = |b: i32| -> Vec<(i32, i32)> {
+            let t = at + b * BAR;
+            (v.iter().filter(|n| (t..t + BAR).contains(&n.start)))
+                .map(|n| (n.start - t, n.step))
+                .collect()
+        };
+        let p: Vec<_> = (0..n).map(pat).filter(|p| p.len() >= 3).collect();
+        let rel = |p: &[(i32, i32)]| -> Vec<_> { p.iter().map(|x| (x.0, x.1 - p[0].1)).collect() };
+        let count = |f: &dyn Fn(usize, usize) -> bool| {
+            (0..p.len()).filter(|&i| (0..i).any(|j| f(i, j))).count()
+        };
+        (
+            count(&|i, j| p[i] == p[j]),
+            count(&|i, j| rel(&p[i]) == rel(&p[j])),
+        )
+    };
+    let finished = tidied(line);
+    let old = repeats(&finished);
+    let mut best: Option<(usize, Vec<Note>)> = None;
+    for _ in 0..MOVE_TRIES {
+        let mut ms: Vec<Move> = vec![];
+        while ms.len() < 3 {
+            let m = *rng.weighted(pool);
+            if !ms.contains(&m) {
+                ms.push(m);
+            }
+        }
+        let d = *rng.pick(&[-2, -1, 1, 2]);
+        let mut v = line.clone();
+        let (mut done, mut left) = (vec![], 0);
+        for (b, (idx, _)) in bars.iter().enumerate() {
+            let led = idx.first().is_some_and(|&i| i > 0) && line[idx[0] - 1].role == Role::Pickup;
+            let fixed: Vec<bool> = (idx.iter().enumerate())
+                .map(|(k, &i)| (k == 0 && led) || tail(&line[i]))
+                .collect();
+            if idx.len() < 3 || fixed.iter().filter(|x| !**x).count() < 2 {
+                continue;
+            }
+            // 前に置いた同じリズムの小節があれば、その形を元の線の高さの差だけずらして写す (曲の中の反復を保つ)
+            let a = first(b);
+            let was = mean(&steps(line, b));
+            let (want, base) = if done.contains(&a) {
+                (steps(&v, a), was - mean(&steps(line, a)))
+            } else {
+                let want = ms[if third(b) { 2 } else { a % 2 }].bar(idx.len(), d);
+                let base = was - mean(&want);
+                (want, base)
+            };
+            let mut w = v.clone();
+            if fit_move(st, h, &mut w, idx, &want, base, &fixed) && good(&w) {
+                v = w;
+                done.push(b);
+            } else {
+                left += 1;
+            }
+        }
+        if done.is_empty() || done.len() < 3 * left {
+            continue;
+        }
+        for t in (at..at + n * BAR).step_by((8 * BAR) as usize) {
+            let r = |t: i32| v.partition_point(|n| n.start < t);
+            // 句の終わりは外して頂点を決める (語尾の飾りは頂点より高くてよい)
+            let ix: Vec<usize> = (r(t)..r(t + 8 * BAR)).filter(|&i| !tail(&v[i])).collect();
+            let mut part: Vec<Note> = ix.iter().map(|&i| v[i]).collect();
+            place_climax(rng, st, h, &mut part, t, 8 * BAR);
+            for (&i, n) in ix.iter().zip(part) {
+                v[i] = n;
+            }
+        }
+        limit_runs(st, h, &mut v);
+        if good(&v) && scale_run_len(&v) <= scales && (!zigzag(&v) || zigzag(line)) {
+            let t = tidied(&v);
+            let r = repeats(&t);
+            if r.0 >= old.0
+                && ends(&t) == ends(&finished)
+                && best.as_ref().is_none_or(|b| r.0 + r.1 > b.0)
+            {
+                best = Some((r.0 + r.1, v));
+            }
+        }
+    }
+    if let Some((_, v)) = best {
+        *line = v;
+    }
+}
+
+/// 小節の音 (`idx`。`fixed` は動かさない) を、段の並び `want` を `base` 段ずらした高さに近づける。1・3 拍目の頭と長い音は
+/// コードトーンかテンション、ほかは前後と 2 度で繋がる経過音も使う。段の並びから離れすぎるなら変えずに false
+fn fit_move(
+    st: &Style,
+    h: &Harm,
+    v: &mut [Note],
+    idx: &[usize],
+    want: &[i32],
+    base: f64,
+    fixed: &[bool],
+) -> bool {
+    let n = idx.len();
+    let pit = |t: i32, x: i32| h.scale.semis(x) + h.alt(t, x);
+    let tens = |t: i32, s: i32| tension_ok(h, t, s) && (st.motion.tensions() || t % (4 * S16) != 0);
+    let step = |a: (i32, i32), b: (i32, i32)| {
+        (a.1 - b.1).abs() == 1 && (1..=2).contains(&(pit(a.0, a.1) - pit(b.0, b.1)).abs())
+    };
+    let mut best: Option<(f64, Vec<i32>)> = None;
+    for sh in -2..=2 {
+        let sh = base.round() as i32 + sh;
+        // 最後の音の高さごとに、費用が最小の並びを残す
+        let mut layer = vec![(0.8 * (sh as f64 - base).abs(), vec![])];
+        for (k, &i) in idx.iter().enumerate() {
+            let x = v[i];
+            let tgt = want[k] + sh;
+            let strong = x.start % (8 * S16) == 0 || x.len >= 4 * S16 || is_strong(st, x.start);
+            let cands = if fixed[k] {
+                x.step..=x.step
+            } else {
+                (tgt - 2).max(st.lo - 2)..=(tgt + 2).min(st.hi + 2)
+            };
+            let mut out: Vec<(f64, Vec<i32>)> = vec![];
+            for s in cands {
+                let stable = fixed[k] || h.is_ct(x.start, s) || tens(x.start, s);
+                let passing = !strong && k > 0 && k + 1 < n && free_len(h, x.start, s, x.len);
+                if !stable && !passing {
+                    continue;
+                }
+                let mut top: Option<(f64, &Vec<i32>)> = None;
+                for (c, p) in &layer {
+                    let mut c = c + (s - tgt).abs() as f64;
+                    if let Some(&q) = p.last() {
+                        let t0 = v[idx[k - 1]].start;
+                        // 経過音は前後とも 2 度で繋ぐ
+                        let loose = !fixed[k - 1] && !h.is_ct(t0, q) && !tens(t0, q);
+                        if (loose || !stable) && !step((t0, q), (x.start, s)) {
+                            continue;
+                        }
+                        let (a, b) = (s - q, want[k] - want[k - 1]);
+                        c += 0.6 * (a - b).abs() as f64;
+                        if a.signum() != b.signum() {
+                            c += 3.0;
+                        }
+                    }
+                    if top.is_none_or(|t| c < t.0) {
+                        top = Some((c, p));
+                    }
+                }
+                if let Some((c, p)) = top {
+                    out.push((c, p.iter().copied().chain([s]).collect()));
+                }
+            }
+            layer = out;
+        }
+        for e in layer {
+            if best.as_ref().is_none_or(|b| e.0 < b.0) {
+                best = Some(e);
+            }
+        }
+    }
+    let Some((_, p)) = best.filter(|b| b.0 <= 1.6 * n as f64) else {
+        return false;
+    };
+    for ((&i, s), _) in idx.iter().zip(p).zip(fixed).filter(|x| !x.1) {
+        let x = &mut v[i];
+        x.step = s;
+        x.acc = h.alt(x.start, s);
+        x.fig = Figure::Arp;
+        x.role = if h.is_ct(x.start, s) {
+            Role::Chord
+        } else if tension_ok(h, x.start, s) {
+            Role::Tension
+        } else {
+            Role::Passing
+        };
+    }
+    true
 }
 
 /// 頭の音を抜いて、休符のあと (1 拍半以内) から入る。原型の反復の単位の頭も同じように抜く (対照 `Contrast` と、弱起が

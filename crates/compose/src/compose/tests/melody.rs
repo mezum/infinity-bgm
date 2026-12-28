@@ -1974,6 +1974,237 @@ fn grids_spread_openings() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// 主旋律が最も長く鳴る区間 (`parts`。トラック `track`) の頭 16 小節の (16 分の位置, 段)
+fn vocab_line(def: &'static GenreDef, seed: u64, parts: &[Part], track: &str) -> Vec<(i32, i32)> {
+    use super::bar_head::{BarCx, deg};
+    let s = generate_draft(def, seed, &Options::default());
+    let p = plan_for(def, seed, &Options::default());
+    let ev = stats::expand(&s, track);
+    let mut best: Vec<(i32, i32)> = vec![];
+    for x in p.secs.iter().filter(|x| parts.contains(&x.part)) {
+        let (a, b) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+        let sec = || ev.iter().filter(|e| (a..b).contains(&(e.beat + 1e-6)));
+        let Some(a) = sec().next().map(|e| (e.beat / 4.0 + 1e-6).floor() * 4.0) else {
+            continue;
+        };
+        let mut v = BTreeMap::new();
+        for e in sec().filter(|e| e.beat < a + 64.0 - 1e-6) {
+            let bar = (e.beat / 4.0 + 1e-6) as u32 + 1;
+            let k = (s.key.iter().rev().find(|k| k.at.bar <= bar)).unwrap_or(&s.key[0]);
+            let cx = BarCx {
+                key_root: k.root.midi,
+                scale: k.scale,
+                root: 0,
+                tones: vec![],
+            };
+            let top = v
+                .entry(((e.beat - a) * 4.0).round() as i32)
+                .or_insert(i32::MIN);
+            *top = deg(e.midi, &cx).max(*top);
+        }
+        let bars = |v: Option<i32>| v.map_or(0, |t| t / 16 + 1);
+        if bars(v.keys().last().copied()) > bars(best.last().map(|x| x.0)) {
+            best = v.into_iter().collect();
+        }
+    }
+    best
+}
+
+/// 小節の動きの型 (`ThemeDef::moves`。docs/melody.md 6.27): 使うジャンルは、型を掛けないときと比べて、よく出る動きへの偏りと
+/// 曲どうしの似具合が減り、リズムの同じ小節が同じ向きに動く割合が増え、同じ高さの反復は減らない
+#[test]
+fn moves_spread_shapes() {
+    type Line = Vec<(i32, i32)>;
+    const SEEDS: u64 = 60;
+    const NAMES: [&str; 11] = [
+        "動き 3 つの上位 10 種 %",
+        "曲どうしの重なり %",
+        "形の混ざり方の違い %",
+        "同じ高さの反復 %",
+        "同じリズムの小節の向きの一致 %",
+        "2 度だけの動き 4 つ %",
+        "1 小節の形の数",
+        "16 小節の平坦 %",
+        "小節の頭のジグザグ %",
+        "高さの変わった曲 %",
+        "音の位置の変わった曲 %",
+    ];
+    fn hist<K: Ord>(v: impl Iterator<Item = K>) -> BTreeMap<K, f64> {
+        let mut h = BTreeMap::new();
+        v.for_each(|k| *h.entry(k).or_insert(0.0) += 1.0);
+        let n: f64 = h.values().sum();
+        h.values_mut().for_each(|x| *x /= n);
+        h
+    }
+    fn mean(v: impl Iterator<Item = f64>) -> f64 {
+        let v: Vec<f64> = v.filter(|x| x.is_finite()).collect();
+        v.iter().sum::<f64>() / v.len() as f64
+    }
+    // 2 曲ずつの分布の重なりの平均
+    fn within<K: Ord>(h: &[BTreeMap<K, f64>]) -> f64 {
+        let both = |a: &BTreeMap<K, f64>, b: &BTreeMap<K, f64>| {
+            (a.iter())
+                .map(|(k, p)| p.min(*b.get(k).unwrap_or(&0.0)))
+                .sum::<f64>()
+        };
+        let pairs = (0..h.len()).flat_map(|i| (0..i).map(move |j| (i, j)));
+        100.0 * mean(pairs.map(|(i, j)| both(&h[i], &h[j])))
+    }
+    let moves = |v: &[(i32, i32)]| -> Vec<i32> {
+        (v.windows(2).map(|w| w[1].1 - w[0].1).filter(|d| *d != 0)).collect()
+    };
+    let bars = |v: &Line| -> Vec<Line> {
+        (0..16)
+            .map(|b| {
+                (v.iter().filter(|x| x.0 / 16 == b))
+                    .map(|x| (x.0 % 16, x.1))
+                    .collect()
+            })
+            .collect()
+    };
+    // 1 小節の形: 動かない・1 回・上りきり・下りきり・山・谷・往復・混合
+    let shape = |m: &[i32]| {
+        let turns = m.windows(2).filter(|w| (w[0] > 0) != (w[1] > 0)).count();
+        match (m.len(), turns) {
+            (n @ 0..=1, _) => n,
+            (_, t @ 0..=1) => 2 + 2 * t + (m[0] > 0) as usize,
+            (n, t) if t == n - 1 => 6,
+            _ => 7,
+        }
+    };
+    let measure = |songs: &[Line], old: &[Line]| -> [f64; 11] {
+        // 主旋律が 8 小節に満たない曲 (主題が別の楽器の曲) は数えない
+        let full: Vec<&Line> = (songs.iter())
+            .filter(|v| v.last().is_some_and(|x| x.0 >= 6 * 16))
+            .collect();
+        let ms: Vec<Vec<i32>> = full.iter().map(|v| moves(v)).collect();
+        let g3: Vec<_> = (ms.iter())
+            .map(|m| hist(m.windows(3).map(|w| w.to_vec())))
+            .collect();
+        let mut all: BTreeMap<_, f64> = BTreeMap::new();
+        for (k, p) in g3.iter().flatten() {
+            *all.entry(k).or_default() += p / g3.len() as f64;
+        }
+        let mut top: Vec<f64> = all.into_values().collect();
+        top.sort_by(|a, b| b.total_cmp(a));
+        // 大きさの組 (2 度・3 度・4 度以上) と向き
+        let g4: Vec<_> = (ms.iter())
+            .map(|m| {
+                hist(
+                    (m.windows(4)).map(|w| w.iter().map(|d| (*d).clamp(-3, 3)).collect::<Vec<_>>()),
+                )
+            })
+            .collect();
+        let shapes: Vec<_> = (full.iter())
+            .map(|v| hist((bars(v).iter().filter(|b| !b.is_empty())).map(|b| shape(&moves(b)))))
+            .collect();
+        let per = |f: &dyn Fn(&[Line]) -> f64| mean(full.iter().map(|v| f(&bars(v))));
+        let same = |f: &dyn Fn(&Line, &Line) -> Option<bool>, back: usize, b: &[Line]| {
+            let c: Vec<bool> = (0..b.len())
+                .flat_map(|i| (i.saturating_sub(back)..i).map(move |j| (i, j)))
+                .filter_map(|(i, j)| f(&b[i], &b[j]))
+                .collect();
+            100.0 * c.iter().filter(|x| **x).count() as f64 / c.len() as f64
+        };
+        let pits = |b: &Line| -> Vec<i32> { b.iter().map(|x| x.1).collect() };
+        let pos = |b: &Line| -> Vec<i32> { b.iter().map(|x| x.0).collect() };
+        let dirs = |b: &Line| -> Vec<i32> { moves(b).iter().map(|d| d.signum()).collect() };
+        let quarters = |v: &Line| -> [f64; 4] {
+            [0, 1, 2, 3].map(|q| mean(v.iter().filter(|x| x.0 / 64 == q).map(|x| x.1 as f64)))
+        };
+        let flat = |v: &&Line| {
+            let q = quarters(v);
+            let mid = (q[1] + q[2]) / 2.0;
+            !q.iter().any(|x| x.is_nan())
+                && mid - q[0].max(q[3]) < 1.0
+                && q[0].min(q[3]) - mid < 1.0
+                && (q[3] - q[0]).abs() < 1.5
+        };
+        let zig = |b: &[Line]| {
+            let h: Vec<i32> = b[..8].iter().filter_map(|b| Some(b.first()?.1)).collect();
+            let d: Vec<i32> = h.windows(2).map(|w| (w[1] - w[0]).signum()).collect();
+            (d.len() == 7 && d[0] != 0 && d.windows(2).all(|w| w[0] == -w[1])) as i32 as f64
+        };
+        let n = songs.len() as f64;
+        let diff = |f: &dyn Fn(&Line, &Line) -> bool| {
+            100.0 * songs.iter().zip(old).filter(|(a, b)| f(a, b)).count() as f64 / n
+        };
+        [
+            100.0 * top.iter().take(10).sum::<f64>(),
+            within(&g4),
+            100.0 - within(&shapes),
+            per(&|b| {
+                let c: Vec<bool> = (1..b.len())
+                    .filter(|&i| moves(&b[i]).len() >= 2)
+                    .map(|i| (i.saturating_sub(4)..i).any(|j| pits(&b[i]) == pits(&b[j])))
+                    .collect();
+                100.0 * c.iter().filter(|x| **x).count() as f64 / c.len() as f64
+            }),
+            per(&|b| {
+                same(
+                    &|x, y| (x.len() >= 3 && pos(x) == pos(y)).then(|| dirs(x) == dirs(y)),
+                    16,
+                    b,
+                )
+            }),
+            100.0
+                * mean(ms.iter().map(|m| {
+                    let w: Vec<bool> = (m.windows(4))
+                        .map(|w| w.iter().all(|d| d.abs() == 1))
+                        .collect();
+                    w.iter().filter(|x| **x).count() as f64 / w.len() as f64
+                })),
+            per(&|b| {
+                let k: BTreeSet<Vec<i32>> = b
+                    .iter()
+                    .filter(|b| b.len() >= 2)
+                    .map(|b| moves(b))
+                    .collect();
+                k.len() as f64
+            }),
+            100.0 * full.iter().filter(|v| flat(v)).count() as f64 / full.len() as f64,
+            100.0 * per(&zig),
+            diff(&|a, b| a != b),
+            diff(&|a, b| !a.iter().map(|x| x.0).eq(b.iter().map(|x| x.0))),
+        ]
+    };
+    let mut bad = vec![];
+    for g in heavy_genres() {
+        let def = g.def();
+        if def.theme.moves.is_empty() {
+            continue;
+        }
+        let plain = with_theme(def, |t| t.moves = &[]);
+        for (name, parts, track) in [
+            ("主題", &[Part::Drop, Part::ThemeA][..], "lead"),
+            ("A メロ", &[Part::Verse, Part::AMelo][..], "vox"),
+        ] {
+            if name != "主題" && def.form.shape != form::Shape::Song {
+                continue;
+            }
+            let songs = |def| -> Vec<Line> {
+                (1..=SEEDS)
+                    .map(|seed| vocab_line(def, seed, parts, track))
+                    .collect()
+            };
+            let (old, new) = (songs(plain), songs(def));
+            let (was, now) = (measure(&old, &old), measure(&new, &old));
+            println!("{g:?} {name}");
+            for i in 0..NAMES.len() {
+                println!("  {}: {:.1} → {:.1}", NAMES[i], was[i], now[i]);
+            }
+            let ok = now[0] <= was[0] * 0.85
+                && now[1] < was[1]
+                && now[3] >= was[3]
+                && now[4] >= was[4] + 3.0;
+            if !ok {
+                bad.push(format!("{g:?} {name}: {was:.1?} → {now:.1?}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// 句の終わりの返し (`reply`。docs/melody.md 6.26): 使うジャンルは曲の 3〜8 割で、句末を空けて別の楽器が返す。空けた句末の
 /// 9 割以上に返しが入り、返す句末は全体の 6 割まで (毎回は返さない)。返しは主旋律と重ならず、コードトーンで、主旋律より弱い。
 /// 主旋律の音の頭は変わらない

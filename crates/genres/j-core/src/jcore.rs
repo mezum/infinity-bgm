@@ -84,6 +84,21 @@ pub const DEF: GenreDef = GenreDef {
         ],
         // 強拍・長い音の 9 度・6 度・sus4 → 3 度 (docs/melody_issues_plan.md M6-2)
         color: 0.3,
+        // 小節の動きの型: 駆け上がり・駆け下りと、跳んで順に戻る形を主に (割り当ては類推。docs/melody.md 6.27)
+        moves: &[
+            (crate::compose::melody::Move::Up, 1.5),
+            (crate::compose::melody::Move::Down, 1.5),
+            (crate::compose::melody::Move::Hill, 1.0),
+            (crate::compose::melody::Move::Dip, 1.0),
+            (crate::compose::melody::Move::Leap, 2.0),
+            (crate::compose::melody::Move::Dive, 1.5),
+            (crate::compose::melody::Move::PedalDown, 1.0),
+            (crate::compose::melody::Move::PedalUp, 0.7),
+            (crate::compose::melody::Move::ArpUp, 0.7),
+            (crate::compose::melody::Move::ArpDown, 0.7),
+            (crate::compose::melody::Move::FallThirds, 1.0),
+            (crate::compose::melody::Move::ClimbThirds, 1.0),
+        ],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
