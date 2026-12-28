@@ -67,6 +67,8 @@ fn future_bass_vocal_chop() {
                 bad.push(format!("seed {seed} {}: {b:?}", b.label));
             }
         }
+        // 音は 16 分で切れて母音を測る長さが無いので、伸ばした譜面で描く
+        let s = uncut(s);
         let mut solo = s.clone();
         solo.tracks.retain(|t| t.name == "lead");
         solo.prune_buses();

@@ -110,6 +110,29 @@ pub(super) fn riff_only(g: Genre, s: &crate::score::Score) -> bool {
     RIFF_LEAD.contains(&g) && !lead_drops(s).contains(&true)
 }
 
+/// 16 分で切った音 (future-bass のドロップ。clip 名の `_s16`。docs/genres/future-bass.md 28 章) を、後ろの休符へ 4 拍まで伸ばした譜面
+/// (切る前とほぼ同じ長さになる)。
+/// 音のつながり (経過音・ハモリの箇所) を、切った隙間に惑わされずに頭どうしの間隔で見るため。ほかの音とジャンルは変わらない
+pub(super) fn uncut(mut s: crate::score::Score) -> crate::score::Score {
+    use crate::score::Token;
+    for (_, c) in s.clips.iter_mut().filter(|(k, _)| k.contains("_s16")) {
+        let Some(seq) = &mut c.notes else { continue };
+        for i in 1..seq.0.len() {
+            let (a, b) = seq.0.split_at_mut(i);
+            if let (Some(Token::Note { dur, .. }), Token::Rest { dur: rest }) =
+                (a.last_mut(), &mut b[0])
+            {
+                let add = rest.min((4.0 - *dur).max(0.0));
+                *dur += add;
+                *rest -= add;
+            }
+        }
+        seq.0
+            .retain(|t| !matches!(t, Token::Rest { dur } if *dur <= 1e-9));
+    }
+    s
+}
+
 /// 旋律の検査が見る譜面: [`RIFF_LEAD`] のジャンルでドロップに主旋律の無い曲は、リフの配置を主旋律 (lead) に足す。
 /// コンプレクストロの切り替え (electro-house 型 1。1 つのリフの音を音色のトラックへ振り分ける。docs/genres/electro-house.md 14 章) は
 /// 1 本のリフ (`stab_loop`) に戻して見る (編曲の厚みに 3 本と数えない)
