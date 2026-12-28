@@ -47,6 +47,10 @@ happy-hardcore と同じ (問いと答えの 4 小節の組。答えは最後の
   4. レイヴのスタブのアクセント (happy-hardcore と同じ `rave_accents`)。
 - jcore との違い: jcore はブレイクビーツの区間でキックを替え、サビは「キックを替えたブレイク」か「4 つ打ちだけ」。このジャンルの
   サビは「4 つ打ちのキック + ブレイクの層」(指標「サビが 4 つ打ち + 層」: このジャンル 0.95、jcore 0.00。9 章)。
+- 曲ごとのキット (2026-12): キックは全曲 `hardcore` (主音に合わせる)。クラップも同じ。スネア・ハット・オープンハットは、`hardcore` が半分、
+  `break` と 909 (`house`) が 1/4 ずつ。90 年代のレイヴの作り直しで 808 のキック + 909 のハットをブレイクに重ねる例: MusicRadar https://www.musicradar.com/tuition/tech/how-to-build-a-layered-90s-style-rave-breakbeat-636596。
+  スネアまで 909 にするのと、ハットを `break` にするのは類推。替えた曲の部品には生ドラム寄り (15 章の `live`) を掛けない。
+  仕組みは [sound_design.md](../sound_design.md)「曲ごとのキット」。
 
 ## 5. ベースライン
 

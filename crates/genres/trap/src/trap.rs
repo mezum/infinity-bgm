@@ -189,6 +189,30 @@ pub const DEF: GenreDef = GenreDef {
     sound: SoundDef {
         // 808 風 (ユーザーの決定)。キックの長い尾は `rework` で縮める (808 のサブベースが低域の主役)
         kit: DrumKit::Tr808,
+        // 808 が定番。909 のスネア・ハットと、707 のハット (キックとクラップは 808 のまま。docs/genres/trap.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    Some((DrumKit::House, 1.09)),
+                    Some((DrumKit::House, 0.83)),
+                    Some((DrumKit::House, 0.82)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    None,
+                    Some((DrumKit::Tr707, 0.92)),
+                    Some((DrumKit::Tr707, 0.94)),
+                ],
+            ),
+        ],
         kick_tune: KickTune::Pick(&[-1.0, 0.0, 0.0, 1.0]),
         chimes: (10, 22.0, -4.0, 1.0, 0.35),
         // 乾いたリム / 高いリム / 高いタム

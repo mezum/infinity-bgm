@@ -194,6 +194,30 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Techno,
+        // 定番のほかは、909 のクラップ・スネア・ハットと、707 のクラップ・スネア + 808 のオープンハット (docs/genres/tech-house.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::House, 0.78)),
+                    Some((DrumKit::House, 1.12)),
+                    Some((DrumKit::House, 1.05)),
+                    Some((DrumKit::House, 0.84)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::Tr707, 0.85)),
+                    Some((DrumKit::Tr707, 1.1)),
+                    None,
+                    Some((DrumKit::Tr808, 1.02)),
+                ],
+            ),
+        ],
         // 短く深く暗いキック (少し低め)
         kick_tune: KickTune::Pick(&[-2.0, -1.0, -1.0, 0.0]),
         chimes: (8, 14.0, -8.0, 1.0, 0.3),

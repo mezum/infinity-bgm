@@ -19,7 +19,7 @@ use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::{Instrument, Scale};
 use crate::synth::{
-    DrumKind, EnvParams, FilterMode, ModDst, ModRoute, ModSrc, Preset, SynthParams, Wave,
+    DrumKind, DrumKit, EnvParams, FilterMode, ModDst, ModRoute, ModSrc, Preset, SynthParams, Wave,
 };
 
 pub const DEF: GenreDef = GenreDef {
@@ -73,6 +73,30 @@ pub const DEF: GenreDef = GenreDef {
             DrumKind::Ride,
         ],
         share: Some(&SHARE),
+        // 定番のほかは、break と 909 のスネア・ハット (キックは主音に合わせるので替えない。docs/genres/breakbeat-hardcore.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    Some((DrumKit::Break, 1.11)),
+                    Some((DrumKit::Break, 1.0)),
+                    Some((DrumKit::Break, 1.0)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    Some((DrumKit::House, 1.22)),
+                    Some((DrumKit::House, 0.83)),
+                    Some((DrumKit::House, 0.83)),
+                ],
+            ),
+        ],
         ..hh::BASE.sound
     },
     space: Some(&SPACE),

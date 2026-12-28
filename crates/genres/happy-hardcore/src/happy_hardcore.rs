@@ -16,9 +16,11 @@
 use super::{Genre, GenreDef, GenreId, Hooks};
 use crate::compose::form::{FormSec, FormTemplate, Role::*, Trick};
 use crate::compose::parts::happy_hardcore::{BASE, breakbeat, rave_accents};
+use crate::compose::sound::SoundDef;
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::score::Scale;
+use crate::synth::DrumKit;
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("happy-hardcore"),
@@ -36,6 +38,33 @@ pub const DEF: GenreDef = GenreDef {
         (Scale::Minor, 0.1),
     ],
     master_volume: 1.15,
+    sound: SoundDef {
+        // 定番のほかは、break のスネア・ハットと 909 のハット (キックは主音に合わせるので替えない。docs/genres/happy-hardcore.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    Some((DrumKit::Break, 1.17)),
+                    Some((DrumKit::Break, 1.0)),
+                    Some((DrumKit::Break, 1.0)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    None,
+                    None,
+                    Some((DrumKit::House, 0.83)),
+                    Some((DrumKit::House, 0.83)),
+                ],
+            ),
+        ],
+        ..BASE.sound
+    },
     hooks: Hooks {
         rework: Some(rework),
         ..BASE.hooks
