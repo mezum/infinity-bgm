@@ -1104,7 +1104,6 @@ fn finish(s: &mut Draft, p: &Plan) {
             t.fx.push(crate::compose::sound::duck("orch", 0.6, 1.0));
         }
     }
-    s.master.lookahead = true;
 }
 
 /// サビの芯を 1 オクターブ上げた曲 (docs/genres/eurobeat.md 8.8。高いキーの曲は上げない) は、層を上げる前の高さに残す:

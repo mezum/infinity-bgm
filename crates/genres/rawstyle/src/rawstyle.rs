@@ -949,10 +949,9 @@ fn scr_clip(p: Preset, drive: f32, ceiling: f32, bias: f32) -> crate::fx::FxSpec
     }
 }
 
-/// マスターは先読みのリミッタ (標本の間の山を -1 dBTP に収める。`Hooks::finish`)。主旋律のまとまり (スクリーチ) のシンセは
-/// 内側 4 倍で回す (発振器の折り返しを減らす。docs/sound_baseline.md「発振器の折り返し」)
+/// 主旋律のまとまり (スクリーチ) のシンセは内側 4 倍で回す (`Hooks::finish`。発振器の折り返しを減らす。
+/// docs/sound_baseline.md「発振器の折り返し」)
 fn finish(s: &mut crate::score::Draft, _p: &Plan) {
-    s.master.lookahead = true;
     crate::compose::sound::oversample_leads(s);
 }
 

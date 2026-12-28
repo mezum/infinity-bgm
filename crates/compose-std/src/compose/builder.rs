@@ -671,7 +671,8 @@ impl Builder {
             master: Master {
                 volume: p.genre.master_volume,
                 ceiling: -1.0,
-                lookahead: false,
+                // 先読みのリミッタ (標本の間の山を -1 dBTP に収める)。譜面の既定は false (`Master::default`)
+                lookahead: true,
                 fx: sound::master_fx(),
                 clips: self.master,
             },

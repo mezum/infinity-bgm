@@ -1,17 +1,21 @@
 //! jcore の曲全体の音量 (描画する)
 
 use super::super::super::common::*;
-use super::uplifting::{LOUD, loudness};
+use super::uplifting::{LOUD, Loud, loudness};
 use crate::compose::*;
 
-/// J-core の曲全体の音量: 10 曲を描画し、RMS が -17〜-14 dBFS、peak がリミッタの天井 (-1 dBFS) に届く (-1.3 dBFS 以上)、
+/// J-core の曲全体の音量: 10 曲を描画し、RMS が -17〜-14 dBFS、peak がリミッタの天井 (-1 dBFS) に届く (-1.35 dBFS 以上)、
 /// モノラル化 -1.5 dB 以内、NaN 無し。曲ごとのばらつきは 2 dB 以内
 #[test]
 fn jcore_loudness() {
     loudness(
         Genre::JCore,
         SEEDS.iter().copied().chain([4, 5, 6, 7, 8]),
-        LOUD,
+        Loud {
+            // 先読みのリミッタは天井の 0.3 dB 下を狙うので、山がちょうど -1.3 に揃う曲がある (euphoric と同じ)
+            peak_min: |_| -1.35,
+            ..LOUD
+        },
     );
 }
 
