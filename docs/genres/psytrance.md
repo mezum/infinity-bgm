@@ -335,3 +335,12 @@ Melodic Dubstep の話なので psytrance では扱わない):
 
 出典:
 - Sound On Sound「Vintage FX: Faking Tape Loop Echo」(遅れた音の高さをわずかに揺らす。検索の要約だけで読んだ) https://www.soundonsound.com/techniques/vintage-fx-faking-tape-loop-echo
+
+## 7. 曲ごとの vox と lead2 (2026-12)
+
+ビルドのロングトーン (`vox`) は定番の `techno_vox` が半分、残りが合唱 (`choir_pad`) とガラス (`glass_pad`)。最後のドロップのオクターブ上の重ね (`lead2`) は
+定番の `psy_lead` が半分、残りが金属的な FM (`psy_fm`。比を 2 にして低い側の倍音を除いた) とベル (`fm_bell`) (仕組みと表は [sound_design.md](../sound_design.md)「曲ごとの vox と lead2」)。
+
+- 根拠: ADSR「Psy Trance Fractal Forest」(forest・goa 向けの素材集) の中身が「Pad Loops (Glass, Choir, Rotary)」「Bell & Mallet Loops」「Metallic FM Sequence Loops」
+  https://www.adsrsounds.com/product/presets/sample-pack-off-psy-trance-fractal-forest/ 。この 2 つの役に当てたことと重みは**類推**。
+- 聴こえ方: 合唱の曲はビルドの長い音が「アー」に、ガラスの曲は硬く澄む。ベルの曲は最後の山の主題の上に鐘の粒が乗る。

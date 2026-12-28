@@ -499,3 +499,13 @@ clap −11.6 → −11.6、snare −13.2 → −13.4、perc −21.0 → −21.0�
 - 根拠: Attack Magazine「Early 80s Groove」(キックは LinnDrum・DMX・707) https://www.attackmagazine.com/technique/beat-dissected/early-80s-groove/ 、
   Nail The Mix の Toontrack Synthwave EZX の紹介 (音源は LinnDrum・Simmons・TR-808・TR-707・Drumtraks) https://www.nailthemix.com/?p=12975
 - 聴こえ方: 707 の曲はキックが少し固く、ハットが短い。808 の曲はハットが細く金属的になる。スネアは変わらない。
+
+## 22. 曲ごとの vox と lead2 (2026-12)
+
+ビルド・ブリッジのロングトーン (`vox`) は定番の `synth_brass` が半分、残りが合唱 (`choir_pad`) とストリングス (`string_pad`)。最後のサビのオクターブ上の重ね (`lead2`) は
+定番の `synth_keys` が 6 割、FM のベル (`fm_bell`) が 4 割 (仕組みと表は [sound_design.md](../sound_design.md)「曲ごとの vox と lead2」)。
+
+- 根拠: Loopmasters「80's Synths For Serum」の分類 (Bells 9・Brass 6・Strings 6・Vox 6 ほか)
+  https://www.loopmasters.com/genres/139-Synthwave/products/8712-80-s-Synths-For-Serum 、Cherry Audio「1989」の紹介 (「lush layered strings and digital choirs to
+  FM-tinged bells」、modern synthwave 向け) https://cherryaudio.com/videos/pop-sounds-for-dreamsynth-plughugger 。役への当てはめと重みは**類推**。
+- 聴こえ方: サビの前の長い音が、ブラスのほかに声やストリングスになる。ベルの曲はサビの上の重ねが鐘の音になる。

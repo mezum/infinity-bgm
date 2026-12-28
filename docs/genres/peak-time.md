@@ -248,3 +248,14 @@ clap −7.5 → −6.4、snare −10.2 → −11.3、perc −20.3 → −20.1、
 聴こえ方: ランブル・リフのエコー・ベース・パッドの沈みは変わらない。クラップ・主題・鍵盤の残響が 1 つの部屋とホールに揃う。
 
 追記 (2026-12-24、返りのダッキング): ホールの返りをキックで沈めてパッドも共有へ移す形 (`ShareDef::pump`) を試したが、入れずに自前のまま残した。パッドの 1 拍の中の差は 4.6 → 4.6 dB と揃うが、同じホールを通るほかの音も拍で揺れるようになる (残響込みの音の 1 拍の中の差 `keys` 4.5 → 3.4、`stab_loop` 8.5 → 10.5 dB。目安の 1 dB を超える)。測り方と目安は docs/node_graph.md 段 7 の「返りのダッキング」。
+
+## 5. 曲ごとの vox と lead2 (2026-12)
+
+ビルドのロングトーン (`vox`) は定番の `techno_vox` が半分、残りがストリングス (`string_pad`) と合唱 (`choir_pad`)。どちらも定番に寄せて暗くした。
+オクターブ上の重ね (`lead2`) は定番の `techno_pluck` が 6 割、`techno_fm_pluck` が 4 割 (仕組みと表は [sound_design.md](../sound_design.md)「曲ごとの vox と lead2」)。
+
+- 根拠: 合唱は Loopmasters「Driving Techno - Serum Presets」(Peak Time / Driving の分類) に Synth Choir が 1 つ
+  https://www.loopmasters.com/genres/40-Techno/products/12743-Driving-Techno-Serum-Presets 、ストリングスは Attack Magazine「Orchestral Techno Pad」(ブレイクの弦のパッド)
+  https://www.attackmagazine.com/technique/synth-secrets/orchestral-techno-pad-with-spitfire-tundra/ 。`techno_fm_pluck` は tech-house・hard-techno の
+  同じ役に合わせた (**類推**)。重みも類推。
+- 聴こえ方: ドロップの前の長い音が、暗い弦や遠い声になる曲が出る。上の重ねは FM の曲で少し丸く、中域寄り。

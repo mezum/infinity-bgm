@@ -1642,6 +1642,64 @@ fn kits_vary_by_song() {
     }
 }
 
+/// `vox` と `lead2` の音色を曲ごとに選ぶジャンル (`sound::pick_alt`。docs/sound_design.md「曲ごとの vox と lead2」): 40 曲でどの候補も出て、
+/// 定番 (先頭) が一番多い。候補を替えても、ほかのトラックは 1 つも変わらない。大きさは `timbre_levels_matched` が見る
+#[test]
+fn vox_and_lead2_vary_by_song() {
+    use crate::compose::internals::sound::TIMBRE_SEEN;
+    let preset = |s: &Score, track: &str| match &s.tracks.iter().find(|t| t.name == track)?.inst {
+        Instrument::Synth(x) => x.preset,
+        _ => None,
+    };
+    // nu-disco の vox は 40 曲で鳴らないので選ばない
+    for (g, tracks) in [
+        (Genre::Psytrance, &["vox", "lead2"][..]),
+        (Genre::Synthwave, &["vox", "lead2"]),
+        (Genre::PeakTime, &["vox", "lead2"]),
+        (Genre::MelodicDubstep, &["vox", "lead2"]),
+        (Genre::NuDisco, &["lead2"]),
+    ] {
+        for &track in tracks {
+            let seed = (1..=24)
+                .find(|&x| preset(&generate_draft(g, x, &Options::default()), track).is_some())
+                .unwrap();
+            let len = TIMBRE_SEEN.with_borrow(|m| m[track].len());
+            let forced: Vec<Score> = (0..len)
+                .map(|k| {
+                    TIMBRE_FORCE.set(Some((track.into(), k)));
+                    let s = generate_draft(g, seed, &Options::default());
+                    TIMBRE_FORCE.set(None);
+                    s
+                })
+                .collect();
+            let rest = |s: &Score| {
+                let mut t = s.tracks.clone();
+                t.retain(|t| t.name != track);
+                t
+            };
+            for s in &forced {
+                assert!(
+                    rest(s) == rest(&forced[0]),
+                    "{g:?} {seed} {track}: ほかのトラックが変わる"
+                );
+            }
+            let names: Vec<_> = forced.iter().map(|s| preset(s, track)).collect();
+            let mut n = vec![0; len];
+            for seed in 1..=40 {
+                let s = generate_draft(g, seed, &Options::default());
+                if let Some(x) = preset(&s, track) {
+                    n[names.iter().position(|y| *y == Some(x)).unwrap()] += 1;
+                }
+            }
+            println!("{g:?} {track}: {n:?} {names:?}");
+            assert!(
+                len > 1 && n[1..].iter().all(|&x| x > 0 && x < n[0]),
+                "{g:?} {track}: 音色ごとの曲数 {n:?}"
+            );
+        }
+    }
+}
+
 /// 曲のドラムのトラック `track` を変種 `var` に替えて 1 発だけソロで描画したステレオ (チェーン・音量込み、145 BPM)
 /// (トラックが無ければ None)
 pub(super) fn var_hit(s: &Score, track: &str, var: u8) -> Option<Vec<f32>> {

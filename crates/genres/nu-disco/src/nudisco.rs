@@ -532,6 +532,16 @@ pub fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     }
 }
 
+/// オクターブ上の重ね (`lead2`) の候補: (プリセット, 重み, 音量, 変え方)。先頭が定番 (docs/genres/nu-disco.md 18 章)
+const LEAD2S: &[crate::compose::sound::Alt] = &[
+    (Preset::DiscoKeys, 0.6, 0.1, |s| {
+        (s.decay, s.sustain) = (0.6, 0.0);
+    }),
+    (Preset::DiscoClav, 0.4, 0.091, |s| {
+        s.voices = 4;
+    }),
+];
+
 /// ニューディスコの音程のあるパートのトラック
 pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "nudisco-sound");
@@ -720,12 +730,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 
     // オクターブ上の重ね (最後のドロップ): エレピを薄く短く (リバーブ無し)
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "lead2", LEAD2S);
     b.track(
         "lead2",
-        synth(Preset::DiscoKeys, |s| {
-            (s.decay, s.sustain) = (0.6, 0.0);
-        }),
-        0.1,
+        inst,
+        vol,
         0.25,
         vec![
             fx!(Eq {

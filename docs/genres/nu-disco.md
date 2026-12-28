@@ -343,3 +343,12 @@ deep-house の列は main に入った deep-house の照合の後 (最後でな�
 - 根拠: Attack Magazine「Cosmic Nu Disco」(キックの頭に 707・DMX・LinnDrum、クラップは 808 か 909、ハットは生より CR-78 などのアナログ)
   https://www.attackmagazine.com/technique/beat-dissected/cosmic-nu-disco/ 。CR-78 のキットは無いので、ハットは同じアナログの 808 で代える (類推)。
 - 聴こえ方: 707 の曲は乾いて締まった 80 年代の機械の音、808 の曲はハットが細く、クラップの余韻が長い。
+
+## 18. 曲ごとの lead2 (2026-12)
+
+最後のドロップのオクターブ上の重ね (`lead2`) は、定番のエレピ (`disco_keys`) が 6 割、クラビ (`disco_clav`) が 4 割 (仕組みと表は [sound_design.md](../sound_design.md)「曲ごとの vox と lead2」)。`vox` は今の構成では
+鳴らない (40 曲で 0) ので替えていない。
+
+- 根拠: UJAM「The Ultimate Guide to Nu Disco」(ミュートしたギターとクラビネットは立ち上がりが鋭く余韻が無い、ファンクの定番)
+  https://www.ujam.com/tutorials/the-ultimate-guide-to-nu-disco/ 。主旋律の上の重ねに使うことと重みは**類推**。
+- 聴こえ方: クラビの曲は、最後の山の主旋律の上に「ペチッ」と短い粒が乗る。

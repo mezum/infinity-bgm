@@ -437,6 +437,18 @@ pub fn pick_timbre<'a, T>(rng: &mut Rng, track: &str, xs: &'a [(T, f32)]) -> &'a
     timbre(track, xs, i, |x| x.1)
 }
 
+/// 重み付きの音色の候補: (プリセット, 重み, 音量, 変え方)。先頭が定番
+pub type Alt = (Preset, f64, f32, fn(&mut SynthParams));
+
+/// トラック `track` の音源と音量を、曲ごとに候補の表 `xs` から選ぶ (docs/sound_design.md「曲ごとの vox と lead2」)。
+/// 乱数はトラックごとの専用の系列 (`alt:<トラック>`)
+pub fn pick_alt(p: &Plan, track: &str, xs: &'static [Alt]) -> (Instrument, f32) {
+    let ws: Vec<(usize, f64)> = xs.iter().map(|x| x.1).enumerate().collect();
+    let i = *Rng::new(p.seed, &format!("alt:{track}")).weighted(&ws);
+    let &(pre, _, vol, shape) = timbre(track, xs, i, |x| x.2);
+    (synth(pre, shape), vol)
+}
+
 /// 他のジャンルに足したサイの音色の音量の倍率 (同じフレーズのソロの RMS を元の候補に揃える。`new_presets_level_matched`)
 pub const PSY_ROLL_GAIN: f32 = 1.51;
 pub const PSY_FM_ARP_GAIN: f32 = 0.55;

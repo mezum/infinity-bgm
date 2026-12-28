@@ -1159,6 +1159,36 @@ fn steps(b: &mut Builder, segs: &[(f32, f32)]) -> String {
     b.env(&format!("wob_{}", name.join("_")), &text.join(" "), false)
 }
 
+/// ビルドなどのロングトーン (`vox`) の候補: (プリセット, 重み, 音量, 変え方)。先頭が定番 (docs/genres/melodic-dubstep.md「vox と lead2」)
+const VOXES: &[crate::compose::sound::Alt] = &[
+    (Preset::DubPad, 0.5, 0.15, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.12, 0.5);
+        (s.filter.cutoff, s.filter.lfo_depth) = (1800.0, 0.2);
+    }),
+    (Preset::ChoirPad, 0.28, 0.146, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.15, 0.5);
+        (s.filter.cutoff, s.osc2_level) = (900.0, 0.2);
+    }),
+    (Preset::StringPad, 0.22, 0.139, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.18, 0.5);
+        s.filter.cutoff = 2400.0;
+    }),
+];
+
+/// オクターブ上の重ね (`lead2`) の候補 (並びは [`VOXES`] と同じ)
+const LEAD2S: &[crate::compose::sound::Alt] = &[
+    (Preset::DubKeys, 0.5, 0.1, |s| {
+        (s.decay, s.sustain) = (0.7, 0.0);
+    }),
+    (Preset::DubBellKeys, 0.28, 0.1, |s| {
+        (s.decay, s.sustain) = (0.9, 0.0);
+    }),
+    (Preset::Pluck, 0.22, 0.2, |s| {
+        (s.decay, s.release, s.voices) = (0.4, 0.2, 4);
+        (s.filter.cutoff, s.filter.env) = (800.0, 2.2);
+    }),
+];
+
 /// ダブステップの音程のあるパートのトラック
 pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "dubstep-sound");
@@ -1472,12 +1502,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 
     // オクターブ上の重ね (最後のドロップ): 鍵盤の音で薄く短く (リバーブ無し)
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "lead2", LEAD2S);
     b.track(
         "lead2",
-        synth(Preset::DubKeys, |s| {
-            (s.decay, s.sustain) = (0.7, 0.0);
-        }),
-        0.1,
+        inst,
+        vol,
         0.25,
         vec![
             fx!(Eq {
@@ -1513,13 +1542,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 
     // ビルド・ブリッジのロングトーン: パッドの音色を速く立ち上げ、少し明るく
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "vox", VOXES);
     b.track(
         "vox",
-        synth(Preset::DubPad, |s| {
-            (s.voices, s.attack, s.release) = (4, 0.12, 0.5);
-            (s.filter.cutoff, s.filter.lfo_depth) = (1800.0, 0.2);
-        }),
-        0.15,
+        inst,
+        vol,
         0.0,
         vec![
             fx!(Eq {
