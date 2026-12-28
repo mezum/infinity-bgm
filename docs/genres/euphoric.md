@@ -651,3 +651,12 @@ euphoric を比較相手にする `rawstyle_source`・`rawstyle_character`・`ra
 - 戻した後は共有の前と同じ 5.6 dB・残響の比 3.5 dB (seed 1・2・3・42・20261210)。実際に動くリバーブは曲ごとに 1 本増える。
 - 聴こえ方: パッドがキックのたびに残響ごと引っ込んで戻る、拍のうねりがはっきりする。
 - 主旋律と歌メロのホールの送りを 0.81・0.86 倍にした (ユーザーの決定「前の量に揃える」)。残響の比 (5 曲の平均): `lead` は共有の前 −3.7・共有 −1.9 → 後 −3.7 dB、`vox` は −1.7・−0.4 → −1.7 dB。主旋律と声が、共有の前と同じくらい前に出る。
+
+## 19. 曲ごとの vox と lead2 (2026-12)
+
+ビルドのロングトーン (`vox`) は定番の合唱 (`choir_pad`) が 6 割、ストリングス (`string_pad`) が 4 割。オクターブ上の重ね (`lead2`) は定番の細い supersaw が
+6 割、プラック (`pluck`) が 4 割(仕組みと表は [sound_design.md](../sound_design.md)「曲ごとの vox と lead2」)。
+
+- 根拠: Melodigging「Euphoric Hardstyle」(支える層に strings・choir、bright plucks)
+  https://www.melodigging.com/genre/euphoric-hardstyle 。役への当てはめと重みは**類推**。
+- 聴こえ方: ビルドの長い音が弦になる曲と、最後の山の上の重ねがはじく粒になる曲が出る。

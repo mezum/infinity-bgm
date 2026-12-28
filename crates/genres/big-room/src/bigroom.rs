@@ -878,9 +878,46 @@ fn vox() -> Instrument {
     })
 }
 
+/// ビルドなどのロングトーン (`vox`) の候補: (プリセット, 重み, 音量, 変え方)。先頭が定番 (docs/genres/big-room.md「vox と lead2」)
+const VOXES: &[crate::compose::sound::Alt] = &[
+    (Preset::GlassPad, 0.6, 0.14, |s| {
+        if let Instrument::Synth(x) = vox() {
+            *s = x;
+        }
+    }),
+    (Preset::ChoirPad, 0.2, 0.196, |s| {
+        adsr(s, 0.04, 0.8, 0.7, 0.4);
+        s.voices = 4;
+        (s.filter.cutoff, s.osc2_level) = (900.0, 0.2);
+    }),
+    (Preset::StringPad, 0.2, 0.222, |s| {
+        adsr(s, 0.04, 0.8, 0.7, 0.4);
+        s.voices = 4;
+        s.filter.cutoff = 2200.0;
+    }),
+];
+
+/// オクターブ上の重ね (`lead2`) の候補 (並びは [`VOXES`] と同じ)
+const LEAD2S: &[crate::compose::sound::Alt] = &[
+    (Preset::Supersaw, 0.6, 0.07, |s| {
+        // 定番はプリセットの無いパルス波なので、全体を上書きする (表のプリセットは使われない)
+        if let Instrument::Synth(x) = lead2() {
+            *s = x;
+        }
+    }),
+    (Preset::Pluck, 0.4, 0.18, |s| {
+        (s.decay, s.sustain, s.release, s.voices) = (0.5, 0.25, 0.2, 4);
+        (s.filter.cutoff, s.filter.env) = (1800.0, 1.8);
+    }),
+];
+
 /// 楽器系の音源 (`Hooks::instruments`)
 /// (ドロップのコードに重ねていたパワーコードのスタブは、ドロップにコードを置かなくなったのでやめた)
-fn instruments(b: &mut Builder, _p: &Plan, rng: &mut Rng) {
+fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
+    for (track, xs) in [("vox", VOXES), ("lead2", LEAD2S)] {
+        let (inst, vol) = crate::compose::sound::pick_alt(p, track, xs);
+        swap_inst(b, track, inst, vol);
+    }
     // ブレイクの主題をピアノで (明るめ、減衰は短め。big room のブレイクの定番なので 7 割)
     if rng.chance(0.7) {
         let inst = synth(Some(Preset::GrandPiano), |s| {

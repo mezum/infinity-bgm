@@ -556,3 +556,12 @@ saw を一番多く)。変種の中身は `sound::acid::Kind`。音量の倍率�
 - https://www.musicradar.com/news/producers-guide-roland-tb-303
 - https://www.attackmagazine.com/technique/tutorials/tearing-acid-techno-bassline-with-synthmaster2/
 - [A4] は 11.7
+
+## 20. 曲ごとの vox (2026-12)
+
+ビルドのロングトーン (`vox`) は定番の `techno_vox` が半分、残りがストリングス (`string_pad`) と合唱 (`choir_pad`)。どちらも暗くした(仕組みと表は [sound_design.md](../sound_design.md)「曲ごとの vox と lead2」)。
+`lead2` はもとから曲ごとに選んでいるので変えていない。
+
+- 根拠: Attack Magazine「Orchestral Techno Pad」(テクノのブレイクの弦のパッド)
+  https://www.attackmagazine.com/technique/synth-secrets/orchestral-techno-pad-with-spitfire-tundra/ 。acid techno で使うという出典は見つからず、合唱と重みも含めて**類推**。
+- 聴こえ方: ドロップの前の長い音が、暗い弦や遠い声になる曲が出る。

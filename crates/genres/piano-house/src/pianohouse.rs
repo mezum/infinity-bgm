@@ -10,7 +10,9 @@ use super::{
 use crate::compose::Rng;
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::sound::{BELL_LP, adsr, fm_epiano_keys, synth};
-use crate::compose::sound::{copy_notes, cut, echo, fx, hp, sidechain, swap, track_preset};
+use crate::compose::sound::{
+    copy_notes, cut, echo, fx, hp, sidechain, swap, swap_inst, track_preset,
+};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::fx::FxSpec;
 use crate::score::Draft;
@@ -673,8 +675,43 @@ fn bell() -> Instrument {
     })
 }
 
+/// ビルドなどのロングトーン (`vox`) の候補: (プリセット, 重み, 音量, 変え方)。先頭が定番 (docs/genres/piano-house.md「vox と lead2」)
+const VOXES: &[crate::compose::sound::Alt] = &[
+    (Preset::ChoirPad, 0.6, 0.15, |s| {
+        if let Instrument::Synth(x) = vox() {
+            *s = x;
+        }
+    }),
+    (Preset::StringPad, 0.2, 0.158, |s| {
+        adsr(s, 0.06, 0.5, 0.9, 0.3);
+        s.voices = 4;
+        s.filter.cutoff = 2200.0;
+    }),
+    (Preset::HouseOrgan, 0.2, 0.11, |s| {
+        adsr(s, 0.02, 0.3, 0.8, 0.2);
+        s.voices = 4;
+        s.filter.cutoff = 2600.0;
+    }),
+];
+
+/// オクターブ上の重ね (`lead2`) の候補 (並びは [`VOXES`] と同じ)
+const LEAD2S: &[crate::compose::sound::Alt] = &[
+    (Preset::FmBell, 0.6, 0.09, |s| {
+        if let Instrument::Synth(x) = lead2() {
+            *s = x;
+        }
+    }),
+    (Preset::Rhodes, 0.4, 0.1, |s| {
+        (s.decay, s.sustain, s.voices) = (0.8, 0.0, 4);
+    }),
+];
+
 /// 楽器系の音源 (`Hooks::instruments`)
 fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
+    for (track, xs) in [("vox", VOXES), ("lead2", LEAD2S)] {
+        let (inst, vol) = crate::compose::sound::pick_alt(p, track, xs);
+        swap_inst(b, track, inst, vol);
+    }
     use crate::compose::Part::*;
     let mut roll = |x: f64| rng.chance(x);
     // ピアノハウスのコードスタブ: スタブ / M1 ピアノのコードをグランドピアノ風に

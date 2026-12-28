@@ -30,4 +30,4 @@ shaker 8fa196665e6bf1da
 snare a0c4caeb9ba9369a
 verb_hall c394c2773ee6f74d
 verb_room 1a018f36913b4c5c
-vox 4da16ae6ebe3f565
+vox 48399c444bef54c3

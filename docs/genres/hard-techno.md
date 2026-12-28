@@ -692,3 +692,12 @@ hard-techno と比べていない。
 ## 17. 主題の出だし (2026-12-24)
 
 主題の頭のルートの置き換えは掛けていない (4 度以上の動きの割合が `melody_quality` の下限を割る)。../melody.md 6.23。
+
+## 18. 曲ごとの vox (2026-12)
+
+ビルドのロングトーン (`vox`) は定番の `techno_vox` が半分、残りがストリングス (`string_pad`) と合唱 (`choir_pad`)。どちらも暗くし、立ち上がりを少し速くした(仕組みと表は [sound_design.md](../sound_design.md)「曲ごとの vox と lead2」)。
+`lead2` はもとから曲ごとに選んでいるので変えていない。
+
+- 根拠: Loopmasters「Hard Techno Paralysis」(中身に soft strings・vocal pads、Synth String Loops)
+  https://www.loopmasters.com/genres/40-Techno/products/18246-Hard-Techno-Paralysis 。声のパッドを合唱で代えたことと重みは**類推**。
+- 聴こえ方: ドロップの前の長い音が、暗い弦や遠い声になる曲が出る。

@@ -30,4 +30,4 @@ stab_loop 4651980596588943
 uplift 67c21a04da647c48
 verb_hall 91cb00c3dbf91939
 verb_room 90fcf4b6f0561ff1
-vox 2f4dd7f46cc02246
+vox 383b8db3aa272114

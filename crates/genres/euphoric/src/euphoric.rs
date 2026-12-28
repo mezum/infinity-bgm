@@ -730,6 +730,33 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     b.hold("arp", "filter.cutoff", la, 4000.0);
 }
 
+/// ビルドのロングトーン (`vox`) の候補: (プリセット, 重み, 音量, 変え方)。先頭が定番 (docs/genres/euphoric.md「vox と lead2」)
+const VOXES: &[crate::compose::sound::Alt] = &[
+    (Preset::ChoirPad, 0.6, 0.15, |s| {
+        adsr(s, 0.15, 0.8, 0.9, 0.5);
+        s.voices = 4;
+    }),
+    (Preset::StringPad, 0.4, 0.17, |s| {
+        adsr(s, 0.15, 0.8, 0.9, 0.5);
+        s.voices = 4;
+        s.filter.cutoff = 2000.0;
+    }),
+];
+
+/// オクターブ上の重ね (`lead2`) の候補 (並びは [`VOXES`] と同じ)
+const LEAD2S: &[crate::compose::sound::Alt] = &[
+    (Preset::Supersaw, 0.6, 0.12, |s| {
+        adsr(s, 0.004, 0.3, 0.5, 0.2);
+        (s.unison, s.voices) = (5, 4);
+        uneven(s);
+        s.filter.cutoff = 3500.0;
+    }),
+    (Preset::Pluck, 0.4, 0.125, |s| {
+        (s.decay, s.sustain, s.release, s.voices) = (0.5, 0.25, 0.2, 4);
+        (s.filter.cutoff, s.filter.env) = (1800.0, 1.8);
+    }),
+];
+
 /// 音程のあるパートのトラック (`Hooks::tracks`)
 fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "hardstyle-sound");
@@ -881,15 +908,11 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 
     // オクターブ上の重ね: 細い supersaw
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "lead2", LEAD2S);
     b.track(
         "lead2",
-        synth(Some(Preset::Supersaw), |s| {
-            adsr(s, 0.004, 0.3, 0.5, 0.2);
-            (s.unison, s.voices) = (5, 4);
-            uneven(s);
-            s.filter.cutoff = 3500.0;
-        }),
-        0.12,
+        inst,
+        vol,
         0.2,
         vec![
             fx!(Eq {
@@ -930,13 +953,11 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
     // ロングトーン: 合唱のパッド (ビルド)。0.16 → 0.15: 構成の雛形で長いブレイクの後のビルド (主役は鍵盤の主題) が増え、合唱が
     // 主役から 3.7 dB しか下がらない曲があった (共通の検査 `lead_stands_out` は 4 dB。docs/genres/euphoric.md 14 章)
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "vox", VOXES);
     b.track(
         "vox",
-        synth(Some(Preset::ChoirPad), |s| {
-            adsr(s, 0.15, 0.8, 0.9, 0.5);
-            s.voices = 4;
-        }),
-        0.15,
+        inst,
+        vol,
         0.0,
         vec![fx!(Eq { hp: 300.0 }), hall(0.3)],
         (Follow::None, lo),

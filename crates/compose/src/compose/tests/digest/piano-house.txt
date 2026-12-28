@@ -11,7 +11,7 @@ hat 8b837a83ae933050
 impact 56a5d2a3b41d7fc8
 kick 90a7f0aa5915eab5
 lead 57fe04c2dbebe486
-lead2 f09bf78121d6dde1
+lead2 0b763b199aa4128b
 lead_alt 56552a76496803d7
 lead_click e4fbf45fbce7c2ef
 lead_dbl b666b8d37605d6d7
@@ -35,4 +35,4 @@ sub 98ce84ac696324c2
 subdrop eeb5823dd9e23732
 verb_hall 6057d092fe44ef46
 verb_room 359869326a23fbc7
-vox 5f2e2554410fcb72
+vox 2eb6d0acf7e086a6

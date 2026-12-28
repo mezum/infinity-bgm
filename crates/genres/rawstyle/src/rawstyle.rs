@@ -614,6 +614,20 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
     b.hold("arp", "filter.cutoff", la, 2200.0);
 }
 
+/// ビルドのロングトーン (`vox`) の候補: (プリセット, 重み, 音量, 変え方)。先頭が定番 (docs/genres/rawstyle.md「vox と lead2」)
+const VOXES: &[crate::compose::sound::Alt] = &[
+    (Preset::ChoirPad, 0.6, 0.14, |s| {
+        adsr(s, 0.3, 0.8, 0.85, 0.6);
+        s.voices = 3;
+        s.filter.cutoff *= 0.75;
+    }),
+    (Preset::StringPad, 0.4, 0.184, |s| {
+        adsr(s, 0.3, 0.8, 0.85, 0.6);
+        s.voices = 3;
+        s.filter.cutoff = 1500.0;
+    }),
+];
+
 /// 音程のあるパートのトラック (`Hooks::tracks`)
 fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "rawstyle-sound");
@@ -856,14 +870,11 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 
     // ロングトーン: 暗い合唱のパッド (ビルド)
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "vox", VOXES);
     b.track(
         "vox",
-        synth(Some(Preset::ChoirPad), |s| {
-            adsr(s, 0.3, 0.8, 0.85, 0.6);
-            s.voices = 3;
-            s.filter.cutoff *= 0.75;
-        }),
-        0.14,
+        inst,
+        vol,
         0.0,
         vec![fx!(Eq { hp: 300.0 }), hall(0.35)],
         (Follow::None, lo),
