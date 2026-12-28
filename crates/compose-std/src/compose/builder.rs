@@ -38,6 +38,10 @@ fn rest_value(t: &Track, param: &str) -> Option<f32> {
             crate::score::Instrument::Synth(s) => Some(s.filter.cutoff),
             _ => None,
         },
+        "release" | "env2.decay" => match &t.inst {
+            crate::score::Instrument::Synth(s) => s.num(param),
+            _ => None,
+        },
         "fx.reverb.mix" => fx(|f| match f {
             FxSpec::Reverb(x) => Some(x.mix),
             _ => None,
