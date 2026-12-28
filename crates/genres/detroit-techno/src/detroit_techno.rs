@@ -14,6 +14,7 @@ use super::{
     Valley, VaryDef,
 };
 use crate::compose::Part;
+use crate::compose::chord_turn::{Turn, TurnDef};
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::parts::detroit_techno::{RIDES, bare_drops};
 use crate::compose::sound::step::{StepDef, StepPart};
@@ -275,6 +276,12 @@ pub const DEF: GenreDef = GenreDef {
             // 残響ごと沈むパッドも共有に (返りのダッキング)
             pump: 1.45,
             ..crate::compose::sound::space::ShareDef::STD
+        }),
+        chord_turn: Some(TurnDef {
+            share: 0.7,
+            track: "chords",
+            bar4: &[(Turn::Add, 0.5), (Turn::Push, 0.3), (Turn::Cut, 0.2)],
+            bar8: &[(Turn::Head, 0.5), (Turn::Add, 0.3), (Turn::Cut, 0.2)],
         }),
         ..SoundDef::DEFAULT
     },

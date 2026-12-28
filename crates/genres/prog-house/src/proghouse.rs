@@ -12,6 +12,7 @@ use super::{
     Hooks, IntroKind, KickTune, Lead, Lift, Mo, Motion, OFF, OutroKind, Part, Perc, Plan, ProgDef,
     RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, Voice, lead_layers,
 };
+use crate::compose::chord_turn::{Turn, TurnDef};
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
 use crate::compose::rhythm::{BASS, next_root};
 use crate::compose::sound::{adsr, rave_orch, synth};
@@ -311,6 +312,12 @@ pub const DEF: GenreDef = GenreDef {
             ..crate::compose::sound::space::ShareDef::STD
         }),
         bass_len: 0.4,
+        chord_turn: Some(TurnDef {
+            share: 0.7,
+            track: "chords",
+            bar4: &[(Turn::Add, 0.4), (Turn::Push, 0.3), (Turn::Cut, 0.3)],
+            bar8: &[(Turn::Head, 0.3), (Turn::Add, 0.4), (Turn::Cut, 0.3)],
+        }),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {

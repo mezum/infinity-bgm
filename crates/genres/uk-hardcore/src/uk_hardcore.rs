@@ -13,6 +13,7 @@ use super::{
     Motion, OFF, OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley,
     VaryDef,
 };
+use crate::compose::chord_turn::{Turn, TurnDef};
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
 use crate::compose::parts::rawstyle::hardclip;
 use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
@@ -292,6 +293,12 @@ pub const DEF: GenreDef = GenreDef {
         },
         // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7、docs/genres/uk-hardcore.md の末尾の章)
         share: Some(&SHARE),
+        chord_turn: Some(TurnDef {
+            share: 0.7,
+            track: "chords",
+            bar4: &[(Turn::Push, 0.5), (Turn::Add, 0.5)],
+            bar8: &[(Turn::Add, 0.4), (Turn::Push, 0.2), (Turn::Cut, 0.4)],
+        }),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {

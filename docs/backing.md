@@ -601,3 +601,50 @@ V = ヴァース、D = ドロップ、B = ブレイク。`元` は元の型の�
 
 (%。ルートと主音にはオクターブ上を含む。hard-techno・minimal-techno・electro-house・big-room は主音とオクターブが決まりなので、主音の割合は
 ほとんど動かず、低い主音か高い主音かの違いになる。) 偏りが戻らないことは `arp_starts_vary` が見る。
+
+## 10. 刻みの変化 (4・8 小節目だけ、2026-12)
+
+ドロップの 8 小節の中で、4 小節目か 8 小節目 (曲によって両方) の和音の刻みだけを少し変えて、頭へ戻す。ほかの小節は同じ刻みのまま。
+部品は `chord_turn.rs`、ジャンルの表は `SoundDef::chord_turn`、乱数は専用の系列 `chord-turn:<ジャンル>`。使わない曲は変わらない。
+
+**変える前の状態** (30 ジャンル × 40 曲、ドロップを 8 小節ずつに分け、中の刻みの種類を数えた):
+
+- 全部の塊で刻みが変わらない: detroit-techno・uk-hardcore・french-house (`chords`)、piano-house (`stab_loop`、2 小節の繰り返し)。
+  prog-house は 138 のうち 63。
+- 外したジャンル: french-house (曲の中でループの型を変えないのが決め手)、piano-house (主役のリフは 2 小節以下の繰り返しで通すのが型。`pianohouse_source` が見る)、
+  minimal-techno (2 小節の 1 発の反復)、acid-house (スタブは最小限で 4 小節おき)、happy-hardcore・breakbeat-hardcore (ピアノのリフは 4 小節の組 a b a c で変わっている。裏のスタブは刻みの柱)、
+  melodic-dubstep (`wall` は全音符の面)。ほかは和音の型の引き直し・キメ・合いの手・展開の直前の変化で、多くの塊にもう 2 種類以上ある。
+
+**変え方**:
+
+| 変え方 | 中身 |
+|---|---|
+| `Add` | 後半に 1 打足す (4 拍目の裏。空いていなければ 4 拍目・3 拍目の頭)。伸ばしている音の途中なら、残りを打ち直す |
+| `Push` | 後半の最後の 1 打を 16 分早める |
+| `Cut` | 最後の 1 打を抜く (2 拍以上伸ばす音は抜かない) |
+| `Head` | 小節の頭を 16 分 2 つにする |
+
+| ジャンル | トラック | 4 小節目 (重み) | 8 小節目 (重み) |
+|---|---|---|---|
+| detroit-techno | `chords` | Add 0.5・Push 0.3・Cut 0.2 | Head 0.5・Add 0.3・Cut 0.2 |
+| uk-hardcore | `chords` | Push 0.5・Add 0.5 | Add 0.4・Push 0.2・Cut 0.4 |
+| prog-house | `chords` | Add 0.4・Push 0.3・Cut 0.3 | Head 0.3・Add 0.4・Cut 0.3 |
+
+- 使う曲は 7 割。小節は 8 小節目だけ 0.4・4 小節目だけ 0.2・両方 0.4。変え方の順は曲ごとに引き、先の変え方が合わない小節は次を試す。
+- 変えない小節: キメ・転調の前・句の終わりの返し・展開の直前の変化 (`accents`)・ギャップ・重いフィル。軽いスネアのフィルの小節では `Cut` か `Head` だけ。
+- 主旋律との関係: 足す音は主旋律の休みか、主旋律の頭と揃う所だけ。`Add`・`Push` は主旋律の頭と 16 分だけずれる所を避ける。
+
+**測った値** (100 曲。使う曲だけで、ドロップの和音の小節のうち変わった割合と、前 → 後):
+
+| ジャンル | 使う曲 | 変わった小節 | 主旋律と 16 分ずれる頭 | 主旋律と半音で重なる長さ (拍) |
+|---|---|---|---|---|
+| detroit-techno | 72 | 11.9 % | 1702 → 1699 | 1064 → 1039 |
+| uk-hardcore | 63 | 10.2 % | 1096 → 1084 | 284 → 280 |
+| prog-house | 68 | 11.4 % | 4231 → 4235 | 147 → 147 |
+
+検査は `chord_turns_on_fourth_and_eighth_bars`。
+
+**出典**: ハウス・テクノの和音のスタブで、4 小節目は出だしを保ったままリズムを少し変え、8 小節目は頭の 16 分 2 つを強調して最初へ戻す
+https://www.attackmagazine.com/technique/passing-notes/levelling-up-your-chord-stabs/ (`Head` と、変える小節の根拠)。
+8 小節の終わりの 4 拍目でベースやドラムの層を抜く https://www.musicradar.com/tuition/tech/how-to-breathe-life-into-loops-with-end-bar-cuts-and-drops-555173
+(`Cut` は和音へ当てはめた類推)。`Add`・`Push` の位置、uk-hardcore と prog-house への当てはめ、割合・重みは**類推**。
