@@ -143,6 +143,29 @@ fn acid_house_shape() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// ブレイクの 303 の返し (`acid_echo`) は `bass` と同じ開閉 (カットオフとステップ型 LFO の深さ) で動き、残響だけにならない
+/// (残響だけだと 16 分の粒が潰れて雑音に聞こえた。docs/genres/acid-house.md 19 章)
+#[test]
+fn acid_echo_follows_bass() {
+    use crate::fx::FxSpec;
+    for seed in 1..=12 {
+        let s = generate(Genre::AcidHouse, seed, &Options::default());
+        let echo = s.tracks.iter().find(|t| t.name == "acid_echo").unwrap();
+        let bass = s.tracks.iter().find(|t| t.name == "bass").unwrap();
+        let autos: Vec<_> = echo.clips.iter().filter(|c| c.param.is_some()).collect();
+        // カットオフ・深さ 2 本を、開く・閉じるの 2 区間ずつ
+        assert!(autos.len() >= 6, "{seed}: 返しの開閉 {}", autos.len());
+        for c in autos {
+            assert!(bass.clips.contains(c), "{seed}: bass に無い動き {c:?}");
+        }
+        let grain = echo.fx.iter().any(|f| match f {
+            FxSpec::Reverb(r) => r.mix < r.dry,
+            _ => false,
+        });
+        assert!(grain, "{seed}: 返しが残響だけ");
+    }
+}
+
 /// 本場との照合の指標 (docs/genres/acid-house.md 11 章)。acid-techno・deep-house・detroit-techno にも同じ物差しを当てる
 #[derive(Default, Debug, Clone, Copy)]
 struct Src {

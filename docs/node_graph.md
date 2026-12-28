@@ -1148,7 +1148,7 @@ b.node(Node { id: "pad/voices".into(), … }); // 生のノード (例 4・5 の
     | euphoric | ジャンル用 (STD、倍率) | reverb: pad |
     | rawstyle | ジャンル用 (STD、倍率) | reverb: pad |
     | french-house | HOUSE | なし |
-    | acid-house | ジャンル用 (HOUSE、返りのダッキング) | delay: acid_echo |
+    | acid-house | ジャンル用 (HOUSE、返りのダッキング) | delay・reverb: acid_echo |
     | deep-house | ジャンル用 (HOUSE、返りのダッキング) | delay: chords |
     | nu-disco | ジャンル用 (HOUSE、返りのダッキング) | delay: stab_loop |
     | piano-house | ジャンル用 (HOUSE、倍率、返りのダッキング) | delay: stab_loop・bass |

@@ -266,7 +266,7 @@ pub const DEF: GenreDef = GenreDef {
         // 残響の共有 (3 系統のバス。docs/node_graph.md 段 7)。
         // ブレイクの 303 の返し (`acid_echo`) は音作りの一部なので自前のまま。
         share: Some(&crate::compose::sound::space::ShareDef {
-            own: &[("acid_echo", "delay")],
+            own: &[("acid_echo", "delay"), ("acid_echo", "reverb")],
             // 残響ごと沈むパッドも共有に (返りのダッキング)
             pump: 1.5,
             ..crate::compose::sound::space::ShareDef::HOUSE
@@ -909,19 +909,20 @@ fn r3(x: f32) -> f32 {
     (x * 1000.0).round() / 1000.0
 }
 
-/// 303 のカットオフの掃引 (`bars` 小節で from → to Hz) と、それに合わせたステップ型 LFO の深さ (閉じているほど浅く)
-fn acid_sweep(b: &mut Builder, at: u32, bars: u32, from: f32, to: f32) {
+/// 303 (`track` は `bass` か返しの `acid_echo`) のカットオフの掃引 (`bars` 小節で from → to Hz) と、それに合わせた
+/// ステップ型 LFO の深さ (閉じているほど浅く)
+fn acid_sweep(b: &mut Builder, track: &str, at: u32, bars: u32, from: f32, to: f32) {
     if bars == 0 {
         return;
     }
-    b.sweep("bass", "filter.cutoff", at, bars, from, to);
-    let Some(i) = step_route(b) else {
+    b.sweep(track, "filter.cutoff", at, bars, from, to);
+    let Some(i) = step_route(b, track) else {
         return;
     };
     for (j, d) in [(i, STEP_CUT), (i + 1, STEP_RESO)] {
         let param = format!("mods.{j}.depth");
         let (f, t) = (r3(d * depth_k(from)), r3(d * depth_k(to)));
-        b.ramp("bass", &param, at, bars, f, t, false);
+        b.ramp(track, &param, at, bars, f, t, false);
     }
 }
 
@@ -930,7 +931,7 @@ fn acid_hold(b: &mut Builder, at: u32, hz: f32, cutoff: bool) {
     if cutoff {
         b.hold("bass", "filter.cutoff", at, hz);
     }
-    let Some(i) = step_route(b) else {
+    let Some(i) = step_route(b, "bass") else {
         return;
     };
     for (j, d) in [(i, STEP_CUT), (i + 1, STEP_RESO)] {
@@ -938,9 +939,9 @@ fn acid_hold(b: &mut Builder, at: u32, hz: f32, cutoff: bool) {
     }
 }
 
-/// 303 の `step` → カットオフの mods の番号 (レゾナンスはその次)
-fn step_route(b: &Builder) -> Option<usize> {
-    let t = b.tracks.iter().find(|t| t.name == "bass")?;
+/// `track` の `step` → カットオフの mods の番号 (レゾナンスはその次)
+fn step_route(b: &Builder, track: &str) -> Option<usize> {
+    let t = b.tracks.iter().find(|t| t.name == track)?;
     let Instrument::Synth(s) = &t.inst else {
         return None;
     };
@@ -993,21 +994,20 @@ fn mixed(b: &mut Builder, p: &Plan) {
     for s in &p.secs {
         let (a, n) = (s.at, s.bars);
         match s.part {
-            Part::Drop | Part::Riff if Some(a) == last => acid_sweep(b, a, n, 500.0, 2400.0),
-            Part::Drop | Part::Riff => acid_sweep(b, a, n, 450.0, 1600.0),
-            Part::Build => acid_sweep(b, a, n, 350.0, 1500.0),
+            Part::Drop | Part::Riff if Some(a) == last => {
+                acid_sweep(b, "bass", a, n, 500.0, 2400.0)
+            }
+            Part::Drop | Part::Riff => acid_sweep(b, "bass", a, n, 450.0, 1600.0),
+            Part::Build => acid_sweep(b, "bass", a, n, 350.0, 1500.0),
             // 303 フィルター・ジャム (構成の雛形の表): 和音・旋律を変えず、303 のカットオフ (とステップ型 LFO のカットオフ・レゾナンスの
             // 深さ) を前半で開き、後半で次のドロップの頭の値へ閉じる。開き切る値は憶測
             Part::Verse if n >= 16 => {
-                acid_sweep(b, a, n / 2, CLOSED, OPEN_JAM);
-                acid_sweep(b, a + n / 2, n - n / 2, OPEN_JAM, 450.0);
+                acid_sweep(b, "bass", a, n / 2, CLOSED, OPEN_JAM);
+                acid_sweep(b, "bass", a + n / 2, n - n / 2, OPEN_JAM, 450.0);
             }
-            Part::Verse => acid_sweep(b, a, n, CLOSED, 700.0),
-            // ストリップ・ブレイクの 303 も前半で開いて後半で閉じる
-            Part::Break => {
-                acid_sweep(b, a, n / 2, 300.0, OPEN_JAM);
-                acid_sweep(b, a + n / 2, n - n / 2, OPEN_JAM, 300.0);
-            }
+            Part::Verse => acid_sweep(b, "bass", a, n, CLOSED, 700.0),
+            // ストリップ・ブレイクの 303 も前半で開いて後半で閉じる (返しも同じ開閉)
+            Part::Break => break_sweep(b, "bass", a, n),
             // 閉じる終わりは後半で 1500 → 150 Hz に掃引する。前半はその頭の値で
             Part::Outro if p.outro == OutroKind::FilterClose => acid_hold(b, a, 1500.0, true),
             Part::Outro => acid_hold(b, a, 500.0, true),
@@ -1039,8 +1039,8 @@ fn mixed(b: &mut Builder, p: &Plan) {
 /// ストリップ・ブレイクの 303 の返し (issue #1): 表どおりパッド・主旋律を抜いたブレイク (`FORMS`) の左右の広がりを、
 /// 303 のディレイ / リバーブの返しのトラック `acid_echo` で作る (表の「アシッドベースと薄いノイズ / ディレイ FX のみが暴れる」)。
 /// 303 (`bass`) は低域なので中央・ドライのまま (`sound_chains`)、返しは 250 Hz より上だけ。ブレイクの 303 の配置を写し、カットオフは
-/// 同じ開閉。トラックは並びの最後に足す (描画の乱数を変えない)。音量・ディレイ・リバーブの値は憶測 (パッドを抜く前の
-/// `stereo_width_and_mono` の S/M に戻す値)
+/// 同じ開閉 (`break_sweep`)。トラックは並びの最後に足す (描画の乱数を変えない)。303 の粒が前に聞こえるよう、返しは 303 より小さく、
+/// こだまの打点を残す
 fn break_echo(b: &mut Builder, p: &Plan) {
     let breaks: Vec<(u32, u32)> = p
         .secs
@@ -1071,16 +1071,24 @@ fn break_echo(b: &mut Builder, p: &Plan) {
         0.0,
         vec![
             fx!(Eq { hp: 250.0 }),
+            // こだまだけ (元の 303 は `bass` が鳴らす)。左は付点 8 分・右は 4 分で、左右に違う打点を返して広げる
             crate::compose::sound::tape(
-                delay(0.75, 0.5, 0.6, 300.0),
+                fx!(Delay {
+                    time: 0.75,
+                    offset: 0.25,
+                    pingpong: false,
+                    feedback: 0.3,
+                    mix: 1.0,
+                    dry: 0.0,
+                    lowcut: 300.0
+                }),
                 crate::compose::sound::TAPE_WEAK,
                 0.2,
             ),
-            // 返しなので残響だけ (ドライの 303 は `bass` が鳴らす)
+            // 残響は薄く: 残響だけにすると 16 分の粒が潰れて雑音に聞こえる (docs/genres/acid-house.md 19 章)
             fx!(Reverb {
-                size: 0.8,
-                mix: 1.0,
-                dry: 0.0,
+                size: 0.5,
+                mix: 0.2,
                 predelay: 20.0,
                 lowcut: 300.0,
                 highcut: 6000.0
@@ -1090,21 +1098,19 @@ fn break_echo(b: &mut Builder, p: &Plan) {
     );
     b.tracks.last_mut().unwrap().clips = clips;
     for (a, e) in breaks {
-        let n = e - a;
-        b.sweep("acid_echo", "filter.cutoff", a, n / 2, 300.0, OPEN_JAM);
-        b.sweep(
-            "acid_echo",
-            "filter.cutoff",
-            a + n / 2,
-            n - n / 2,
-            OPEN_JAM,
-            300.0,
-        );
+        break_sweep(b, "acid_echo", a, e - a);
     }
 }
 
-/// 303 の返しの音量 (`break_echo`。憶測。seed 2 の S/M: 0.2 で −10.95 dB、0.45 で −10.36 dB。パッドのあった以前は −10.44 dB)
-const ECHO_VOL: f32 = 0.45;
+/// ブレイクの 303 の開閉。`bass` と返し (`acid_echo`) で共有する (片方だけだと、同じ音のはずの返しの動きがずれる)
+fn break_sweep(b: &mut Builder, track: &str, at: u32, bars: u32) {
+    let half = bars / 2;
+    acid_sweep(b, track, at, half, 300.0, OPEN_JAM);
+    acid_sweep(b, track, at + half, bars - half, OPEN_JAM, 300.0);
+}
+
+/// 303 の返しの音量 (`break_echo`)。250 Hz より上で 303 の約 3 dB 下 (seed 1〜12 の平均。docs/genres/acid-house.md 19 章)
+const ECHO_VOL: f32 = 0.225;
 
 /// ヴァース・ブレイクの 303 の開閉で開き切るカットオフ (Hz。憶測)
 const OPEN_JAM: f32 = 1100.0;
