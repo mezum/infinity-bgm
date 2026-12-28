@@ -16,7 +16,7 @@ keys 489afacb3239c1d1
 kick 55a2ca51563e0c26
 kick_sc 2d3179a618a11caf
 lead 320d164d7e19e252
-lead2 7df7052ca32cc53e
+lead2 638b56c1d21e7158
 lead_click fffb1cb00f001eee
 lead_dbl dbe7e61770cc95ef
 lead_oct 07e6cc7fb47036ce
@@ -36,5 +36,5 @@ sweep c75338bce8835c12
 tex 42933a00e77d2087
 verb_hall 7d092e1077345a0c
 verb_room 5f2bf4d21fbaa4b8
-vox e286c5a11d5f3877
+vox 20415d9c49b7b651
 zap 0bf5710facc01c33

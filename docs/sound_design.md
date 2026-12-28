@@ -395,6 +395,29 @@ trap・big-room・electro-house・melodic-dubstep の 2 割の曲 (`SoundDef::ta
 - acid-house のキックは 808 のまま: 909・707 のキックは尾が短く、曲全体の RMS が下がって `acid_house_loudness` (下限・ばらつき) から外れた。
 - synthwave のゲートリバーブのスネアはジャンルの型なので替えない。808 のキックも、尾が長く `kick_punch` の基準から外れるので使わない。
 
+### 曲ごとの vox と lead2 (`sound::pick_alt`、2026-12)
+
+`vox` (ビルド・ブリッジのロングトーン) と `lead2` (ドロップの主旋律の 1 オクターブ上の重ね) の音色を、ジャンルのファイルの表
+(プリセット, 重み, 音量, 変え方) から曲ごとに選ぶ。乱数はトラックごとの専用の系列 (`alt:vox`・`alt:lead2`)。音符・ほかのトラックは変わらない。
+
+| ジャンル | トラック | 定番 (重み) | 変わり種 (重み) |
+|---|---|---|---|
+| psytrance | vox | `techno_vox` (0.5) | `choir_pad` (0.28)・`glass_pad` (0.22) |
+| psytrance | lead2 | `psy_lead` (0.5) | `psy_fm` (0.25)・`fm_bell` (0.25) |
+| synthwave | vox | `synth_brass` (0.5) | `choir_pad` (0.27)・`string_pad` (0.23) |
+| synthwave | lead2 | `synth_keys` (0.6) | `fm_bell` (0.4) |
+| peak-time | vox | `techno_vox` (0.5) | `string_pad` (0.27)・`choir_pad` (0.23) |
+| peak-time | lead2 | `techno_pluck` (0.6) | `techno_fm_pluck` (0.4) |
+| melodic-dubstep | vox | `dub_pad` (0.5) | `choir_pad` (0.28)・`string_pad` (0.22) |
+| melodic-dubstep | lead2 | `dub_keys` (0.5) | `dub_bell_keys` (0.28)・`pluck` (0.22) |
+| nu-disco | lead2 | `disco_keys` (0.6) | `disco_clav` (0.4) |
+
+- 根拠は各ジャンルの文書。重みは案の値。
+- 音量は `timbre_gain_report` で定番に揃えた (`timbre_levels_matched` が ±1.5 dB を見る)。声やガラスは暗い定番より 2〜8 kHz が多く出るので、
+  マスターではなく音源のカットオフ・倍音の量で下げた。
+- 出方と、ほかのトラックが変わらないことは `vox_and_lead2_vary_by_song`。
+- `vox` は deep-house・nu-disco・french-house・detroit-techno・minimal-techno・acid-house では 40 曲で 1 度も鳴らない。
+
 ### キックのキレ (感想 2026-12)
 
 感想: 「キックの音が重低音を抑えて低音〜中音域のアタックを追加した方がキレが上がるかも。」

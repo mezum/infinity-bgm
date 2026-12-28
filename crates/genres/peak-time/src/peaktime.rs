@@ -403,6 +403,31 @@ pub static TECHNO: Style = Style {
     motion: crate::compose::melody::Motion::Chord,
 };
 
+/// ビルドなどのロングトーン (`vox`) の候補: (プリセット, 重み, 音量, 変え方)。先頭が定番 (docs/genres/peak-time.md「vox と lead2」)
+const VOXES: &[crate::compose::sound::Alt] = &[
+    (Preset::TechnoVox, 0.5, 0.13, |_| {}),
+    (Preset::StringPad, 0.27, 0.171, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.15, 0.5);
+        s.filter.cutoff = 1700.0;
+    }),
+    (Preset::ChoirPad, 0.23, 0.145, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.15, 0.5);
+        (s.filter.cutoff, s.osc2_level) = (750.0, 0.15);
+    }),
+];
+
+/// オクターブ上の重ね (`lead2`) の候補 (並びは [`VOXES`] と同じ)
+const LEAD2S: &[crate::compose::sound::Alt] = &[
+    (Preset::TechnoPluck, 0.6, 0.1, |s| {
+        s.filter.cutoff = 2400.0;
+        s.decay = 0.25;
+    }),
+    (Preset::TechnoFmPluck, 0.4, 0.1, |s| {
+        s.filter.cutoff = 2400.0;
+        s.decay = 0.25;
+    }),
+];
+
 /// テクノの音程のあるパートのトラック。`kick_tune` はキックの音程 (ランブルを同じ高さにする)、`ghost` はゴーストキックの有無
 pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     let kick_tune = kick_tune(p);
@@ -663,13 +688,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     b.track("lead", inst, vol, 0.0, fx, (Follow::None, lo));
 
     // オクターブ上のレイヤー (最後のドロップ): 明るいプラックを薄く
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "lead2", LEAD2S);
     b.track(
         "lead2",
-        synth(Preset::TechnoPluck, |s| {
-            s.filter.cutoff = 2400.0;
-            s.decay = 0.25;
-        }),
-        0.1,
+        inst,
+        vol,
         0.25,
         vec![
             fx!(Eq {
@@ -703,10 +726,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     );
 
     // ビルドのロングトーン
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "vox", VOXES);
     b.track(
         "vox",
-        synth(Preset::TechnoVox, |_| {}),
-        0.13,
+        inst,
+        vol,
         0.0,
         vec![
             presence(250.0),

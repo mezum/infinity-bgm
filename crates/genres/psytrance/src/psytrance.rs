@@ -658,6 +658,37 @@ fn gap_feedback(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// ビルドなどのロングトーン (`vox`) の候補: (プリセット, 重み, 音量, 変え方)。先頭が定番 (docs/genres/psytrance.md「vox と lead2」)
+const VOXES: &[crate::compose::sound::Alt] = &[
+    (Preset::TechnoVox, 0.5, 0.13, |s| {
+        s.filter.cutoff *= 0.85;
+    }),
+    (Preset::ChoirPad, 0.28, 0.134, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.12, 0.5);
+        (s.filter.cutoff, s.osc2_level) = (600.0, 0.0);
+    }),
+    (Preset::GlassPad, 0.22, 0.122, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.08, 0.6);
+        s.fm_index *= 0.5;
+    }),
+];
+
+/// オクターブ上の重ね (`lead2`) の候補 (並びは [`VOXES`] と同じ)
+const LEAD2S: &[crate::compose::sound::Alt] = &[
+    (Preset::PsyLead, 0.5, 0.2, |s| {
+        s.filter.cutoff = 2600.0;
+        (s.decay, s.sustain) = (0.2, 0.1);
+    }),
+    (Preset::PsyFm, 0.25, 0.159, |s| {
+        (s.filter.cutoff, s.fm_ratio) = (2800.0, 2.0);
+    }),
+    (Preset::FmBell, 0.25, 0.105, |s| {
+        (s.decay, s.sustain, s.release) = (0.5, 0.0, 0.25);
+        s.filter.cutoff = crate::compose::sound::BELL_LP;
+        s.fm_index *= 0.6;
+    }),
+];
+
 /// 山の頭で抜くドラム ([`lead_late`])。クローズドハットは残して音量を [`HAT_SOFT`] 倍に下げる
 const DRUM_LATE: [&str; 4] = ["ohat", "clap", "perc", "shaker"];
 /// 山の頭の 8 小節のクローズドハットの音量の倍率 (控えめに。値は憶測: -6 dB)
@@ -815,13 +846,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     );
 
     // オクターブ上の重ね (最後のドロップ): 短いリードを細く
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "lead2", LEAD2S);
     b.track(
         "lead2",
-        synth(Preset::PsyLead, |s| {
-            s.filter.cutoff = 2600.0;
-            (s.decay, s.sustain) = (0.2, 0.1);
-        }),
-        0.2,
+        inst,
+        vol,
         0.25,
         vec![
             fx!(Eq {
@@ -860,10 +889,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     );
 
     // ビルドのロングトーン (テクノのもの)
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "vox", VOXES);
     b.track(
         "vox",
-        synth(Preset::TechnoVox, |s| s.filter.cutoff *= 0.85),
-        0.13,
+        inst,
+        vol,
         0.0,
         vec![
             presence(250.0),

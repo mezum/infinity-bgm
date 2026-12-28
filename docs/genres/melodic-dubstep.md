@@ -524,3 +524,13 @@ clap −8.6 → −7.7、snare −9.0 → −10.0、perc −20.3 → −20.0、l
 ## 13. テープストップ (2026-12)
 
 2 割の曲で、ドロップの直前に 1 つのパートだけ、回転が落ちて止まるように音程と音量を落とす (../sound_design.md「テープストップ」)。
+
+## 14. 曲ごとの vox と lead2 (2026-12)
+
+ビルド・ブリッジのロングトーン (`vox`) は定番の `dub_pad` が半分、残りが合唱 (`choir_pad`) とストリングス (`string_pad`)。最後のドロップのオクターブ上の重ね (`lead2`) は
+定番の `dub_keys` が半分、残りがベルの鍵盤 (`dub_bell_keys`) とプラック (`pluck`) (仕組みと表は [sound_design.md](../sound_design.md)「曲ごとの vox と lead2」)。
+
+- 根拠: LANDR の素材集「Melodic Dubstep」(Seven Lions・Au5 風) のタグに strings・vocal・plucked synth
+  https://samples.landr.com/packs/melodic-dubstep 、「softer plucks or mallets」を対旋律に使うという記事 https://musicproductionwiki.com/articles/how-to-make-melodic-dubstep
+  (書き手の分からない記事で、裏付けは弱い)。声を合唱のパッドで代えたこと・役への当てはめ・重みは**類推**。
+- 聴こえ方: ドロップの前の長い音が、柔らかいパッドのほかに声や弦になる。最後の山の上の重ねは、鐘の余韻か、はじく粒になる。

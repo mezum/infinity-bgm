@@ -14,7 +14,7 @@ keys 8bdc86da52b60030
 kick 894a3e9dc58bd18e
 kick_sc 41651cc215b85807
 lead dd5fd57a3f9062b5
-lead2 30260c1c54650dd1
+lead2 a39a1075cefa4b5e
 lead_5th d220670faa889409
 lead_click 53c89e4a5ca947af
 lead_oct d1984ed22df3a80e
@@ -36,4 +36,4 @@ stab_loop 57724790980742c6
 subdrop c6dfb16027779204
 verb_hall c77e8dbcd349ff96
 verb_room c3dda5445f843561
-vox 1206c1216440a77d
+vox b7c68b00828c7263

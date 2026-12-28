@@ -17,7 +17,7 @@ impact 9a41a67c8f573a7e
 keys 5c395094ed7531f3
 kick ac770d1176dbdf41
 lead d2f8692d8be2531c
-lead2 36fc18d69a222080
+lead2 58bca9caaf7fbaee
 lead_click b159d8ed58026bb5
 lead_dbl 1ed72fbfd0fbe4f3
 lead_oct cd50df854ab3255a
@@ -41,5 +41,5 @@ toms 34e633965ea25a23
 verb_hall 0ad5a362ed3201a1
 verb_room 230eb8284ce4ad01
 verb_shim 64902bc518399688
-vox 6a82c19a59122404
+vox 9055de204849ee78
 wall bebb52a4fcb460db

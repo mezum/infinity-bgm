@@ -795,6 +795,33 @@ fn intro_arp(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// ビルドなどのロングトーン (`vox`) の候補: (プリセット, 重み, 音量, 変え方)。先頭が定番 (docs/genres/synthwave.md「vox と lead2」)
+const VOXES: &[crate::compose::sound::Alt] = &[
+    (Preset::SynthBrass, 0.5, 0.15, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.15, 0.5);
+        s.filter.cutoff = 1400.0;
+    }),
+    (Preset::ChoirPad, 0.27, 0.123, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.15, 0.5);
+    }),
+    (Preset::StringPad, 0.23, 0.138, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.18, 0.5);
+        s.filter.cutoff = 2200.0;
+    }),
+];
+
+/// オクターブ上の重ね (`lead2`) の候補 (並びは [`VOXES`] と同じ)
+const LEAD2S: &[crate::compose::sound::Alt] = &[
+    (Preset::SynthKeys, 0.6, 0.1, |s| {
+        (s.decay, s.sustain) = (0.7, 0.0);
+    }),
+    (Preset::FmBell, 0.4, 0.152, |s| {
+        (s.decay, s.sustain, s.release) = (0.5, 0.0, 0.25);
+        s.filter.cutoff = 2600.0;
+        s.fm_index *= 0.6;
+    }),
+];
+
 /// シンセウェーブの音程のあるパートとシンセタムのトラック
 pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "synthwave-sound");
@@ -972,12 +999,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 
     // オクターブ上の重ね (最後のドロップ): DX 風のエレピを薄く短く (リバーブ無し)
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "lead2", LEAD2S);
     b.track(
         "lead2",
-        synth(Preset::SynthKeys, |s| {
-            (s.decay, s.sustain) = (0.7, 0.0);
-        }),
-        0.1,
+        inst,
+        vol,
         0.25,
         vec![
             fx!(Eq {
@@ -1012,13 +1038,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 
     // ビルド・ブリッジのロングトーン: ブラスを柔らかく伸ばす
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "vox", VOXES);
     b.track(
         "vox",
-        synth(Preset::SynthBrass, |s| {
-            (s.voices, s.attack, s.release) = (4, 0.15, 0.5);
-            s.filter.cutoff = 1400.0;
-        }),
-        0.15,
+        inst,
+        vol,
         0.0,
         vec![
             fx!(Eq {
