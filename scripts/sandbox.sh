@@ -7,7 +7,7 @@
 #
 #   scripts/sandbox.sh 'IBGM_GENRES=rawstyle IBGM_TEST_JOBS=8 cargo test --release -p ibgm-compose -- --test-threads=8 tests::render' > out.txt 2>&1
 #
-# 1 本の並列は 8 まで (メモリ。コンテナは 15 GB で、8 並列の描画 1 本が約 3 GB)。音のデバイスが無いので再生エンジン (ibgm-player)・アプリのテストは Mac で流す。
+# 1 本の並列は 8 まで (メモリ。コンテナは 15 GB で、8 並列の描画 1 本が約 3 GB)。再生エンジン・アプリのテストも流せる (node は無いので Web 版の check.mjs だけ Mac)。
 # ビルドの置き場は作業場所ごと (共有すると、別の作業場所の古いバイナリでテストが走ることがあった)。
 # 送るのはコミット前の内容も含む作業場所そのまま。結果のファイルは戻らない。例外は譜面のダイジェストで、コマンドに IBGM_BLESS があり、
 # 成功したときだけ Mac に写す。
