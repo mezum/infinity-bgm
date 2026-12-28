@@ -11,14 +11,14 @@ fall_short e201ef5cbfcac294
 gap_kick 4b7ce79708873f89
 gap_lead a4c7b4ca7b7882e3
 gap_snare 7cc9f166676a2761
-gap_vox 56b2fe8354bf1df6
+gap_vox decf6ad949fe0054
 hat d736865277d488cf
 impact 13e05446643c4223
 keys dd0c81258721cb32
 kick aaf906e27fecd5a3
 kick_sc 90524cb63b26e7b4
 lead 14ae066225201296
-lead2 153f99a85a222792
+lead2 12f6e48b46b31905
 lead_5th 04b85e5894d33837
 lead_click 75351b23fc50c26e
 lead_oct 361dbef923044ba3
@@ -46,4 +46,4 @@ toms 010a5e2b1600b49b
 uplift a4ceaf011202080f
 verb_hall 599cf4f4a2ea62fd
 verb_room 2e49e2f316b4513d
-vox c54d076f1692cf76
+vox a0852cfd9542cb87

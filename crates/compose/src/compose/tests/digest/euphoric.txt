@@ -15,7 +15,7 @@ impact a2e87491ef264299
 keys d5c642a3c2326555
 kick 35c3a57136526db8
 lead 9c9f73ea6e56c7a6
-lead2 a915abb45ff2b33c
+lead2 f38272698a2414dd
 lead_oct 25d3d194317d73fb
 lead_pluck c95ecd76bcf5ca61
 lead_wide 27e65e2f54a8389b
@@ -36,4 +36,4 @@ subdrop af7c4608c16e9109
 uplift 5cb4a97c9a1919aa
 verb_hall 44dda5796ee0c32e
 verb_room 6afe2f89c0e2ee73
-vox 39a4c47f50f12bb7
+vox d256cba2470b05ae

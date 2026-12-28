@@ -1648,7 +1648,8 @@ fn kits_vary_by_song() {
 fn vox_and_lead2_vary_by_song() {
     use crate::compose::internals::sound::TIMBRE_SEEN;
     let preset = |s: &Score, track: &str| match &s.tracks.iter().find(|t| t.name == track)?.inst {
-        Instrument::Synth(x) => x.preset,
+        // big room の定番の lead2 はプリセット無し (`Some(None)`)
+        Instrument::Synth(x) => Some(x.preset),
         _ => None,
     };
     // nu-disco の vox は 40 曲で鳴らないので選ばない
@@ -1658,6 +1659,12 @@ fn vox_and_lead2_vary_by_song() {
         (Genre::PeakTime, &["vox", "lead2"]),
         (Genre::MelodicDubstep, &["vox", "lead2"]),
         (Genre::NuDisco, &["lead2"]),
+        (Genre::AcidTechno, &["vox"]),
+        (Genre::HardTechno, &["vox"]),
+        (Genre::Bigroom, &["vox", "lead2"]),
+        (Genre::PianoHouse, &["vox", "lead2"]),
+        (Genre::Euphoric, &["vox", "lead2"]),
+        (Genre::Rawstyle, &["vox"]),
     ] {
         for &track in tracks {
             let seed = (1..=24)

@@ -455,3 +455,13 @@ B (4 小節目) は 2.7 のまま (`1 1 ♭2 8` / `8 ♭2 1`。どちらも「�
 ## 8. ドロップ直前の 1 音残し (2026-12)
 
 3 割の曲で、2 拍以上のギャップの 1 か所だけ、いつものフィルの代わりに短い 1 音 (スネア・歌・リードのどれか) を鳴らす (../sound_design.md「ドロップ直前の 1 音残し」)。
+
+## 9. 曲ごとの vox と lead2 (2026-12)
+
+ビルドのロングトーン (`vox`) は定番の `glass_pad` が 6 割、残りが合唱 (`choir_pad`) とストリングス (`string_pad`)。ビルド専用の残響の動き (3.4) と
+16 小節のビルドの音量下げはどの音色にも掛かる。オクターブ上の重ね (`lead2`) は定番の細いパルスが 6 割、プラック (`pluck`) が 4 割(仕組みと表は [sound_design.md](../sound_design.md)「曲ごとの vox と lead2」)。
+
+- 根拠: MusicRadar「10 ways to create monstrous big room synth sounds」(生楽器を足す例に full string sections)
+  https://musicradar.com/tuition/tech/10-ways-to-create-monstrous-big-room-synth-sounds-646799 、Soundbridge「Making big room house」(リードを semi-plucked にする)
+  https://soundbridge.io/making-big-room-house 。合唱と、プラックをオクターブ上の重ねに使うこと・重みは**類推**。
+- 聴こえ方: ビルドで膨らむ長い音が声や弦になる曲が出る。プラックの曲は、最後の山の上の重ねが伸びずにはじく粒になる。

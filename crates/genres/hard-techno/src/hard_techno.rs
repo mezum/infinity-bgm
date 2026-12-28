@@ -401,6 +401,21 @@ const RIFFS: &[(Preset, f32, f32)] = &[
     (Preset::TechnoLead, 0.24, 3.0),
 ];
 
+/// ビルドのロングトーン (`vox`) の候補: (プリセット, 重み, 音量, 変え方)。先頭が定番 (docs/genres/hard-techno.md「vox と lead2」)
+const VOXES: &[crate::compose::sound::Alt] = &[
+    (Preset::TechnoVox, 0.5, 0.12, |s| {
+        s.attack *= 1.3;
+    }),
+    (Preset::StringPad, 0.27, 0.188, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.12, 0.5);
+        s.filter.cutoff = 1200.0;
+    }),
+    (Preset::ChoirPad, 0.23, 0.124, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.12, 0.5);
+        (s.filter.cutoff, s.osc2_level) = (550.0, 0.08);
+    }),
+];
+
 /// ハードテクノの音程のあるパートのトラックと、キックの歪み
 pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     let mut rng = Rng::new(p.seed, "hard-techno-sound");
@@ -726,10 +741,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     );
 
     // ビルドのロングトーン
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "vox", VOXES);
     b.track(
         "vox",
-        synth(Preset::TechnoVox, |s| s.attack *= 1.3),
-        0.12,
+        inst,
+        vol,
         0.0,
         vec![
             fx!(Eq {

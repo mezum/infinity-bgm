@@ -305,3 +305,13 @@ prog-house と同じ作り)。和音の刻みは 1 小節の型 (`stab`・`stab_
 - リバーブの本数 (曲ごと): 4〜5 → 3〜4。測り方は docs/node_graph.md 段 7 の「返りのダッキング」。
 
 追記 (2026-12-24、送る量を共有の前に揃える。ユーザーの決定): 主旋律 (`lead`) のホールの送りを 0.9 倍にした。返りのダッキングで減った分も含めた残響の比は、共有の前 −4.6・今まで −3.1 → 後 −4.0 dB (5 曲の平均)。前より 0.6 dB 湿ったまま: 0.89 倍以下にすると `lead_layers_sane` (層を重ねた組の大きさ) の上限 1.5 dB を超える。
+
+## 16. 曲ごとの vox と lead2 (2026-12)
+
+ロングトーンと句の終わりの合いの手 (`vox`) は定番の合唱 (`choir_pad`) が 6 割、残りがストリングス (`string_pad`) とオルガン (`house_organ`)。
+オクターブ上の重ね (`lead2`) は定番の FM のベル (`fm_bell`) が 6 割、エレピ (`rhodes`) が 4 割(仕組みと表は [sound_design.md](../sound_design.md)「曲ごとの vox と lead2」)。
+
+- 根拠: MusicRadar「SampleRadar: classic house piano and strings」(90 年代のハウスの定番としてピアノとシンセストリングス)
+  https://www.musicradar.com/news/sampleradar-classic-house-piano-strings-samples 、MusicRadar「4 '90s house cliches」(オルガン)
+  https://musicradar.com/how-to/4-90s-house-cliches-that-we-still-cant-get-enough-of 。エレピと、役への当てはめ・重みは**類推**。
+- 聴こえ方: 合いの手と長い音が、声のほかに弦やオルガンになる。エレピの曲は上の重ねが鐘より丸い。

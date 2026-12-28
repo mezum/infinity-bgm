@@ -437,11 +437,21 @@ trap・big-room・electro-house・future-house・melodic-dubstep (`SoundDef::las
 | melodic-dubstep | vox | `dub_pad` (0.5) | `choir_pad` (0.28)・`string_pad` (0.22) |
 | melodic-dubstep | lead2 | `dub_keys` (0.5) | `dub_bell_keys` (0.28)・`pluck` (0.22) |
 | nu-disco | lead2 | `disco_keys` (0.6) | `disco_clav` (0.4) |
+| acid-techno | vox | `techno_vox` (0.5) | `string_pad` (0.27)・`choir_pad` (0.23) |
+| hard-techno | vox | `techno_vox` (0.5) | `string_pad` (0.27)・`choir_pad` (0.23) |
+| big-room | vox | `glass_pad` (0.6) | `choir_pad` (0.2)・`string_pad` (0.2) |
+| big-room | lead2 | 細いパルス (0.6) | `pluck` (0.4) |
+| piano-house | vox | `choir_pad` (0.6) | `string_pad` (0.2)・`house_organ` (0.2) |
+| piano-house | lead2 | `fm_bell` (0.6) | `rhodes` (0.4) |
+| euphoric | vox | `choir_pad` (0.6) | `string_pad` (0.4) |
+| euphoric | lead2 | `supersaw` (0.6) | `pluck` (0.4) |
+| rawstyle | vox | `choir_pad` (0.6) | `string_pad` (0.4) |
 
 - 根拠は各ジャンルの文書。重みは案の値。
 - 音量は `timbre_gain_report` で定番に揃えた (`timbre_levels_matched` が ±1.5 dB を見る)。声やガラスは暗い定番より 2〜8 kHz が多く出るので、
   マスターではなく音源のカットオフ・倍音の量で下げた。
 - 出方と、ほかのトラックが変わらないことは `vox_and_lead2_vary_by_song`。
+- big-room・piano-house は共通の型の音色 (`ClassicSound`) を持つので、表で選んだ音源に `Hooks::instruments` で差し替える。
 - `vox` は deep-house・nu-disco・french-house・detroit-techno・minimal-techno・acid-house では 40 曲で 1 度も鳴らない。
 
 ### キックのキレ (感想 2026-12)

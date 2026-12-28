@@ -475,6 +475,21 @@ const ACID_303: &[(acid::Kind, f64, f32, f32)] = &[
     (acid::Kind::Steep, 0.1, 1.017, 1.012),
 ];
 
+/// ビルドのロングトーン (`vox`) の候補: (プリセット, 重み, 音量, 変え方)。先頭が定番 (docs/genres/acid-techno.md「vox と lead2」)
+const VOXES: &[crate::compose::sound::Alt] = &[
+    (Preset::TechnoVox, 0.5, 0.13, |s| {
+        s.attack *= 1.5;
+    }),
+    (Preset::StringPad, 0.27, 0.172, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.15, 0.5);
+        s.filter.cutoff = 1300.0;
+    }),
+    (Preset::ChoirPad, 0.23, 0.129, |s| {
+        (s.voices, s.attack, s.release) = (4, 0.15, 0.5);
+        (s.filter.cutoff, s.osc2_level) = (600.0, 0.08);
+    }),
+];
+
 /// アシッドテクノの音程のあるパートのトラック
 pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     let mut rng = Rng::new(p.seed, "acid-techno-sound");
@@ -771,10 +786,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     );
 
     // ビルドのロングトーン
+    let (inst, vol) = crate::compose::sound::pick_alt(p, "vox", VOXES);
     b.track(
         "vox",
-        synth(Preset::TechnoVox, |s| s.attack *= 1.5),
-        0.13,
+        inst,
+        vol,
         0.0,
         vec![
             fx!(Eq {

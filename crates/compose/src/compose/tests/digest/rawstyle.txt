@@ -29,6 +29,6 @@ screech 3f2ac53bcfc774f0
 snare 3ae50817075aa08d
 subdrop 238a38560d50af28
 uplift e2dfb62f0a9f35aa
-verb_hall 278b413358d843d4
-verb_room c20fc901135e7275
-vox c9112e46676e5216
+verb_hall 5028a030f31e7b66
+verb_room efbab721174ebce3
+vox 0f40c9182222d550
