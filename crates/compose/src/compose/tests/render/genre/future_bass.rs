@@ -156,3 +156,88 @@ fn future_bass_vocal_chop() {
 fn future_bass_bass_low_ends() {
     super::jcore::bass_low_ends(Genre::FutureBass, 2, 3, f64::MIN..=f64::MAX, -6.0);
 }
+
+/// ドロップの和音・ベース・主旋律の角 (docs/genres/future-bass.md 28 章。seed 1〜4): この 5 本だけを描き、次の打点まで 8 分以上
+/// 空く所で、打点の頭 60 ms と次の打点の直前 (50〜10 ms 前) の音量の差の中央値。残響・ディレイ無しで 40 dB 以上 (16 分で切る前は
+/// 3〜13 dB)、残響ありで 9 dB 以上
+#[test]
+fn future_bass_edges() {
+    use crate::fx::FxSpec;
+    use crate::score::SectionKind as K;
+    const HITS: [&str; 5] = ["chords", "bass", "bass_hi", "lead", "lead2"];
+    if skip_genre(Genre::FutureBass) {
+        return;
+    }
+    let edge = |s: &crate::score::Score, wet: bool| -> f64 {
+        let mut x = s.clone();
+        // 沈める検出元 (キック・クラップ) は音を消して残す
+        x.tracks.retain(|t| {
+            HITS.contains(&t.name.as_str()) || ["kick", "clap"].contains(&t.name.as_str())
+        });
+        for t in &mut x.tracks {
+            if !HITS.contains(&t.name.as_str()) {
+                t.volume = 0.0;
+                t.clips.retain(|c| c.param.as_deref() != Some("volume"));
+            }
+            if !wet {
+                t.fx.retain(|f| !matches!(f, FxSpec::Reverb(_) | FxSpec::Delay(_)));
+                t.clips
+                    .retain(|c| !c.param.as_deref().is_some_and(|p| p.starts_with("send.")));
+            }
+        }
+        if !wet {
+            x.buses.clear();
+        }
+        x.prune_buses();
+        x.master.fx.clear();
+        x.master.clips.clear();
+        let bars = crate::render::Renderer::new(&x)
+            .unwrap()
+            .meta()
+            .bars
+            .clone();
+        let pcm = crate::render(&x).unwrap().pcm;
+        let at = |b: f64| {
+            let i = (b / 4.0 + 1e-9).floor() as usize;
+            (bars[i] as f64 + (b / 4.0 - i as f64) * (bars[i + 1] - bars[i]) as f64) as usize
+        };
+        let level = |a: usize, e: usize| rms_db(&pcm[a * 2..e * 2]);
+        let mut v = vec![];
+        for d in s.sections.iter().filter(|x| x.kind == K::Drop) {
+            let (a, e) = ((d.at - 1) as f64 * 4.0, (d.at - 1 + d.bars) as f64 * 4.0);
+            let mut on: Vec<f64> = HITS
+                .iter()
+                .flat_map(|t| crate::compose::stats::expand(s, t))
+                .map(|x| x.beat)
+                .filter(|b| (a - 1e-6..e - 1e-6).contains(b))
+                .collect();
+            on.sort_by(f64::total_cmp);
+            for w in on.windows(2).filter(|w| w[1] - w[0] >= 0.5 - 1e-6) {
+                let (h, n) = (at(w[0]), at(w[1]));
+                v.push(level(h, h + 2880) - level(n - 2400, n - 480));
+            }
+        }
+        v.sort_by(f64::total_cmp);
+        v[v.len() / 2]
+    };
+    let mut bad = vec![];
+    let res: Vec<(f64, f64)> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (1..=4)
+            .map(|seed| {
+                crate::test_jobs::spawn(sc, move || {
+                    let s = generate(Genre::FutureBass, seed, &Options::default());
+                    (edge(&s, false), edge(&s, true))
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for (seed, (dry, wet)) in (1..).zip(res) {
+        let line = format!("seed {seed}: 打点 − 隙間 残響なし {dry:.1} dB / 残響あり {wet:.1} dB");
+        println!("{line}");
+        if dry < 40.0 || wet < 9.0 {
+            bad.push(line);
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

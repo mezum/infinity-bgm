@@ -1727,3 +1727,55 @@ fn future_bass_answers() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// ドロップの和音・ベース・主旋律とその重ねは、打点は型のまま、音を 16 分で切る (docs/genres/future-bass.md 28 章。seed 1〜30):
+/// どの音も 16 分以下。ベースの 1 小節の打点は主な型か句の終わりの崩しのどれかで、和音はその全部で鳴る。ドロップの外の和音は
+/// 伸ばしたまま
+#[test]
+fn future_bass_staccato() {
+    const PATS: [&[usize]; 4] = [
+        &[0, 4, 8, 11, 14],
+        &[0, 4, 8],
+        &[0, 4, 8, 11],
+        &[0, 4, 8, 11, 13, 15],
+    ];
+    let mut bad = vec![];
+    for seed in 1..=30 {
+        let s = generate(Genre::FutureBass, seed, &Options::default());
+        let ev = |t: &str| crate::compose::stats::expand(&s, t);
+        let drops: Vec<_> = s.sections.iter().filter(|x| x.kind == K::Drop).collect();
+        let in_drop = |t: f64| {
+            let bar = (t / 4.0 + 1e-6).floor() as u32 + 1;
+            drops.iter().any(|d| (d.at..d.at + d.bars).contains(&bar))
+        };
+        for t in ["chords", "bass", "bass_hi", "lead", "lead2"] {
+            let harm = crate::compose::stats::expand_harm(&s, t);
+            let long = |e: &&crate::compose::stats::Ev| in_drop(e.beat) && e.dur > 0.25 + 1e-6;
+            if let Some(e) = ev(t).iter().chain(&harm).find(long) {
+                bad.push(format!("{seed}: {t} の {} 拍目が {} 拍", e.beat, e.dur));
+            }
+        }
+        let (chords, bass) = (ev("chords"), ev("bass"));
+        if !chords.iter().any(|e| !in_drop(e.beat) && e.dur >= 1.0) {
+            bad.push(format!("{seed}: ドロップの外の和音が短い"));
+        }
+        for bar in drops.iter().flat_map(|d| d.at..d.at + d.bars) {
+            let steps = |v: &[crate::compose::stats::Ev]| -> Vec<usize> {
+                let t0 = (bar - 1) as f64 * 4.0;
+                let mut x: Vec<usize> = v
+                    .iter()
+                    .map(|e| ((e.beat - t0) * 4.0).round())
+                    .filter(|q| (0.0..16.0).contains(q))
+                    .map(|q| q as usize)
+                    .collect();
+                x.dedup();
+                x
+            };
+            let (c, b) = (steps(&chords), steps(&bass));
+            if !PATS.contains(&&b[..]) || b.iter().any(|x| !c.contains(x)) {
+                bad.push(format!("{seed}: {bar} 小節の打点 ベース {b:?} 和音 {c:?}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

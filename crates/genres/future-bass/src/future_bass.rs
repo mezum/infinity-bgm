@@ -1,8 +1,8 @@
 //! ジャンル future-bass (フューチャーベース) の値 (登録簿の項目。docs/genres/future-bass.md)
 //!
 //! 140〜152 BPM のハーフタイム (kawaii future bass の作り)。ドロップの主役は **4+4+3+3+2 で刻むスーパーソーの和音** (7 度・9 度の
-//! 明るい和音を [`MAIN_CHOP`] の型で刻み、上の音が主旋律 ([`melody_tops`])。サブベースも同じ打点。ステップ型 LFO のスウェルで
-//! 膨らむ。キックでは沈めない)。主旋律はその上のトップノートのフック
+//! 明るい和音を [`MAIN_CHOP`] の型で刻み、上の音が主旋律 ([`melody_tops`])。サブベースも同じ打点。どちらも (主旋律も) 鳴る長さは
+//! 16 分 1 つに切る ([`cut_16th`])。キックでは沈めない)。主旋律はその上のトップノートのフック
 //! (頭のピッチが上がるリード)。編曲は 4 つ打ちの `dance_section` で組み、[`half_time`] がドロップ・ヴァースなど
 //! (ビルド以外。セットアップ・イントロ・アウトロはキックとベースを抜き、残したハット・クラップをハーフタイムに。issue #7) を
 //! ハーフタイム (キック 1 拍目、スネア 3 拍目) に差し替える。future-bass のドラムはユーザーの仕様 (docs/genres/future-bass.md 12・13 章) に合わせ、キックは 1 拍目 +
@@ -21,7 +21,7 @@ use crate::compose::parts::growl;
 use crate::compose::parts::vocal_chop::vocal_chop;
 use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
-use crate::compose::{Builder, Part, Plan, Rng, Sec};
+use crate::compose::{Builder, Part, Plan, REST, Rng, Sec};
 use crate::fx::FxSpec;
 use crate::score::Follow;
 use crate::score::Scale::{self, *};
@@ -342,7 +342,7 @@ pub const DEF: GenreDef = GenreDef {
         mixed: Some(center_build_keys),
         verse: Some(verse),
         drop: Some(drop),
-        finish: Some(melody_tops),
+        finish: Some(finish),
         ..Hooks::NONE
     },
     // キメ・頂点に 7 度・9 度 (明るい和声の決め手)
@@ -702,14 +702,26 @@ const SWELL: [f32; 4] = [-1.0, -0.45, -0.15, 0.0];
 /// 8 分の区切り (16 分 2 つで沈んで戻る)
 const SWELL2: [f32; 2] = [-1.0, -0.2];
 
+/// ドロップのうねりの段の値。音は 16 分で切れて膨らむ間が無いので ([`cut_16th`])、区切りの頭の打点を強く、ほかの打点を弱くする。
+/// 頭で沈む [`SWELL`] のままだと、打点の頭が 20 dB 沈んで聞こえなくなる
+fn accents(groups: &[usize]) -> Vec<f32> {
+    groups
+        .iter()
+        .flat_map(|&g| (0..g).map(|i| if i == 0 { ACCENT.0 } else { ACCENT.1 }))
+        .collect()
+}
+
+/// [`accents`] の値 (区切りの頭, ほか)。音量は 1 + 値 × [`WOBBLE_DROP`] 倍 (+1.8 / +0.7 dB)。短くした分の音量をここで補う。
+/// 主旋律より 4 dB 以上小さく保つ (`lead_stands_out`)
+const ACCENT: (f32, f32) = (0.25, 0.1);
+
 /// ドロップのうねりの周期をフレーズ (8 小節) ごとに切り替える (ユーザーの追加の説明 15 章「LFO の周期を 4 分・8 分・付点 8 分に
 /// 切り替える規則」): ドロップの奇数番目のフレーズは曲の既定の型、偶数番目は周期の違う型 (既定が 4 分なら付点 8 分か 8 分、
 /// 付点 8 分なら 4 分か 8 分。乱数 `<rng_name>-lfo<小節>`)。段の値 `step.v<i>` のオートメーションで替え、ドロップの後は既定に戻す
 fn lfo_phrases(b: &mut Builder, p: &Plan) {
     let base = Rng::new(p.seed, "step:chords").below(3);
-    let mut cur = base;
-    let set = |b: &mut Builder, bar: u32, k: usize| {
-        for (i, v) in swell(WOBBLES[k]).into_iter().enumerate() {
+    let set = |b: &mut Builder, bar: u32, steps: Vec<f32>| {
+        for (i, v) in steps.into_iter().enumerate() {
             b.hold("chords", &format!("step.v{i}"), bar, v);
         }
     };
@@ -721,6 +733,7 @@ fn lfo_phrases(b: &mut Builder, p: &Plan) {
         // 作り変えのドロップ (雛形の `half` の行) の前半は、和音のうねりを 8 分 (既定の型の倍以上の速さ) にする
         // (構成の回答 5 回目では和音を刻む速さ (LFO の速さ) を変えるとある)
         let fast = crate::compose::form::half_of(p, s).map_or(0, |x| x.1);
+        let mut cur = usize::MAX;
         for (j, bar) in (s.at..s.end()).step_by(8).enumerate() {
             let k = if bar < fast {
                 3
@@ -731,20 +744,20 @@ fn lfo_phrases(b: &mut Builder, p: &Plan) {
                 *Rng::new(p.seed, &format!("{}-lfo{bar}", p.genre.rng_name())).pick(alt)
             };
             if k != cur {
-                set(b, bar, k);
+                set(b, bar, accents(WOBBLES[k]));
                 cur = k;
             }
         }
-        if cur != base && s.end() <= p.bars {
-            set(b, s.end(), base);
-            cur = base;
+        if s.end() <= p.bars {
+            set(b, s.end(), swell(WOBBLES[base]));
         }
     }
 }
 
 /// ドロップの和音とベースの打ち直しの主な型 (1 小節、16 分。`x` = 打つ、`-` = 伸ばす、`.` = 休む): 4+4+3+3+2 (打点は 16 分の
 /// 0・4・8・11・14。ユーザーの指摘 2026-12-18「メロディやベースは `x---x---x--x--x-` の 1 小節のリズムをメインに」)。
-/// 伸ばしっぱなしにせず、音の終わりを 16 分 1 つ空けて刻む ("chop")。ベースは同じ打点。docs/genres/future-bass.md 20 章
+/// 伸ばしっぱなしにせず、音の終わりを 16 分 1 つ空けて刻む ("chop")。ベースは同じ打点。docs/genres/future-bass.md 20 章。
+/// `-` の長さは和音の先取り・打ち直しの計算に使い、鳴る長さは最後に [`cut_16th`] が 16 分にする
 pub static MAIN_CHOP: (&str, &str) = ("44332", "x--.x--.x-.x-.x-");
 
 /// 句の終わり (4・8 小節目) の崩し: 3 拍目で伸ばす / 3 拍目の 16 分 4 つ目まで刻んで伸ばす / 4 拍目を 16 分で詰めて次の小節へ
@@ -847,11 +860,58 @@ fn rework(b: &mut Builder, p: &Plan) {
     let param = format!("mods.{i}.depth");
     for s in &p.secs {
         match s.part {
-            Part::Drop | Part::Riff => b.hold("chords", &param, s.at, WOBBLE_DROP),
+            Part::Drop | Part::Riff => {
+                b.hold("chords", &param, s.at, WOBBLE_DROP);
+                tighten(b, p, s);
+            }
             Part::Build | Part::BMelo => {
                 b.ramp("chords", &param, s.at, s.bars, 0.0, WOBBLE_BUILD, false)
             }
             _ => b.hold("chords", &param, s.at, 0.0),
+        }
+    }
+}
+
+/// ドロップで 16 分に切るトラック ([`cut_16th`]) とリリース (秒)、短くした分の音量を補う強さの倍率 (和音は [`ACCENT`] で
+/// 補う)。サブのリリースは、切り際がプツッと鳴らない長さに
+const CUTS: &[(&str, f32, f64)] = &[
+    ("chords", 0.02, 1.0),
+    ("bass", 0.03, 1.26),
+    ("bass_hi", 0.02, 1.26),
+    ("lead", 0.02, 1.26),
+    ("lead2", 0.02, 1.26),
+];
+
+/// 短い音の中で音程がぼけないよう、ドロップの頭のしゃくり (env2) を詰める (秒)
+const SCOOP: f32 = 0.04;
+
+/// 短い打点がクラップに呑まれないよう、ドロップの和音の [`CLAP_DUCK`] を浅くする
+const CLAP_DUCK_DROP: f32 = 0.2;
+
+/// 主旋律がキックで沈む比: ふだん (5 dB) / ドロップ (約 2 dB)。戻るのに 16 分より長くかかり、短い打点が丸ごと沈むので浅くする
+const LEAD_DUCK: (f32, f32) = (4.0, 1.4);
+
+/// ドロップの高域のパッド (`pad2`) の強さの倍率 (-8 dB)。伸びる音が打点の隙間を埋めないように
+const PAD2_DROP: f64 = 0.4;
+
+/// ドロップの隙間を埋めるものを詰める (残響は残す): リリースを短く、和音と主旋律のディレイを止める (ドロップの最後の投げは
+/// 残る)。頭のしゃくりとクラップ・キックでの沈みも短い打点に合わせる。ドロップの後で元に戻す
+fn tighten(b: &mut Builder, p: &Plan, s: &Sec) {
+    let cuts = CUTS.iter().map(|&(t, r, _)| (t, "release", r, REST));
+    let hits = ["chords", "lead"].into_iter().flat_map(|t| {
+        [
+            (t, "fx.delay.mix", 0.0, REST),
+            (t, "env2.decay", SCOOP, REST),
+        ]
+    });
+    let ducks = [
+        ("chords", "fx.duck.depth", CLAP_DUCK_DROP, CLAP_DUCK),
+        ("lead", "fx.comp.ratio", LEAD_DUCK.1, LEAD_DUCK.0),
+    ];
+    for (t, param, v, back) in cuts.chain(hits).chain(ducks) {
+        b.hold(t, param, s.at, v);
+        if s.end() <= p.bars {
+            b.hold(t, param, s.end(), back);
         }
     }
 }
@@ -962,6 +1022,105 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
             .retain(|c| c.param.is_some() || !(a..e).contains(&c.at.bar));
         b.put("perc", p.kit.perc, a, n);
     }
+}
+
+/// ドロップの和音・ベース・主旋律の音の長さ (拍。16 分)
+const CUT: f64 = 0.25;
+
+/// 譜面にした後 (`Hooks::finish`)
+fn finish(s: &mut crate::score::Draft, p: &Plan) {
+    melody_tops(s, p);
+    cut_16th(s);
+}
+
+/// ドロップで始まる [`CUTS`] の音を [`CUT`] で切り、残りを休符にする (`pad2` は切らずに
+/// 弱める)。打点と高さは変えず、強さは [`CUTS`] の倍率で
+/// 上げる (伸ばさず、鋭い縁でリズムを立てる。ユーザーの依頼 2026-12-28。docs/genres/future-bass.md 28 章)。打点を決める処理 (`melody_tops` の
+/// 打ち直しと先取り、キックの型) は長さを見るので、最後に切る
+fn cut_16th(s: &mut crate::score::Draft) {
+    use crate::score::{NoteSeq, SectionKind, Token};
+    let drops: Vec<(f64, f64)> = s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop)
+        .map(|x| ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0))
+        .collect();
+    let in_drop = |t: f64| drops.iter().any(|d| t >= d.0 - 1e-6 && t < d.1 - 1e-6);
+    // `at` 拍から始まる音の並びを切る。切る音が無ければ None
+    let cut = |seq: &NoteSeq, at: f64, len: f64, gain: f64| -> Option<NoteSeq> {
+        let (mut out, mut t, mut hit) = (vec![], at, false);
+        // タイで続く音の、鳴らす残りの長さ (切る音の間だけ Some)
+        let mut left: Option<f64> = None;
+        for tok in &seq.0 {
+            let mut tok = tok.clone();
+            let mut rest = 0.0;
+            match &mut tok {
+                Token::Note { dur, tie, vel, .. } => {
+                    let (full, held) = (*dur, *tie);
+                    if left.is_some() || in_drop(t) {
+                        let keep = left.unwrap_or(len).min(full);
+                        rest = full - keep;
+                        *dur = keep;
+                        if gain != 1.0 {
+                            let v = vel.unwrap_or(crate::score::DEFAULT_VEL) as f64 * gain;
+                            *vel = Some(v.round().min(127.0) as u8);
+                        }
+                        *tie = held && rest == 0.0 && keep < left.unwrap_or(len);
+                        hit = true;
+                        left = held.then(|| left.unwrap_or(len) - keep);
+                    }
+                    t += full;
+                }
+                Token::Rest { dur } => {
+                    t += *dur;
+                    left = None;
+                }
+                Token::Bar => {}
+            }
+            if !matches!(tok, Token::Note { dur: 0.0, .. }) {
+                out.push(tok);
+            }
+            if rest > 0.0 {
+                out.push(Token::Rest { dur: rest });
+            }
+        }
+        hit.then_some(NoteSeq(out))
+    };
+    let mut old = std::collections::BTreeSet::new();
+    for t in &mut s.tracks {
+        let (len, gain) = match CUTS.iter().find(|c| c.0 == t.name) {
+            Some(c) => (CUT, c.2),
+            None if t.name == "pad2" => (f64::MAX, PAD2_DROP),
+            None => continue,
+        };
+        for pl in t.clips.iter_mut().filter(|c| c.param.is_none()) {
+            let mut clip = s.clips[&pl.clip].clone();
+            let Some(seq) = &clip.notes else { continue };
+            let at = (pl.at.bar - 1) as f64 * 4.0 + pl.at.beat - 1.0 - clip.pickup;
+            // ハモリは上げない (主旋律の 6 割以下の強さのまま)
+            let gain = if crate::compose::stats::is_harm(&pl.clip) {
+                1.0
+            } else {
+                gain
+            };
+            if let Some(new) = cut(seq, at, len, gain) {
+                clip.notes = Some(new);
+                let mut name = format!("{}_s16", pl.clip);
+                // 同じ clip でも、ドロップの境目にかかる所は切る音が違う
+                if s.clips.get(&name).is_some_and(|c| c.notes != clip.notes) {
+                    name += &format!("_{}", pl.at.bar);
+                }
+                s.clips.insert(name.clone(), clip);
+                old.insert(std::mem::replace(&mut pl.clip, name));
+            }
+        }
+    }
+    let used: std::collections::BTreeSet<&String> = s
+        .tracks
+        .iter()
+        .flat_map(|t| t.clips.iter().map(|c| &c.clip))
+        .collect();
+    s.clips.retain(|n, _| !old.contains(n) || used.contains(n));
 }
 
 /// 主旋律が動いて打ち直すときの、打ち直しの前後の最短 (拍。8 分。16 分の細かい動きでは打ち直さない)
@@ -1532,7 +1691,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             mid: 2.0,
             mid_freq: 2500.0
         }),
-        sidechain(5.0, 4.0, 2.0, 150.0),
+        sidechain(5.0, LEAD_DUCK.0, 2.0, 150.0),
         fx!(Delay {
             time: 0.75,
             feedback: 0.3,
