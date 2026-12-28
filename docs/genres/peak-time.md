@@ -259,3 +259,10 @@ clap −7.5 → −6.4、snare −10.2 → −11.3、perc −20.3 → −20.1、
   https://www.attackmagazine.com/technique/synth-secrets/orchestral-techno-pad-with-spitfire-tundra/ 。`techno_fm_pluck` は tech-house・hard-techno の
   同じ役に合わせた (**類推**)。重みも類推。
 - 聴こえ方: ドロップの前の長い音が、暗い弦や遠い声になる曲が出る。上の重ねは FM の曲で少し丸く、中域寄り。
+
+## 6. 曲ごとのキット (2026-12)
+
+909 のクラップ・ハットか 808 のハット (重み 0.5・0.25・0.25)。キックは替えない (仕組みと表は [sound_design.md](../sound_design.md)「曲ごとのキット」)。
+
+- 根拠: テクノの機材は 909 と 808 (一般論)。このジャンルでこの組を使うと書いた資料は見つからず、**類推**。
+- 聴こえ方: 909 の曲はハットがノイズ寄りで明るくなり、808 の曲は金物寄りになる。

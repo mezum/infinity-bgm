@@ -2,7 +2,7 @@
 bass afb9f68166c46ee0
 chime_down bd9923f6395ec88a
 chords 0db02c52a9e0b320
-clap 6a9a904ccf9360d0
+clap 1ce186ab231cffd6
 crash 2e4286b18cfab103
 downlift 205bc9748733329f
 echo b9516252c71be8f6
@@ -12,7 +12,7 @@ gap_kick 4b7ce79708873f89
 gap_lead a4c7b4ca7b7882e3
 gap_snare 7cc9f166676a2761
 gap_vox decf6ad949fe0054
-hat d736865277d488cf
+hat af76766acaacb579
 impact 13e05446643c4223
 keys dd0c81258721cb32
 kick aaf906e27fecd5a3
@@ -24,7 +24,7 @@ lead_click 75351b23fc50c26e
 lead_oct 361dbef923044ba3
 lead_pluck f9ea0838c1e394d9
 master a93de62947d0efa2
-ohat 6a81a81e01a8f0ad
+ohat 28cc1353388940c9
 orch d6596b27c01f4999
 pad 21b35f25853095a5
 pad2 70ad249796c875b7

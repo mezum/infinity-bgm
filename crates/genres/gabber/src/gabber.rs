@@ -194,6 +194,20 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Gabber,
+        // 定番 (gabber) のほかは、今あるキットの一部の部品に替える (docs/genres/gabber.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::House, 0.89)),
+                    None,
+                    Some((DrumKit::House, 0.81)),
+                    Some((DrumKit::House, 0.8)),
+                ],
+            ),
+        ],
         // キックの尾を曲の主音に (キットの終点 62 Hz から最短で)
         kick_tune: KickTune::Root(KIT_END_MIDI),
         chimes: (8, 18.0, -8.0, 1.0, 0.3),

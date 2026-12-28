@@ -465,3 +465,10 @@ B (4 小節目) は 2.7 のまま (`1 1 ♭2 8` / `8 ♭2 1`。どちらも「�
   https://musicradar.com/tuition/tech/10-ways-to-create-monstrous-big-room-synth-sounds-646799 、Soundbridge「Making big room house」(リードを semi-plucked にする)
   https://soundbridge.io/making-big-room-house 。合唱と、プラックをオクターブ上の重ねに使うこと・重みは**類推**。
 - 聴こえ方: ビルドで膨らむ長い音が声や弦になる曲が出る。プラックの曲は、最後の山の上の重ねが伸びずにはじく粒になる。
+
+## 10. 曲ごとのキット (2026-12)
+
+定番の `bigroom` のほかは、`hard` か 909 のクラップ・ハット (重み 0.5・0.25・0.25)。キックは替えない (仕組みと表は [sound_design.md](../sound_design.md)「曲ごとのキット」)。
+
+- 根拠: big room の作例は 909 のクラップ (他の素材と重ねる) と 909 のハットを使う (Attack Magazine「Big Room House」 https://www.attackmagazine.com/technique/beat-dissected/big-room-house/)。`hard` は**類推**。
+- 聴こえ方: クラップの厚みと、ハットの明るさが曲で変わる。

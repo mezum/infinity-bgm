@@ -219,6 +219,30 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Bigroom,
+        // 定番 (bigroom) のほかは、今あるキットの一部の部品に替える (docs/genres/big-room.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::Hard, 0.93)),
+                    None,
+                    Some((DrumKit::Hard, 1.15)),
+                    Some((DrumKit::Hard, 1.14)),
+                ],
+            ),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::House, 0.93)),
+                    None,
+                    Some((DrumKit::House, 1.22)),
+                    Some((DrumKit::House, 1.22)),
+                ],
+            ),
+        ],
         // キットのキックの終点 50 Hz (≒ MIDI 31.35) から、主音の音名へ最短で (±6 半音)
         kick_tune: KickTune::Root(31.35),
         chimes: (12, 26.0, -2.0, 0.9, 0.35),

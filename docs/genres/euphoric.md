@@ -660,3 +660,10 @@ euphoric を比較相手にする `rawstyle_source`・`rawstyle_character`・`ra
 - 根拠: Melodigging「Euphoric Hardstyle」(支える層に strings・choir、bright plucks)
   https://www.melodigging.com/genre/euphoric-hardstyle 。役への当てはめと重みは**類推**。
 - 聴こえ方: ビルドの長い音が弦になる曲と、最後の山の上の重ねがはじく粒になる曲が出る。
+
+## 20. 曲ごとのキット (2026-12)
+
+定番の `hard` のほかは、909 のクラップ・ハット (重み 0.25。定番は 0.5)。キックは替えない (仕組みと表は [sound_design.md](../sound_design.md)「曲ごとのキット」)。
+
+- 根拠: **類推**。この組を使うと書いた資料は見つからなかった。
+- 聴こえ方: クラップの中域が軽くなり、ハットがノイズ寄りになる。

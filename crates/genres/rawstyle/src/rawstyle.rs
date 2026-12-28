@@ -201,6 +201,20 @@ pub const DEF: GenreDef = GenreDef {
     },
     sound: SoundDef {
         kit: DrumKit::Raw,
+        // 定番 (raw) のほかは、今あるキットの一部の部品に替える (docs/genres/rawstyle.md)
+        kits: &[
+            (0.5, [None; 5]),
+            (
+                0.25,
+                [
+                    None,
+                    Some((DrumKit::House, 0.88)),
+                    None,
+                    Some((DrumKit::House, 0.79)),
+                    Some((DrumKit::House, 0.79)),
+                ],
+            ),
+        ],
         // キックの尾を曲の主音に (キットの終点 48 Hz ≒ MIDI 30.64 から最短で)
         kick_tune: KickTune::Root(KIT_END_MIDI),
         chimes: (8, 18.0, -8.0, 1.0, 0.3),
