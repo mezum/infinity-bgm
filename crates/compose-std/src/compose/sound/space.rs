@@ -24,6 +24,8 @@ pub const ROOM: &str = "verb_room";
 pub const HALL: &str = "verb_hall";
 /// テンポ同期のディレイのバス
 pub const ECHO: &str = "echo";
+/// 主旋律のホールのバス (鳴っている間は返りを下げ、隙間で広がる。[`ShareDef::bloom`])
+pub const BLOOM: &str = "verb_lead";
 /// シマーのバス (ホールの帰還路で 1 オクターブ上を混ぜる。[`ShareDef::shimmer`])
 pub const SHIMMER: &str = "verb_shim";
 
@@ -55,6 +57,10 @@ pub struct ShareDef {
     /// (トラック名, 送る量のトラックのリバーブの `mix` に対する倍率, 送るセクション。空なら曲全体)。元の音と 3 系統への送りは変えない
     #[serde(default, deserialize_with = "crate::compose::leak::de")]
     pub shimmer: &'static [(&'static str, f32, &'static [Part])],
+    /// 隙間で広がる残響 (docs/sound_design.md「隙間で広がる残響」): ホールへの送りを、これらのトラックの音で返りの下がる
+    /// 専用のホール ([`BLOOM`]) に替えるトラック。`pump` のキックのダッキングは掛からない
+    #[serde(default, deserialize_with = "crate::compose::leak::de")]
+    pub bloom: &'static [&'static str],
 }
 
 impl ShareDef {
@@ -69,6 +75,7 @@ impl ShareDef {
         own: &[],
         pump: 0.0,
         shimmer: &[],
+        bloom: &[],
     };
     /// ハウス: ホールを 1.8 秒に縮め (トラックの Freeverb は 1.2〜2.4 秒)、size 0.5 以上 (主旋律・鍵盤・パッド) をホールへ。
     /// 送る量は、曲の中の残響の比が前と揃うように: 同じ mix だと主旋律・鍵盤は 2 dB、クラップは 5 dB、スネア・歌メロは 3 dB ほど湿る。
@@ -100,6 +107,21 @@ const SPREAD: f32 = 0.3;
 /// (前はトラックの width がリバーブの後にあり、残響の Side も広げていた)
 const WIDTH: f32 = 1.6;
 
+/// [`BLOOM`] の返りの倍率 (隙間で前より大きく響く分)
+pub const BLOOM_RET: f32 = 1.5;
+
+/// [`BLOOM`] の返りを下げるコンプ (docs/sound_design.md)。`track` の音 (fader の前) で検出する
+fn bloom_comp(track: &str) -> FxSpec {
+    FxSpec::Comp(crate::fx::Comp {
+        threshold: -18.0,
+        ratio: 4.0,
+        attack: 5.0,
+        release: 200.0,
+        source: track.into(),
+        ..Default::default()
+    })
+}
+
 /// 共有のバスのエフェクト (`echo_from` はディレイの時間・帰還の元)
 fn bus_fx(bus: &str, d: &ShareDef, echo_from: &crate::fx::Delay) -> FxSpec {
     match bus {
@@ -118,7 +140,7 @@ fn bus_fx(bus: &str, d: &ShareDef, echo_from: &crate::fx::Delay) -> FxSpec {
             width: WIDTH,
             ..Default::default()
         }),
-        HALL => FxSpec::Reverb(crate::fx::Reverb {
+        HALL | BLOOM => FxSpec::Reverb(crate::fx::Reverb {
             algo: ReverbAlgo::Hall,
             size: d.hall,
             damp: 0.45,
@@ -191,7 +213,7 @@ fn freeverb_rt(size: f32) -> f32 {
 
 /// バスのリバーブの size ↔ RT60 (plugins-src/builtin/reverb の `Space::rt` と同じ式)
 fn bus_k(bus: &str) -> f32 {
-    if bus == HALL { 5.6 } else { 2.8 }
+    if bus == ROOM { 2.8 } else { 5.6 }
 }
 
 /// トラックの Freeverb の size のオートメーション (静的な値 `from`) を、バス (静的な値 `to`) の size に写す。
@@ -356,6 +378,8 @@ fn share(s: &mut Draft, d: &ShareDef) {
                 FxSpec::Reverb(x) if x.dry == 1.0 && one(t, "reverb") => {
                     let (bus, v) = if x.size < d.split {
                         (ROOM, d.room)
+                    } else if d.bloom.contains(&t.name.as_str()) {
+                        (BLOOM, d.hall)
                     } else {
                         (HALL, d.hall)
                     };
@@ -471,7 +495,7 @@ fn share(s: &mut Draft, d: &ShareDef) {
         });
     }
     let echo_from = src.map_or_else(Default::default, |x| x.1);
-    for bus in [ROOM, HALL, ECHO] {
+    for bus in [ROOM, HALL, BLOOM, ECHO] {
         let mine: Vec<_> = sends.iter().filter(|x| x.0 == bus).collect();
         if mine.is_empty() {
             continue;
@@ -488,10 +512,17 @@ fn share(s: &mut Draft, d: &ShareDef) {
             volume: match bus {
                 ROOM => d.ret.0,
                 HALL => d.ret.1,
+                BLOOM => d.ret.1 * BLOOM_RET,
                 _ => 1.0,
             },
             pan: 0.0,
             fx: std::iter::once(bus_fx(bus, d, &echo_from))
+                .chain(
+                    d.bloom
+                        .iter()
+                        .filter(|x| bus == BLOOM && s.tracks.iter().any(|t| t.name == **x))
+                        .map(|x| bloom_comp(x)),
+                )
                 .chain(pump.iter().filter(|x| x.0 == bus).map(|x| x.1.clone()))
                 .collect(),
             from: vec![],

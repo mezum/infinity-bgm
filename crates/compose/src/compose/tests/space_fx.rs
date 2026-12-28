@@ -86,7 +86,7 @@ pub(super) fn summary(
                 // 共有の空間のジャンルはホール・部屋への送る量 (段 7)
                 matches!(
                     pl.param.as_deref(),
-                    Some("fx.reverb.mix" | "send.verb_hall" | "send.verb_room")
+                    Some("fx.reverb.mix" | "send.verb_hall" | "send.verb_lead" | "send.verb_room")
                 ) && pl.clip.starts_with("throw_")
             })
             .count();

@@ -496,16 +496,20 @@ pub(super) fn skip_genre(g: Genre) -> bool {
 
 /// 共有の空間 (docs/node_graph.md 段 7) のバス (部屋・ホール・ディレイ) を、送っていたトラックのインサート (送る量 × 返りの音量 = mix、
 /// 元の音は残す) に戻した譜面。リバーブ・ディレイは入力に対して線形なので、トラックごとの残響を足すとバスの出力と同じ
-/// (バスのオートメーション (ギャップの尾) と返りのダッキング (`ShareDef::pump`) は外れる)。トラックの寄与・単体の音を残響込みで今までと同じ形で測るとき
+/// (バスのオートメーション (ギャップの尾) と返りのダッキング (`ShareDef::pump`・`bloom`) は外れる)。トラックの寄与・単体の音を残響込みで今までと同じ形で測るとき
 pub(super) fn inline_space(s: &crate::score::Score) -> crate::score::Score {
-    use crate::compose::internals::sound::space::{ECHO, HALL, ROOM, SHIMMER};
+    use crate::compose::internals::sound::space::{BLOOM, BLOOM_RET, ECHO, HALL, ROOM, SHIMMER};
     use crate::fx::FxSpec;
     let mut x = s.clone();
     let (shared, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut x.buses)
         .into_iter()
-        .partition(|b| [ROOM, HALL, ECHO, SHIMMER].contains(&b.name.as_str()));
+        .partition(|b| [ROOM, HALL, BLOOM, ECHO, SHIMMER].contains(&b.name.as_str()));
     x.buses = rest;
-    for b in shared {
+    for mut b in shared {
+        // 返りのコンプはインサートで表せず外すので、隙間のための上乗せも外す (鳴っている間の実際の返りはこれより 0.5〜5 dB 小さい)
+        if b.name == BLOOM {
+            b.volume /= BLOOM_RET;
+        }
         for snd in &b.sends {
             let Some(t) = x.tracks.iter_mut().find(|t| t.name == snd.track) else {
                 continue;
