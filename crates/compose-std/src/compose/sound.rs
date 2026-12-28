@@ -98,6 +98,9 @@ pub struct SoundDef {
     /// 1 音だけ鳴らす ([`super::form::gaps`]。データのジャンルは使わない)
     #[serde(skip)]
     pub last_note: (f64, &'static [(&'static str, f64)]),
+    /// ドロップの和音の刻みを 4・8 小節目だけ変える (compose/chord_turn.rs。データのジャンルは使わない)
+    #[serde(skip)]
+    pub chord_turn: Option<super::chord_turn::TurnDef>,
     /// 残響の共有 (sound/space.rs)。None はトラックごとのリバーブ・ディレイのまま
     #[serde(default, deserialize_with = "crate::compose::leak::de")]
     pub share: Option<&'static space::ShareDef>,
@@ -132,6 +135,7 @@ impl SoundDef {
         bass_len: 0.0,
         tape: 0.0,
         last_note: (0.0, &[]),
+        chord_turn: None,
         share: None,
     };
 }

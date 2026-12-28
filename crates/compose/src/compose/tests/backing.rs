@@ -369,3 +369,108 @@ fn arp_starts_vary() {
     println!("1 度から始まるアルペジオ {root}/{n}");
     assert!(n >= 40 && root * 2 <= n, "{root}/{n}");
 }
+
+/// 和音の刻みの変化 (chord_turn.rs): 使わない曲は譜面が変わらず、使う曲で変わるのはドロップの和音のトラックの 4・8 小節目だけ
+/// (ほかの小節は前と同じ刻み)。変わる小節は 8〜25 %、主旋律との半音のぶつかりと 16 分ずれの重なりは増えない
+#[test]
+fn chord_turns_on_fourth_and_eighth_bars() {
+    use crate::compose::genre::SoundDef;
+    const N: u64 = 100;
+    for g in super::common::heavy_genres() {
+        let Some(turn) = g.def().sound.chord_turn else {
+            continue;
+        };
+        let old: &'static GenreDef = Box::leak(Box::new(GenreDef {
+            sound: SoundDef {
+                chord_turn: None,
+                ..g.def().sound.clone()
+            },
+            ..g.def().clone()
+        }));
+        // 使う曲、その曲のドロップの和音の小節、変わった小節、(16 分ずれの数, 半音で重なる拍) の (前, 後)
+        let (mut used, mut bars, mut turned) = (0, 0, 0);
+        let mut rub = [(0.0, 0.0); 2];
+        for seed in 1..=N {
+            let a = generate(old, seed, &Options::default());
+            let b = generate(g, seed, &Options::default());
+            if a == b {
+                continue;
+            }
+            used += 1;
+            for (x, y) in a.tracks.iter().zip(&b.tracks) {
+                assert!(x == y || x.name == turn.track, "{g:?} {seed}: {}", x.name);
+            }
+            let hits = |s: &Score| -> Vec<(i64, f64, Vec<i32>)> {
+                (stats::chord_hits(s, turn.track).into_iter())
+                    .map(|(t, d, v)| ((t * 4.0).round() as i64, d, v))
+                    .collect()
+            };
+            let (ha, hb) = (hits(&a), hits(&b));
+            let row = |h: &[(i64, f64, Vec<i32>)], bar: u32| -> BTreeSet<i64> {
+                let t = (bar as i64 - 1) * 16;
+                h.iter()
+                    .map(|x| x.0 - t)
+                    .filter(|x| (0..16).contains(x))
+                    .collect()
+            };
+            for (i, s) in b.sections.iter().enumerate() {
+                let end = b.sections.get(i + 1).map_or(s.at, |x| x.at);
+                for bar in s.at..end {
+                    let (x, y) = (row(&ha, bar), row(&hb, bar));
+                    if s.kind == crate::score::SectionKind::Drop && !x.is_empty() {
+                        bars += 1;
+                        turned += (x != y) as usize;
+                    }
+                    if x != y {
+                        assert!(
+                            s.kind == crate::score::SectionKind::Drop && (bar - s.at) % 4 == 3,
+                            "{g:?} {seed}: {bar} 小節目が変わった"
+                        );
+                        assert!(
+                            x.symmetric_difference(&y).count() <= 2,
+                            "{g:?} {seed}: {bar} 小節目は別の刻み"
+                        );
+                    }
+                }
+            }
+            let mel: Vec<_> = MELODY_TRACKS
+                .iter()
+                .flat_map(|t| stats::expand(&b, t))
+                .collect();
+            let count = |h: &[(i64, f64, Vec<i32>)]| {
+                let (mut flam, mut semi) = (0.0, 0.0);
+                for (t, d, v) in h {
+                    let at = *t as f64 / 4.0;
+                    for m in &mel {
+                        if ((m.beat - at).abs() - 0.25).abs() < 0.01 {
+                            flam += 1.0;
+                        }
+                        let over = (m.beat + m.dur).min(at + d) - m.beat.max(at);
+                        if v.iter()
+                            .any(|n| matches!((n - m.midi).rem_euclid(12), 1 | 11))
+                        {
+                            semi += over.max(0.0);
+                        }
+                    }
+                }
+                [flam, semi]
+            };
+            for (r, (x, y)) in rub.iter_mut().zip(count(&ha).into_iter().zip(count(&hb))) {
+                r.0 += x;
+                r.1 += y;
+            }
+        }
+        println!(
+            "{g:?}: 使う曲 {used}/{N}、変わった小節 {turned}/{bars}、16 分ずれ {:?}、半音の長さ {:.0?}",
+            rub[0], rub[1]
+        );
+        assert!((55..=80).contains(&used), "{g:?}: {used}/{N}");
+        assert!(
+            (bars * 8 / 100..=bars / 4).contains(&turned),
+            "{g:?}: {turned}/{bars}"
+        );
+        for (x, y) in rub {
+            assert!(y <= x * 1.01, "{g:?}: 主旋律とのぶつかり {x} → {y}");
+        }
+    }
+}

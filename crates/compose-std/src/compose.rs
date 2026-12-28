@@ -13,6 +13,7 @@ pub mod anticipate;
 mod arrange;
 pub mod backing;
 mod builder;
+pub mod chord_turn;
 mod emit;
 pub mod ending;
 mod endless;
@@ -383,6 +384,8 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     sound::expression::apply(&mut b, &plan);
     // ベースの長さの強弱 (強弱の後: クリップの写しが増えても揺らぎの乱数がずれない)
     sound::bass_len::apply(&mut b, &plan);
+    // 和音の刻みを 4・8 小節目だけ変える (使う曲は専用の乱数)
+    chord_turn::apply(&mut b, &plan);
     // ステップ型 LFO (使う曲・パートは専用の乱数。ドロップと後半のビルドだけ)
     sound::step::song(&mut b, &plan);
     // テープストップ (ステップ型 LFO の `mods` の番号を動かさないよう後に)
@@ -1203,7 +1206,7 @@ pub mod internals {
         plan_for,
     };
     pub use super::{
-        backing, ending, fingerprint, form, grid, harmony, melody, rhythm, sound, stats, title,
-        transition,
+        backing, chord_turn, ending, fingerprint, form, grid, harmony, melody, rhythm, sound,
+        stats, title, transition,
     };
 }

@@ -16,7 +16,7 @@ pub struct Fill {
     snare: &'static str,
     toms: &'static str,
     /// 重い型 (16 小節ごと・セクションの終わり)。それ以外は軽い型 (途中の 8 小節目)
-    heavy: bool,
+    pub heavy: bool,
     /// 後半 2 拍のキックを抜く
     cut: bool,
     /// 主旋律が混む小節でも使う (短いか、キックを抜いて場所を空ける)

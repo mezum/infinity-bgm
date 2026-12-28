@@ -425,3 +425,7 @@ clap −7.5 → −6.4、snare −14.1 → −14.9、perc −20.4 → −19.7、
 出典:
 - igloomag の DeepChord の評 (まばらなキーのスタブに Space Echo と Korg のテープディレイ) https://igloomag.com/reviews/deepchord-vantage-isle-sessions-echospace-detroit
 - Sound On Sound「Vintage FX: Faking Tape Loop Echo」(遅れた音の高さをわずかに揺らす。検索の要約だけで読んだ) https://www.soundonsound.com/techniques/vintage-fx-faking-tape-loop-echo
+
+## 16. 和音の刻みの変化 (2026-12)
+
+7 割の曲で、ドロップのスタブの刻みを 4 小節目か 8 小節目 (または両方) だけ少し変える (../backing.md 10 章)。
