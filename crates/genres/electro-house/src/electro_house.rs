@@ -296,6 +296,7 @@ pub const DEF: GenreDef = GenreDef {
             ..crate::compose::sound::space::ShareDef::STD
         }),
         tape: 0.2,
+        last_note: (0.8, &[("vox", 0.4), ("lead", 0.3), ("snare", 0.3)]),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {

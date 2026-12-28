@@ -319,6 +319,25 @@ trap・big-room・electro-house・melodic-dubstep の 2 割の曲 (`SoundDef::ta
   https://nameonthebeat.com/en/blogs/alles-over-beats/how-to-do-a-tape-stop-effect 、EDM と trap の定番 https://squelchy.studio/modules/tape-stop 。
   big-room・electro-house・melodic-dubstep に入れるのは「EDM」からの類推。割合・パートの順・残響の絞り方・音量の落ち方は、このエンジンで測って決めた値。
 
+### ドロップ直前の 1 音残し (`form::last_note`、2026-12)
+
+ドロップの直前で全部を止め、最後の 1 拍に短い 1 音 (太鼓なら 1 打) だけを鳴らしてからドロップに入る。
+trap・big-room・electro-house・future-house・melodic-dubstep (`SoundDef::last_note`、専用の乱数 `last-note:<ジャンル>`)。使わない曲は変わらない。
+
+- **場所**: 2 拍以上のギャップ (`Var::Gap`) のうち 1 曲に 1 か所。いつものフィル (スネア・キックの連打、リバースシンバル) と入れ替える。
+  1 拍のギャップは残響がまだ大きく、歌の 1 音が埋もれたので使わない。メロディの弱起があるギャップ・転調の直前・キメにも置かない。
+  同じ所に当たったテープストップは取り消す (ほかの場所のテープストップは動かない)。
+- **音**: 4 拍目の頭に 8 分 1 つ。残り半拍は空く。`lead` はドロップで最初に鳴る音を先に見せ、`vox` は直前に歌った音、スネア・クラップは 1 打。
+  リバーブ・ディレイを外した専用のトラック (`gap_*`) で鳴らし、尾はドロップの頭で切る。歌は伴奏の音量なので 6 dB 上げる。
+- **割合** (200 曲): trap 30.5 %・big-room 30.5 %・melodic-dubstep 30.5 %・future-house 25 %・electro-house 19 % (弱起のあるギャップが多く、これ以上は増えにくい)。
+- **測った値**: 1 音は直前の残響より 6〜65 dB 大きい (試作の 45 曲。小さいのは残響の大きい big-room と、クラップの future-house)。ドロップの頭の 1 拍は前と ±0.4 dB。
+  テープストップを取り消した曲は、ベースの鳴り始めが変わるので頭も動く (trap の 1 曲で +1.0 dB)。検査はこの曲を描画の比較から外す。
+- 検査は `last_note_before_drop`。
+- 出典: 最後の 2 拍ほどを残響の送りごと止めて、フィルかシンセだけを鳴らす https://www.musicradar.com/how-to/6-essential-build-up-edit-and-fill-tricks 。
+  ドロップの前の半小節〜1 小節の無音がよくあり、その代わりに声のサンプルを置く (例は big room の Animals) https://www.edmprod.com/ultimate-guide-build-ups/ 。
+  trap・big-room・melodic-dubstep・future-house の「無音 + ワンショット」は構成の回答の表 (docs/form_per_genre.md)、future-house のクラップ 1 発は docs/genres/future-house.md。
+  electro-house に入れるのは類推。スネア・リードを残すこと、割合・位置・音量は類推か、測って決めた値。
+
 ### 隙間で広がる残響 (`sound/space.rs` の `ShareDef::bloom`、2026-12)
 
 主旋律 (`lead`) と鍵盤 (`keys`) の残響を、音が鳴っている間は引っ込め、音の隙間で前より大きく響かせる。uplifting・prog-house の全曲 (乱数は引かない)。

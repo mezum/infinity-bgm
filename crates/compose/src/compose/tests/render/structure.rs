@@ -2,9 +2,10 @@
 
 use super::super::common::*;
 use super::super::structure::*;
+use crate::compose::genre::SoundDef;
 use crate::compose::internals::*;
 use crate::compose::public::*;
-use crate::score::{Clip, Curve, Pos};
+use crate::score::{Clip, Curve, Pos, Score};
 use std::collections::BTreeSet;
 
 /// ドロップ前のギャップ (form.rs の `gaps`)。ギャップの直前の 1 拍の音量 (pre) に対して:
@@ -174,4 +175,95 @@ fn gap_one(g: Genre, seed: u64, (first, end, beats): (u32, u32, u8)) -> (bool, V
         }
     }
     (checked, kinds)
+}
+
+/// ドロップ直前の 1 音残し (`SoundDef::last_note`): 使う曲は 15〜35 % で 1 か所だけ、使わない曲は譜面が変わらない。その小節に
+/// ほかのフィル・テープストップは無い。描画すると、残した音は直前の残響より大きく、ドロップの頭の音量は変わらない
+#[test]
+fn last_note_before_drop() {
+    const N: u64 = 200;
+    let mut jobs = vec![];
+    for g in heavy_genres() {
+        let d = g.def();
+        if d.sound.last_note.0 == 0.0 {
+            continue;
+        }
+        let old: &'static GenreDef = Box::leak(Box::new(GenreDef {
+            sound: SoundDef {
+                last_note: (0.0, &[]),
+                ..d.sound.clone()
+            },
+            ..d.clone()
+        }));
+        let (mut used, mut drawn) = (0, 0);
+        for seed in 1..=N {
+            let (a, b) = (
+                generate(old, seed, &Options::default()),
+                generate(g, seed, &Options::default()),
+            );
+            let clips = |head: &str| -> Vec<Pos> {
+                (b.tracks.iter().flat_map(|t| &t.clips))
+                    .filter(|c| c.param.is_none() && c.clip.starts_with(head))
+                    .map(|c| c.at)
+                    .collect()
+            };
+            let one = clips("gap_fill_one_");
+            let Some(&at) = one.first() else {
+                assert_eq!(a.tracks, b.tracks, "{g:?} {seed}: 使わない曲が変わった");
+                continue;
+            };
+            assert_eq!(one.len(), 1, "{g:?} {seed}: 1 曲に 1 か所");
+            assert!(
+                clips("gap_fill_")
+                    .iter()
+                    .filter(|x| x.bar == at.bar)
+                    .count()
+                    == 1
+                    && (b.tracks.iter().flat_map(|t| &t.clips))
+                        .filter(|c| c.clip.starts_with("tape_"))
+                        .all(|c| !(at.bar - 1..=at.bar).contains(&c.at.bar)),
+                "{g:?} {seed}: ほかの仕掛けと重なった"
+            );
+            used += 1;
+            // 描画の比べる相手は、テープストップが同じ曲だけ (譲って無くなると、ベースのドロップの頭の鳴り方も変わる)
+            let tapes = |s: &Score| {
+                (s.tracks.iter().flat_map(|t| &t.clips))
+                    .filter(|c| c.clip.starts_with("tape_"))
+                    .count()
+            };
+            if tapes(&a) == tapes(&b) && drawn < 3 {
+                drawn += 1;
+                jobs.push((g, seed, at, a, b));
+            }
+        }
+        println!("{g:?}: {used}/{N} 曲");
+        assert!(
+            (N * 15 / 100..=N * 35 / 100).contains(&used),
+            "{g:?}: {used}/{N}"
+        );
+    }
+    std::thread::scope(|sc| {
+        for (g, seed, at, a, b) in jobs {
+            crate::test_jobs::spawn(sc, move || {
+                let from = (b.sections.iter().rfind(|x| x.at <= at.bar).unwrap().at)
+                    .max(at.bar.saturating_sub(7));
+                let spb = 60.0 / b.tempo[0].bpm * 48_000.0;
+                let bar = (at.bar - from) as f64 * 4.0;
+                let (note, drop) = (bar + at.beat - 1.0, bar + 4.0);
+                let run = |s: &Score| crate::render(&excerpt(s, from, at.bar + 2)).unwrap().pcm;
+                let win = |v: &[f32], a: f64, b: f64| {
+                    rms_db(&v[(a * spb) as usize * 2..(b * spb) as usize * 2])
+                };
+                let (x, y) = (run(&a), run(&b));
+                let over = win(&y, note, note + 0.3) - win(&y, note - 0.2, note - 0.02);
+                let head = win(&y, drop, drop + 1.0) - win(&x, drop, drop + 1.0);
+                println!("{g:?} {seed}: 直前の残響より {over:+.1} dB、ドロップの頭 {head:+.1} dB");
+                assert!(
+                    over > 5.0,
+                    "{g:?} {seed}: 1 音が残響に埋もれる ({over:.1} dB)"
+                );
+                assert!(head.abs() < 0.5, "{g:?} {seed}: ドロップの頭 {head:+.1} dB");
+            });
+        }
+    });
 }
