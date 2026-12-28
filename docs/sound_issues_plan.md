@@ -10,11 +10,11 @@ issue の本文は 2026-12-19 に `gh issue view` で読んだ。行番号は本
 
 - issue の「現状の課題」は、ほぼ事実どおり (fm4 はモノラル・サイン波だけ、ドラムは 4 声でモノラル、reverb はモノ入力の Freeverb、delay は整数の遅れ、
   eq の HP / LP は 12 dB/oct 固定、Uplifter の鋸は素朴な実装)。**食い違いは 3 つ**: 「fm4 のプリセットが 1 つも無い」(j-core に 12 音色ある)、
-  「`lookahead` の既定が false」(既定は false だが、作り直した 4 ジャンルは true)、パスの古さ (comp・drive は `crates/core/src/fx.rs` ではなく WASM のプラグイン)。
+  「`lookahead` の既定が false」(譜面の既定は false。作曲は全ジャンルが true)、パスの古さ (comp・drive は `crates/core/src/fx.rs` ではなく WASM のプラグイン)。
   **一部が対応済み**: reverb の変調・ダッキング・フリーズ、drive / hardclip の 4 倍と hardclip の非対称 (`bias`)、キックのクリックとアタックの歪み、
   シンセの 24 dB/oct (`lp24`)・ステップ型 LFO・`reso` の行き先、バスのコンプのサイドチェイン (ディレイのダッキングに使える)。1 章。
-- 「残りの音源」は、**3 系統 (eurobeat・uplifting・hardstyle 系の 4 ジャンル) は済み、残り 26 ジャンルは未着手**。6 系統・4 層・内側 4 倍・
-  先読みリミッタはこの 4 ジャンルだけ。タイミングのずれは未着手 (譜面に音ごとの時刻のずらしが無い)。3 章。
+- 「残りの音源」は、**3 系統 (eurobeat・uplifting・hardstyle 系の 4 ジャンル) は済み、残り 26 ジャンルは未着手**。6 系統・4 層・内側 4 倍は
+  この 4 ジャンルだけ (先読みリミッタは後で全ジャンルに広げた。7 章「P3 リミッタ」)。タイミングのずれは未着手 (譜面に音ごとの時刻のずらしが無い)。3 章。
 - 配信の感想 (リードとベースがチープ・種類が少ない) にいちばん効くのは、issue より先に「残りの音源」(26 ジャンルのリード・ベースの系統を増やす)。
   issue の中では **シンセの声の質感 (#26-5: フィルタの歪み・S&H・osc2 / サブのパン)** と **fm4 の拡張 (#26-4) + fm4 の音色の共有 (#30-4)** が
   リード・ベースに効き、作る量も中くらい。ウェーブテーブル (#26-1) は効くジャンルが主にダブステップ・フューチャー系で、作る量が大きい。4 章。
@@ -101,7 +101,7 @@ issue の本文は 2026-12-19 に `gh issue view` で読んだ。行番号は本
 | #26-1 ウェーブテーブル | docs/preset_plan.md 4.3 (中〜大、オシレータのプラグインの方針と合わせる)、回答 1 の 8 位 (まずは 4 オペの FM の活用から) | 決めてほしい点 (6 章の 4) |
 | #30-4 fm4 の音色 | docs/preset_plan.md 4.4 (FM の音色を synthwave・eurobeat・deep-house・piano-house へ横展開) | fm4 の拡張と同じ PR で、音色を j-core の外の共有の場所へ (P2) |
 | #30 全体 | docs/preset_plan.md 4.1 (今の機能で作れるプリセット A・B の表)、回答 5 (追加 1: 26 ジャンルのリード・ベースの系統 3〜4 種) | 「残りの音源」のジャンルごとの作業に混ぜる (3 章・5 章) |
-| #27-4 先読みリミッタ | 回答 4 (先読み 3〜5 ms、-1.0 dBTP)、作り直した 4 ジャンルで使用中 | 全ジャンルに広げるかは決めてほしい点 (6 章の 5) |
+| #27-4 先読みリミッタ | 回答 4 (先読み 3〜5 ms、-1.0 dBTP)、作曲は全ジャンルで使用中 | 全ジャンル化は済み (7 章「P3 リミッタ」) |
 | #29 の 4 倍 | ユーザーの決定「全部 4 倍」、回答 5 (追加 4: キックの歪み・金物の矩形波) | ドラムの下地の PR に入れる (P7) |
 
 ### 2.2 食い違う提案
@@ -130,7 +130,7 @@ issue の本文は 2026-12-19 に `gh issue view` で読んだ。行番号は本
 | リード・ベースの 6 系統 | **3 系統は済み / 残り 26 ジャンルは未着手** | eurobeat (5ea46d06)・uplifting (1fa85592)・euphoric (af9c7a55)・rawstyle (308e0661) がリード・ベース 6 系統ずつ (docs/sound_baseline.md 7〜9 章)。残り 26 ジャンルはリード 1〜3・ベース 1〜4 系統 (同 3.5、2026-12-17 の計測。その後 future-bass に kawaii の上物などを既存の部品で足した 12c72b1f)。回答 5 (追加 1) に 26 ジャンルのリード・ベースの系統が 3〜4 種ずつある |
 | リードの 4 層 (芯・広がり・アタック・空気) | **3 系統は済み (rawstyle は除外) / 残りは未着手** | eurobeat・uplifting は `lead_wide`・`lead_oct`・`lead_pluck`・`lead_click`・`lead_air`。euphoric は空気の層 (`lead_air`) が無い。rawstyle はスクリーチ 1 本の作り (層 2)。ほかのジャンルは `lead_layers` の層 (oct・dbl・5th・wide・pluck・click) の有無を選ぶ作りで、役割の 4 層ではない |
 | 4 倍のオーバーサンプリング | **途中** | 部品は済み: シンセの `oversample` (8b8b1ede)・`drive` / `hardclip` の `oversample` (a8d5726e)。当てたのは 4 ジャンルの主旋律のまとまり (`sound::oversample_leads`)、hardstyle 系のサブベースとキックの hardclip、eurobeat の `lead_air` の drive、rawstyle の FM のスクリーチ。**残り**: 26 ジャンル、ドラムの中 (キックの歪み・金物の矩形波)、シンセの `fm` (2 オペ)、Uplifter の鋸。fm4 は自前の帯域の制限 (ナイキストの 0.45 倍で止める) がある |
-| マスターの先読みリミッタ | **途中** | 4 ジャンルだけ `lookahead: true` (03a96580・75c6cf10) |
+| マスターの先読みリミッタ | 済み | 作曲は全ジャンルで `lookahead: true` (7 章「P3 リミッタ」)。譜面の既定は false |
 | タイミングのずれ | **未着手** | 譜面の音に時刻のずらしが無い (`Token::Note` は高さ・長さ・ベロシティ・タイ。docs/genres/future-bass.md 13.3)。決定は「回答の半分の幅、キックはずらさない、小節ごとに揺れ方を変える」と「新系統の下地の作業と一緒に作り、future-bass にも入れる」 |
 | スーパーソーの並べ方 (中央寄せ・外側を下げる) | 済み (3 系統) | `detune_shape`・`uni_taper` (a88fe670)。ほかのジャンルの値はそのまま |
 
@@ -438,7 +438,7 @@ RMS は 2 小節の平均なので短い音色ほど低い (メタリックス�
 
 - **issue の確かめ**: issue は「`LookaheadLimiter` はマスター専用」と書くが、ノード配線では `limiter` はふつうのノードで、`lookahead: true` を付ければトラック・バスの途中にも置ける [事実]。
   足りないのは、作曲の `fx:` の列 (下書きの形) に挿せること・入力ゲイン・先読みとリリースの長さで、プラグインはこの 3 つを埋める。
-  「マスターの `lookahead: true` は eurobeat・uplifting・euphoric・rawstyle だけ」も確かめた (全ジャンル化はあとの段)。
+  「マスターの `lookahead: true` は eurobeat・uplifting・euphoric・rawstyle だけ」もこの時点では確かめた (全ジャンル化は下の「全ジャンル化」)。
 - **置き場**: `LookaheadLimiter` を `crates/core/src/fx.rs` から新しい小さなクレート `crates/limiter` (`ibgm-limiter`) へ移し、`ibgm-core` は `pub use` で同じ名前を出す。
   プラグインは `ibgm-core` に依存できない (WASM にできない) ので、同じ中身を二重に持たないためにはどちらかを外に出すしかない。`ibgm-dsp` に置くと全部の WASM の材料 (`.src`) が変わるので
   (P4 の `ibgm-xover` と同じ理由) 別のクレートにした。先読みとリリースを引数にした `with` を足し、`new` は今までの値 (5 ms・100 ms) で `with` を呼ぶだけ。計算の式と順番は動かしていないので、
@@ -462,6 +462,27 @@ RMS は 2 小節の平均なので短い音色ほど低い (メタリックス�
 - `ibgm-core`: `fx::tests::multiband_fx_from_yaml` (`maximizer` の読み書き)、マスターの先読みリミッタの検査 (`lookahead_limiter_holds_true_peak`・`lookahead_limiter_keeps_slow_signals_clean`。移した先を同じテストで)、
   `wasm::`・`plugins::` (ネイティブと WASM の一致・材料のハッシュ・`static_builtin_lists_all`)。`ibgm-compose` の `static_builtin` (feature `static-builtin`)。
 - 不変: `scripts/baseline.sh compare` が一致 (530 ファイル)。`score_digest` も一致。作曲・ジャンル・マスターでは使っていない。
+
+#### 全ジャンル化 (2026-12-28)
+
+ユーザーの決定 (2026-12-19) で、作曲の全ジャンルを `lookahead: true` にした。作曲の `Builder` (`crates/compose-std/src/compose/builder.rs`) が常に立て、
+4 ジャンルの個別の行は消した。譜面の既定 (`Master::default`) は false のままなので、手書きの譜面・examples の音は変わらない。
+マスターの音量と天井 (-1.0 dBFS) は変えていない。ダイジェストは 26 ジャンルの `master` の行だけが変わった。
+
+前後の測定 (30 ジャンル × seed 1〜3 の曲全体。4 ジャンルは先読みを切った場合と比べた):
+
+- トゥルーピーク (4 倍・16 タップの補間) の最大は、切ると -0.82〜+1.70 dBTP、入れると全部 -1.00 dBTP 以下。サンプルピークの最大は -1.00 dBFS 以下。
+- ドロップの RMS の差は、uk-hardcore を除いて 0.07 dB 以内 (下がる側)。uk-hardcore は +0.16 dB。統合ラウドネスの差は -0.05〜+0.06 LU。音は大きくなっていない。
+- リミッタが下げる量 (ドロップの平均) は 0.00〜0.46 dB で、前後ほぼ同じ (uk-hardcore は 0.36 → 0.20 dB)。10 ms ごとの最大は 1 dB 前後から 0.8〜4.1 dB に増えた
+  (標本の間の山まで見て、必要な瞬間だけ下げる)。
+- キックのアタックの鋭さ (ドロップの拍の頭 10 ms のピーク − 拍の RMS、平均) の差は 0.13 dB 以内。例外は uk-hardcore の -0.65 dB と minimal-techno の -0.26 dB
+  (どちらも切ると山が天井を大きく超えていた)。
+- chiptune も問題はない (下げる量は 0.01 dB。矩形波の標本の間の山が -0.82 → -1.22 dBTP)。
+- 遅れ (271 サンプル) は `Renderer` が曲の頭で捨てるので、曲の長さ・拍の位置は変わらない。再生エンジン・曲のつなぎ (DJ)・Web 版はどれも
+  `Renderer` の描いた PCM を使うので、影響しない。
+- 音量の検査のピークの下限 (-1.3 dBFS) は、リミッタの狙い (天井の 0.3 dB 下 = -1.3003 dBFS) とほぼ同じで、下回る曲が出る
+  (標本の間の山を抑えるので、標本値のピークは狙いより低くなることがある)。`jcore_loudness` は -1.30、`hard_techno_loudness` は
+  -1.31・-1.47 の曲が下回る。RMS・モノラル化・ばらつきは基準内。下限は変えていない。
 
 ### P6 トランジェントシェイパー (2026-12-19、#27-2)
 

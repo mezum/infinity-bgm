@@ -504,10 +504,8 @@ fn finish(s: &mut Draft, _: &Plan) {
     if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "sub") {
         t.volume *= SUB_GAIN;
     }
-    // 主旋律のまとまりのシンセは内側 4 倍で回し (発振器の折り返しを減らす)、マスターは先読み (トゥルーピーク) のリミッタ
-    // (15 章)。歪みの 4 倍は付けても外しても折り返しが変わらなかったので付けない (docs/sound_baseline.md「発振器の折り返し」)
+    // 主旋律のまとまりのシンセは内側 4 倍で回す (発振器の折り返しを減らす。15 章)。歪みの 4 倍は付けても外しても折り返しが変わらなかったので付けない (docs/sound_baseline.md「発振器の折り返し」)
     crate::compose::sound::oversample_leads(s);
-    s.master.lookahead = true;
 }
 
 /// 音色の型 (`SoundDef::classic`)

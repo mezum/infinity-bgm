@@ -537,9 +537,8 @@ fn build_sub(b: &mut Builder, p: &Plan) {
 /// 引き方を変えず、ほかのパートの譜面を変えない)。ビルドも抜く (回答 6 通目の 4: ビルドの低域はスネアロールとライザーに譲る。
 /// リバースベースはイントロ・ミッドイントロ・アウトロだけ。docs/genres/euphoric.md 12 章)
 fn finish(s: &mut Draft, p: &Plan) {
-    // マスターは先読みのリミッタ (標本の間の山を -1 dBTP に収める)。主旋律のまとまりのシンセは内側 4 倍で回す
+    // 主旋律のまとまりのシンセは内側 4 倍で回す
     // (発振器の折り返しを減らす。docs/sound_baseline.md「発振器の折り返し」)
-    s.master.lookahead = true;
     crate::compose::sound::oversample_leads(s);
     let mut drops = real_drops(p);
     drops.extend(

@@ -7,7 +7,7 @@ hat 11e8cebcc93f1627
 kick 82fce9efa4b09629
 lead 531e7940c8ddd7ac
 lead_alt d5abdceea4844d73
-master b8a03dabd41de005
+master 3f0fa8f046f4afe1
 pulse2 1bfc298a79492278
 snare 93e51863df4326ae
 tri 209db70a88bf3e4e
