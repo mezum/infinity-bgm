@@ -1069,12 +1069,7 @@ pub(super) fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
             let (_, lens, moves) = CHOP_CELLS[c];
             let mut t = n.start;
             for (&l, &m) in lens.iter().zip(moves) {
-                let cands: &[(i32, bool)] = match (m, d_next) {
-                    (1, Some(2)) => &[(1, false), (2, true), (-2, true)],
-                    (1, Some(-2)) => &[(-1, false), (-2, true), (2, true)],
-                    (1, Some(0)) | (2, _) => &[(1, false), (-1, false), (2, true), (-2, true)],
-                    _ => &[(2, true), (-2, true)],
-                };
+                let cands = chop_moves(m, d_next);
                 // 動かすのは、続く音 (刺繍音は次の打で戻る元の音、最後の打は次の音) がコードトーンのときだけ (次の音の
                 // 前後の繋がりを崩さない)
                 let resolved = if m == 2 {
@@ -1148,6 +1143,169 @@ pub(super) fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
         }
         mt.notes = out;
     }
+}
+
+/// 刻んだ打の動き `m` ([`CHOP_CELLS`]) の候補 (元の音からの段, コードトーンに限るか)。`next` は次の音までの段
+fn chop_moves(m: u8, next: Option<i32>) -> &'static [(i32, bool)] {
+    match (m, next) {
+        (1, Some(2)) => &[(1, false), (2, true), (-2, true)],
+        (1, Some(-2)) => &[(-1, false), (-2, true), (2, true)],
+        (1, Some(0)) | (2, _) => &[(1, false), (-1, false), (2, true), (-2, true)],
+        _ => &[(2, true), (-2, true)],
+    }
+}
+
+/// サビの線 `line` (刻む前) の高さを、刻み終えた別の線 `rhythm` の打点と長さに載せる (`chop_euro` の代わり。docs/melody.md 6.28)。
+/// サビの外は `line` のまま。元の音の中の最初の打は元の音、2 打目以降は `chop_euro` と同じ動き (刺繍音・次の音へ向かう音) にし、
+/// 置ける音が無ければ同じ高さの連打 (3 つ目になるなら近くのコードトーン)
+pub(super) fn follow_rhythm(p: &Plan, h: &Harm, line: &[Note], rhythm: &[Note]) -> Vec<Note> {
+    let drop = |n: &Note| {
+        (p.secs.iter().filter(|s| s.part == Drop))
+            .any(|s| (s.t()..s.t() + s.bars as i32 * BAR).contains(&n.start))
+    };
+    let mut line = line.to_vec();
+    line.sort_by_key(|n| n.start);
+    let mut out: Vec<Note> = line.iter().filter(|n| !drop(n)).copied().collect();
+    let beats: Vec<Note> = rhythm.iter().filter(|n| drop(n)).copied().collect();
+    let line: Vec<Note> = line.into_iter().filter(|n| drop(n)).collect();
+    // 打ごとの元の音 (打の頭で鳴っているか、直前に始まった音)
+    let owner: Vec<usize> = beats
+        .iter()
+        .map(|t| line.partition_point(|n| n.start <= t.start).max(1) - 1)
+        .collect();
+    let mut v: Vec<Note> = vec![];
+    for (i, t) in beats.iter().enumerate() {
+        let Some(&n) = line.get(owner[i]) else {
+            continue;
+        };
+        let put = |step: i32, role: melody::Role| Note {
+            start: t.start,
+            len: t.len,
+            step,
+            acc: h.alt(t.start, step),
+            role,
+            ..n
+        };
+        if i == 0 || owner[i - 1] != owner[i] {
+            // 打の途中で解決する音 (頂点の倚音を割った後半) は打点を足せないので、解決の音だけを鳴らす
+            let late = line[owner[i] + 1..]
+                .iter()
+                .enumerate()
+                .take_while(|(_, x)| x.start < t.start + t.len)
+                .find(|(k, _)| !owner.contains(&(owner[i] + 1 + k)))
+                .map(|(_, x)| x)
+                .filter(|x| !h.is_ct(n.start, n.step) && h.is_ct(t.start, x.step));
+            v.push(late.map_or(
+                Note {
+                    start: t.start,
+                    len: t.len,
+                    ..n
+                },
+                |x| put(x.step, melody::Role::Chord),
+            ));
+            continue;
+        }
+        let next = line
+            .get(owner[i] + 1)
+            .filter(|x| x.start - n.end() < 4 * S16);
+        let last = owner.get(i + 1) != Some(&owner[i]);
+        let run = v.iter().rev().take_while(|x| x.step == n.step).count();
+        let back = v.last().is_some_and(|x| x.step != n.step);
+        let resolved = if last {
+            next.is_some_and(|x| h.is_ct(x.start, x.step))
+        } else {
+            h.is_ct(beats[i + 1].start, n.step)
+        };
+        let to = next.map(|x| x.step - n.step);
+        let same = to == Some(0) && last;
+        let again = put(n.step, melody::Role::Repeat);
+        let stable = h.is_ct(t.start, n.step);
+        let tune = || {
+            let m = if last { 1 } else { 2 };
+            let c = chop_moves(m, to).iter().find(|&&(d, ct)| {
+                let s = n.step + d;
+                resolved
+                    && (h.is_ct(t.start, s)
+                        || !ct
+                            && stable
+                            && t.start % (2 * S16) != 0
+                            && !h.rubs(t.start, s)
+                            && !h.color(t.start))
+            })?;
+            let s = n.step + c.0;
+            Some(put(
+                s,
+                if h.is_ct(t.start, s) {
+                    melody::Role::Chord
+                } else if last && !same {
+                    melody::Role::Passing
+                } else {
+                    melody::Role::Neighbor
+                },
+            ))
+        };
+        v.push(if back && stable {
+            // 刺繍音から元の音へ戻る
+            put(n.step, melody::Role::Chord)
+        } else if t.role == melody::Role::Repeat && stable && run + (same as usize) < 2 {
+            again
+        } else if let Some(x) = tune() {
+            x
+        } else if run + (same as usize) < 2 {
+            again
+        } else {
+            [2, -2, 1, -1, 3, -3]
+                .into_iter()
+                .map(|d| n.step + d)
+                .find(|&s| h.is_ct(t.start, s))
+                .map_or(again, |s| put(s, melody::Role::Chord))
+        });
+    }
+    out.extend(v);
+    out.sort_by_key(|n| n.start);
+    out
+}
+
+/// サビごとの主旋律 (`lead`) の音域 (半音) の最大
+pub(super) fn lead_range(p: &Plan, mel: &Mel) -> i32 {
+    let Some(mt) = mel.tracks.get("lead") else {
+        return 0;
+    };
+    (p.secs.iter().filter(|s| s.part == Drop))
+        .filter_map(|s| {
+            let r = s.t()..s.t() + s.bars as i32 * BAR;
+            let v =
+                || (mt.notes.iter().filter(|n| r.contains(&n.start))).map(|n| mel_pitch(p, mt, n));
+            Some(v().max()? - v().min()?)
+        })
+        .max()
+        .unwrap_or(0)
+}
+
+/// サビの小節の繰り返し (続く同じ音はまとめ、3 音に満たない小節は数えない): (前の 4 小節までのどれかと同じ高さの並びの小節の数,
+/// 前の 16 小節までの同じリズムの小節との組のうち、上がり下がりの並びも同じ組の割合)
+pub(super) fn drop_repeats(p: &Plan, v: &[Note]) -> (usize, f64) {
+    let bar = |b: i32| -> (Vec<i32>, Vec<i32>) {
+        let mut x: Vec<(i32, i32)> = (v.iter().filter(|n| n.start.div_euclid(BAR) == b))
+            .map(|n| (n.start - b * BAR, n.step))
+            .collect();
+        x.dedup_by_key(|x| x.1);
+        x.into_iter().unzip()
+    };
+    let dirs = |x: &[i32]| -> Vec<i32> { x.windows(2).map(|w| (w[1] - w[0]).signum()).collect() };
+    let (mut same, mut pairs, mut like) = (0, 0, 0);
+    for s in p.secs.iter().filter(|s| s.part == Drop) {
+        let a = s.t() / BAR;
+        let bars: Vec<_> = (a..a + s.bars as i32).map(bar).collect();
+        for (i, x) in bars.iter().enumerate().filter(|(_, x)| x.0.len() >= 3) {
+            same += (bars[i.saturating_sub(4)..i].iter()).any(|y| y.1 == x.1) as usize;
+            for y in bars[i.saturating_sub(16)..i].iter().filter(|y| y.0 == x.0) {
+                pairs += 1;
+                like += (dirs(&y.1) == dirs(&x.1)) as usize;
+            }
+        }
+    }
+    (same, like as f64 / pairs.max(1) as f64)
 }
 
 /// ハモリ (harm・harmb) の鳴る区間 ([頭, 終わり))

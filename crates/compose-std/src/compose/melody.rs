@@ -370,6 +370,10 @@ pub struct ThemeDef {
     /// 小節の中の音の動きの型 ([`moves`]。docs/melody.md 6.27) の重み。曲ごとに主な型を 2 つと、5・6 小節目だけの型を 1 つ選ぶ。
     /// 歌ものの A メロにも掛ける。系列 `melody-moves`。空なら掛けない (掛けるなら 3 つ以上)
     pub moves: &'static [(Move, f64)],
+    /// 16 小節の大きな流れ: 4 小節の句ごとの高さのずらし (段) と重み。`moves` と一緒に曲ごとに 1 つ選ぶ。空ならずらさない
+    pub arcs: &'static [([i32; 4], f64)],
+    /// 型の引き直しの何回目か (作曲の途中で使う。定義では 0)
+    pub take: u64,
     /// ドロップの主題の句の終わりを空けて、別の楽器が短く返す確率 (曲ごと。[`super::reply`]。系列 `melody-reply`)。0 は返さない
     pub reply: f64,
     /// 返す楽器 (トラック名)・重み・強さ (velocity。主旋律は 100)。曲ごとに 1 つ選ぶ
@@ -404,6 +408,8 @@ impl ThemeDef {
         ahead: 0.0,
         grids: &[],
         moves: &[],
+        arcs: &[],
+        take: 0,
         reply: 0.0,
         reply_by: &[],
     };
@@ -2874,12 +2880,12 @@ pub fn start(
     }
     if !th.moves.is_empty() {
         moves(
-            &mut Rng::new(rng.0, "melody-moves"),
+            &mut Rng::new(rng.0 ^ th.take, "melody-moves"),
             st,
             h,
             line,
             at,
-            th.moves,
+            th,
         );
     }
     if th.off_root > 0.0 {
@@ -2944,6 +2950,8 @@ impl Move {
 
 /// 型を引いて比べる回数
 const MOVE_TRIES: usize = 48;
+/// 16 小節の大きな流れ ([`ThemeDef::arcs`]) も付けるときの回数 (合う引きが減るので多めに)
+const ARC_TRIES: usize = 240;
 
 /// 線 (`at` から) の小節ごとの高さを、曲ごとに選んだ動きの型 ([`Move`]) に沿って選び直す (docs/melody.md 6.27)。リズムと小節の
 /// 平均の高さは変えない。主な型 2 つを小節の偶数・奇数に割り当て (同じリズムの小節は同じ型)、5・6 小節目は別の型にする。
@@ -2951,8 +2959,8 @@ const MOVE_TRIES: usize = 48;
 /// 型に沿って置けない小節と、置くと強拍のコードトーンでない音・仕上げが直す音・大きな跳躍が増えるか音域が広がりすぎる小節は、
 /// 元のまま残す。それが 4 分の 1 を超える引きと、音階をなぞる音・小節の頭のジグザグが増えるか、仕上げの後に同じ高さの反復が
 /// 減るか句の終わりが変わる引きは捨てる。残りのうち、反復 (同じ高さと、高さをずらした同じ形) が最も多い引きを使う。
-/// 全部捨てたら元の線のまま
-fn moves(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i32, pool: &[(Move, f64)]) {
+/// 全部捨てたら元の線のまま。[`ThemeDef::arcs`] があれば、4 小節の句ごとの高さも動かす (docs/melody.md 6.28)
+fn moves(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i32, th: &ThemeDef) {
     let n = line.last().map_or(0, |n| (n.start - at) / BAR + 1);
     // 小節ごとの (アウフタクト以外の音の番号, 頭からの位置)
     let bars: Vec<(Vec<usize>, Vec<i32>)> = (0..n)
@@ -3008,18 +3016,21 @@ fn moves(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i32, poo
             .map(|n| (n.start, n.step))
             .collect()
     };
-    // 前の小節と (同じ高さ, 同じ形) で繰り返す小節の数
+    let pat = |v: &[Note], b: i32| -> Vec<(i32, i32)> {
+        let t = at + b * BAR;
+        (v.iter().filter(|n| (t..t + BAR).contains(&n.start)))
+            .map(|n| (n.start - t, n.step))
+            .collect()
+    };
+    // 前の小節と (同じ高さ, 同じ形) で繰り返す小節の数 (句ごとに高さをずらすなら、前の 4 小節までと比べる)
+    let back = if th.arcs.is_empty() { usize::MAX } else { 4 };
     let repeats = |v: &[Note]| -> (usize, usize) {
-        let pat = |b: i32| -> Vec<(i32, i32)> {
-            let t = at + b * BAR;
-            (v.iter().filter(|n| (t..t + BAR).contains(&n.start)))
-                .map(|n| (n.start - t, n.step))
-                .collect()
-        };
-        let p: Vec<_> = (0..n).map(pat).filter(|p| p.len() >= 3).collect();
+        let p: Vec<_> = (0..n).map(|b| pat(v, b)).filter(|p| p.len() >= 3).collect();
         let rel = |p: &[(i32, i32)]| -> Vec<_> { p.iter().map(|x| (x.0, x.1 - p[0].1)).collect() };
         let count = |f: &dyn Fn(usize, usize) -> bool| {
-            (0..p.len()).filter(|&i| (0..i).any(|j| f(i, j))).count()
+            (0..p.len())
+                .filter(|&i| (i.saturating_sub(back)..i).any(|j| f(i, j)))
+                .count()
         };
         (
             count(&|i, j| p[i] == p[j]),
@@ -3029,15 +3040,50 @@ fn moves(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i32, poo
     let finished = tidied(line);
     let old = repeats(&finished);
     let mut best: Option<(usize, Vec<Note>)> = None;
-    for _ in 0..MOVE_TRIES {
+    // 元の線で同じ高さだった小節の組のうち、同じ高さのままの後ろの小節の数
+    let kept = |v: &[Note]| {
+        (1..n)
+            .filter(|&i| {
+                let (x, y) = (pat(&finished, i), pat(v, i));
+                x.len() >= 3
+                    && ((i - 4).max(0)..i).any(|j| pat(&finished, j) == x && pat(v, j) == y)
+            })
+            .count()
+    };
+    // 4 小節の句ごとの平均の高さが 2 段以上動く (大きな流れが出ている)
+    let flows = |v: &[Note]| {
+        let q = [0, 1, 2, 3].map(|k| {
+            let t = at + 4 * k * BAR;
+            let x: Vec<i32> = (v.iter().filter(|n| (t..t + 4 * BAR).contains(&n.start)))
+                .map(|n| n.step)
+                .collect();
+            mean(&x)
+        });
+        q.iter().any(|a| q.iter().any(|b| a - b >= 2.0))
+    };
+    let tries = if th.arcs.is_empty() {
+        MOVE_TRIES
+    } else {
+        ARC_TRIES
+    };
+    // 置けた小節は置けない小節の何倍以上か。大きな流れも付けるジャンルは 1 小節の音が多く置きにくいので緩める
+    let most = if th.arcs.is_empty() { 3 } else { 2 };
+    for k in 0..tries {
         let mut ms: Vec<Move> = vec![];
         while ms.len() < 3 {
-            let m = *rng.weighted(pool);
+            let m = *rng.weighted(th.moves);
             if !ms.contains(&m) {
                 ms.push(m);
             }
         }
         let d = *rng.pick(&[-2, -1, 1, 2]);
+        // 3 回に 1 回は大きな流れ無しで試す (どの流れも合わない曲にも型は掛ける)
+        let arc = if th.arcs.is_empty() || k % 3 == 2 {
+            [0; 4]
+        } else {
+            *rng.weighted(th.arcs)
+        };
+        let lift = |b: usize| arc[b / 4 % 4] as f64;
         let mut v = line.clone();
         let (mut done, mut left) = (vec![], 0);
         for (b, (idx, _)) in bars.iter().enumerate() {
@@ -3052,10 +3098,13 @@ fn moves(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i32, poo
             let a = first(b);
             let was = mean(&steps(line, b));
             let (want, base) = if done.contains(&a) {
-                (steps(&v, a), was - mean(&steps(line, a)))
+                (
+                    steps(&v, a),
+                    was + lift(b) - mean(&steps(line, a)) - lift(a),
+                )
             } else {
                 let want = ms[if third(b) { 2 } else { a % 2 }].bar(idx.len(), d);
-                let base = was - mean(&want);
+                let base = was + lift(b) - mean(&want);
                 (want, base)
             };
             let mut w = v.clone();
@@ -3066,7 +3115,7 @@ fn moves(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i32, poo
                 left += 1;
             }
         }
-        if done.is_empty() || done.len() < 3 * left {
+        if done.is_empty() || done.len() < most * left {
             continue;
         }
         for t in (at..at + n * BAR).step_by((8 * BAR) as usize) {
@@ -3083,11 +3132,17 @@ fn moves(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i32, poo
         if good(&v) && scale_run_len(&v) <= scales && (!zigzag(&v) || zigzag(line)) {
             let t = tidied(&v);
             let r = repeats(&t);
+            // 大きな流れを付けるジャンルは、元の線で繰り返していた小節が繰り返しのままかも見る
+            let score = if th.arcs.is_empty() {
+                r.0 + r.1
+            } else {
+                3 * kept(&t) + 2 * r.1 + 10 * flows(&t) as usize
+            };
             if r.0 >= old.0
                 && ends(&t) == ends(&finished)
-                && best.as_ref().is_none_or(|b| r.0 + r.1 > b.0)
+                && best.as_ref().is_none_or(|b| score > b.0)
             {
-                best = Some((r.0 + r.1, v));
+                best = Some((score, v));
             }
         }
     }

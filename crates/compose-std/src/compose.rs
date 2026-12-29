@@ -55,8 +55,9 @@ pub use endless::{
 pub use fingerprint::{Fingerprint, TOO_SIMILAR};
 use finish::{
     HARM_TRACKS, HARM_VEL, ROLL_MATERIAL, ROLL_TRACKS, ROLL_VEL, ROLL_VOX_VEL, SPREAD_TRACKS,
-    SPREAD_VEL, UNDER_TRACKS, UNDER_VEL, chop_euro, climax_colors, climbs, first_step, fold_euro,
-    harmonize, lift_last_drop, mel_pitch, peak_tensions, spread_euro, underpin, unsus_clashes,
+    SPREAD_VEL, UNDER_TRACKS, UNDER_VEL, chop_euro, climax_colors, climbs, drop_repeats,
+    first_step, fold_euro, follow_rhythm, harmonize, lead_range, lift_last_drop, mel_pitch,
+    peak_tensions, spread_euro, underpin, unsus_clashes,
 };
 pub use finish::{VERSE_TEASE, climb_last_drop};
 pub use genre::{
@@ -282,73 +283,63 @@ fn lower(d: &Draft) -> Score {
 pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Options) -> Draft {
     let genre: &'static GenreDef = genre.into();
     let mixed = mixed_seed(genre, seed);
-    let mut plan = plan_for(genre, seed, opts);
-    // 型違い (`GenreDef::variant`) を選んだ曲は、その定義の手続きを使う
-    let genre = plan.genre;
-    let harm = Harm::new(plan.scale, &plan.chords);
-    // メロディを先に作り、ドロップの最高音の小節に編曲の山 (レイヤー・クラッシュ・フィル) を合わせる
-    let mut mel = compose_melody(&plan, &harm, &mut Rng::new(mixed, "melody"));
-    plan.climbed = climb_last_drop(&plan, &harm, &mut mel);
-    lift_last_drop(&plan, &harm, &mut mel);
-    // 場所で決めた sus の間にメロディが 3 度を鳴らすなら、その sus をやめる (作り直した和声で頂点の sus を選ぶ)
-    let harm = if unsus_clashes(&mut plan, &harm, &mel) {
-        Harm::new(plan.scale, &plan.chords)
-    } else {
-        harm
+    let plan = plan_for(genre, seed, opts);
+    let euro_moves = plan.genre.family == Family::Euro && !plan.genre.theme.moves.is_empty();
+    // ユーロビートのサビの動きの型は、打点と長さを変えない (docs/melody.md 6.28)。刻みは高さを見て決まるので、型を掛けない線で
+    // 刻むところまで一度作り、そのリズムに型を掛けた線の高さを載せる
+    let chopped = |plan| {
+        let mut d = lines(plan, mixed);
+        harmonize(&d.b, &d.plan, &d.harm, &mut d.mel);
+        chop_euro(&d.plan, &d.harm, &mut d.mel);
+        d
     };
-    // 頂点の音を sus の音にしてから解決し、その前の小節に緊張する減七を置く (コードを変えるので和声を作り直す)
-    climax_colors(&mut plan, &harm, &mut mel);
-    let harm = Harm::new(plan.scale, &plan.chords);
-    // ビルドのロールはコードトーンだけで作ってあり、同じ音の反復を崩さないよう仕上げを掛けない
-    for (name, mt) in mel.tracks.iter_mut() {
-        if !ROLL_TRACKS.iter().any(|r| r.0 == *name) {
-            melody::tidy(&harm, &mut mt.notes);
-        }
-    }
-    // ロールは作曲時の直前 2 小節の主旋律から作るが、仕上げで転調の準備の遠いコードの上の音が消えると元が無くなる
-    // (一時転調から戻るビルドの前)。元が残っていないビルドのロールは外す (`build_roll_after_away_return`)
-    for &(rt, src) in &ROLL_TRACKS {
-        for s in plan.secs.iter().filter(|s| s.part == Part::Build) {
-            let (t, e) = (s.t(), s.t() + s.bars as i32 * BAR);
-            let left = mel.tracks.get(src).is_some_and(|mt| {
-                mt.notes
-                    .iter()
-                    .any(|n| n.role != melody::Role::Pickup && (t - 2 * BAR..t).contains(&n.start))
-            });
-            if !left && let Some(mt) = mel.tracks.get_mut(rt) {
-                mt.notes.retain(|n| !(t..e).contains(&n.start));
+    let d = if euro_moves {
+        let take = |take| {
+            let mut plan = plan_for(genre, seed, opts);
+            plan.take = take;
+            plan
+        };
+        let bare = chopped(take(None));
+        let rhythm = bare.mel.tracks.get("lead").map_or(&[][..], |mt| &mt.notes);
+        // 刻んだ後に反復が減る (同じ高さの小節の数。同じリズムの小節の向きは 25 ポイントまで許す)・音域が広がりすぎる・型を
+        // 置けなかった引きは引き直す。全部だめなら型を掛けない
+        let moved = (0..EURO_TAKES).find_map(|k| {
+            let mut d = lines(take(Some(k)), mixed);
+            let line = d.mel.tracks.get("lead")?.notes.clone();
+            chop_euro(&d.plan, &d.harm, &mut d.mel);
+            let same = d.mel.tracks.get("lead")?.notes.iter().map(|n| n.step);
+            if same.eq(rhythm.iter().map(|n| n.step)) {
+                return None;
             }
-        }
-    }
-    // 主題の先取り: 食う小節の頭を決める (使うジャンルだけ)。ずらすのはハモリを付けた後
-    let ahead = anticipate::pick(&plan, &harm, &mut mel);
-    // 句の終わりを空けて別の楽器が返す所を決める (使うジャンルだけ)
-    let mut replies = reply::pick(&plan, &mel);
-    // ベースが跳ぶところを転回形で順次進行にする (コードの構成音は変えないのでメロディはそのまま)
-    plan.inversions = inversion::apply(&mut plan, &mel, &mut Rng::new(mixed, "inversion"));
-    // ルート位置のベースも直前のベース音に近いオクターブへ (docs/harmony.md 12.6)
-    plan.bass_oct = inversion::bass_line(&plan)
-        .iter()
-        .map(|v| v.iter().map(|x| x.1).collect())
-        .collect();
-    plan.peaks = peaks(&plan, &mel);
-    let mut shifted = mel.clone();
-    anticipate::shift(&plan, &harm, &mut shifted, &ahead);
-    reply::cut(&mut shifted, &mut replies);
-    plan.melody = backing::melody(&shifted);
-    plan.replies = replies.iter().map(|r| r.bar).collect();
-    let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
-    arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
-    if let Some(f) = genre.hooks.arranged {
-        f(&mut b, &plan);
-    }
-    // バッキングのリズムの型・鳴らし方・メロディとの関係 (ジャンルの `backing`。無ければ何もしない)
-    backing::apply(&mut b, &plan);
-    layer_low(&mut b, &plan);
-    peak_tensions(&plan, &harm, &mut mel);
-    fold_euro(&plan, &mut mel);
-    harmonize(&b, &plan, &harm, &mut mel);
-    chop_euro(&plan, &harm, &mut mel);
+            let lead = follow_rhythm(&d.plan, &d.harm, &line, rhythm);
+            let (now, was) = (
+                drop_repeats(&d.plan, &lead),
+                drop_repeats(&bare.plan, rhythm),
+            );
+            if now.0 < was.0 || now.1 < was.1 - 0.25 {
+                return None;
+            }
+            d.mel.tracks.get_mut("lead")?.notes = lead;
+            // 上の端で折り返した音 (`fold_euro`) と低く置いた音で、サビの音域が 2 オクターブを超えない
+            if lead_range(&d.plan, &d.mel) > lead_range(&bare.plan, &bare.mel).max(24) {
+                return None;
+            }
+            harmonize(&d.b, &d.plan, &d.harm, &mut d.mel);
+            Some(d)
+        });
+        moved.unwrap_or(bare)
+    } else {
+        chopped(plan)
+    };
+    let Lines {
+        plan,
+        harm,
+        mut mel,
+        mut b,
+        ahead,
+        mut replies,
+    } = d;
+    let genre = plan.genre;
     spread_euro(&plan, &harm, &mut mel);
     underpin(&plan, &harm, &mut mel);
     anticipate::shift(&plan, &harm, &mut mel, &ahead);
@@ -415,6 +406,94 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
         score.title = title::make(&score, genre, &opts.avoid_words, &opts.avoid_titles);
     }
     score
+}
+
+/// ユーロビートのサビの動きの型を引き直す回数
+const EURO_TAKES: u64 = 8;
+
+/// 旋律の線と、それに合わせた編曲 ([`generate_draft`] の前半。ハモリと刻みを付ける前)
+struct Lines {
+    plan: Plan,
+    harm: Harm,
+    mel: Mel,
+    b: Builder,
+    ahead: anticipate::Ahead,
+    replies: Vec<reply::Reply>,
+}
+
+fn lines(mut plan: Plan, mixed: u64) -> Lines {
+    // 型違い (`GenreDef::variant`) を選んだ曲は、その定義の手続きを使う
+    let genre = plan.genre;
+    let harm = Harm::new(plan.scale, &plan.chords);
+    // メロディを先に作り、ドロップの最高音の小節に編曲の山 (レイヤー・クラッシュ・フィル) を合わせる
+    let mut mel = compose_melody(&plan, &harm, &mut Rng::new(mixed, "melody"));
+    plan.climbed = climb_last_drop(&plan, &harm, &mut mel);
+    lift_last_drop(&plan, &harm, &mut mel);
+    // 場所で決めた sus の間にメロディが 3 度を鳴らすなら、その sus をやめる (作り直した和声で頂点の sus を選ぶ)
+    let harm = if unsus_clashes(&mut plan, &harm, &mel) {
+        Harm::new(plan.scale, &plan.chords)
+    } else {
+        harm
+    };
+    // 頂点の音を sus の音にしてから解決し、その前の小節に緊張する減七を置く (コードを変えるので和声を作り直す)
+    climax_colors(&mut plan, &harm, &mut mel);
+    let harm = Harm::new(plan.scale, &plan.chords);
+    // ビルドのロールはコードトーンだけで作ってあり、同じ音の反復を崩さないよう仕上げを掛けない
+    for (name, mt) in mel.tracks.iter_mut() {
+        if !ROLL_TRACKS.iter().any(|r| r.0 == *name) {
+            melody::tidy(&harm, &mut mt.notes);
+        }
+    }
+    // ロールは作曲時の直前 2 小節の主旋律から作るが、仕上げで転調の準備の遠いコードの上の音が消えると元が無くなる
+    // (一時転調から戻るビルドの前)。元が残っていないビルドのロールは外す (`build_roll_after_away_return`)
+    for &(rt, src) in &ROLL_TRACKS {
+        for s in plan.secs.iter().filter(|s| s.part == Part::Build) {
+            let (t, e) = (s.t(), s.t() + s.bars as i32 * BAR);
+            let left = mel.tracks.get(src).is_some_and(|mt| {
+                mt.notes
+                    .iter()
+                    .any(|n| n.role != melody::Role::Pickup && (t - 2 * BAR..t).contains(&n.start))
+            });
+            if !left && let Some(mt) = mel.tracks.get_mut(rt) {
+                mt.notes.retain(|n| !(t..e).contains(&n.start));
+            }
+        }
+    }
+    // 主題の先取り: 食う小節の頭を決める (使うジャンルだけ)。ずらすのはハモリを付けた後
+    let ahead = anticipate::pick(&plan, &harm, &mut mel);
+    // 句の終わりを空けて別の楽器が返す所を決める (使うジャンルだけ)
+    let mut replies = reply::pick(&plan, &mel);
+    // ベースが跳ぶところを転回形で順次進行にする (コードの構成音は変えないのでメロディはそのまま)
+    plan.inversions = inversion::apply(&mut plan, &mel, &mut Rng::new(mixed, "inversion"));
+    // ルート位置のベースも直前のベース音に近いオクターブへ (docs/harmony.md 12.6)
+    plan.bass_oct = inversion::bass_line(&plan)
+        .iter()
+        .map(|v| v.iter().map(|x| x.1).collect())
+        .collect();
+    plan.peaks = peaks(&plan, &mel);
+    let mut shifted = mel.clone();
+    anticipate::shift(&plan, &harm, &mut shifted, &ahead);
+    reply::cut(&mut shifted, &mut replies);
+    plan.melody = backing::melody(&shifted);
+    plan.replies = replies.iter().map(|r| r.bar).collect();
+    let mut b = Builder::new(plan.kime, plan.secs.iter().map(|s| s.at).collect());
+    arrange(&mut b, &plan, &mut Rng::new(mixed, "arrange"));
+    if let Some(f) = genre.hooks.arranged {
+        f(&mut b, &plan);
+    }
+    // バッキングのリズムの型・鳴らし方・メロディとの関係 (ジャンルの `backing`。無ければ何もしない)
+    backing::apply(&mut b, &plan);
+    layer_low(&mut b, &plan);
+    peak_tensions(&plan, &harm, &mut mel);
+    fold_euro(&plan, &mut mel);
+    Lines {
+        plan,
+        harm,
+        mel,
+        b,
+        ahead,
+        replies,
+    }
 }
 
 /// 同じトラックで重ねて鳴らす clip (トラック, 上に重ねる clip の名前の頭)。同じ時刻の下の音は休ませる ([`Builder::yield_to`])
@@ -1013,7 +1092,11 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
         Family::Euro => {
             // 動きの型はリフ・A メロ・サビで別々に選ぶ。サビが主題 (`theme`)、リフ・A/B メロはユーロビートの素材
             use melody::{EURO_A, EURO_B, EURO_RIFF};
-            let th = p.genre.theme;
+            let mut th = p.genre.theme;
+            match p.take {
+                Some(k) => th.take = k,
+                None => th.moves = &[],
+            }
             let riff_st = EURO_RIFF.with_motion(&mut mr);
             let a_st = EURO_A.with_motion(&mut mr);
             let sabi_st = th.style.with_motion(&mut mr);
@@ -1043,7 +1126,9 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             if let Some(pl) = plan_pickup(rng, &a_st, false) {
                 pickups(&a_st, h, &mut amelo, a_sec.t(), 8, &pl);
             }
-            melody::start(rng, &a_st, h, &mut amelo, a_sec.t(), form, &th);
+            // 小節の動きの型はサビだけ
+            let a_th = ThemeDef { moves: &[], ..th };
+            melody::start(rng, &a_st, h, &mut amelo, a_sec.t(), form, &a_th);
             let amelo = shift(&amelo, -a_sec.t(), 0);
             let sabi_sec = first(Drop).unwrap();
             let (sabi, _) = theme(rng, &sabi_st, h, sabi_sec.t(), (th.mid, th.end), &th);
