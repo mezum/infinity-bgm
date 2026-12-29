@@ -18,10 +18,12 @@ use super::{
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::parts::future_bass::{four_floor_part, half_time, hat_rolls_from};
 use crate::compose::parts::growl;
+use crate::compose::parts::piano;
 use crate::compose::parts::vocal_chop::vocal_chop;
+use crate::compose::sound::cut::open;
 use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
-use crate::compose::{Builder, Part, Plan, REST, Rng, Sec};
+use crate::compose::{Builder, Part, Plan, REST, Rng, Sec, stats};
 use crate::fx::FxSpec;
 use crate::score::Follow;
 use crate::score::Scale::{self, *};
@@ -308,8 +310,6 @@ pub const DEF: GenreDef = GenreDef {
             shimmer: &[("sparkle", 0.4, &[]), ("drip", 0.4, &[])],
             ..crate::compose::sound::space::ShareDef::STD
         }),
-        // 鍵盤がピアノの曲 (約 3 割) は必ず切る
-        cut: (1.0, &["keys"]),
         ..SoundDef::DEFAULT
     },
     arrange: ArrangeDef {
@@ -339,7 +339,7 @@ pub const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: Some(tracks),
         rework: Some(rework),
-        mixed: Some(drop_end_pickups),
+        mixed: Some(mixed),
         verse: Some(verse),
         drop: Some(drop),
         finish: Some(finish),
@@ -916,7 +916,50 @@ fn tighten(b: &mut Builder, p: &Plan, s: &Sec) {
     }
 }
 
-/// ミックスの後 (`Hooks::mixed`): ドロップの最後の小節に入る鍵盤のアウフタクト (次のセクションの主題の入り) を外す。ドロップの上物は 1 小節に 4 つまで
+/// ミックスの後 (`Hooks::mixed`)
+fn mixed(b: &mut Builder, p: &Plan) {
+    drop_end_pickups(b, p);
+    cut_rolls(b);
+}
+
+/// ビルドで鍵盤が主旋律のロールを刻む小節は、ピアノのリリースを切り、音も詰めて隙間を空け、ディレイを止める (ユーザーの依頼 2026-12-29。
+/// docs/genres/future-bass.md 29 章)。ほかの所は普通に伸びる。残響は残す
+fn cut_rolls(b: &mut Builder) {
+    let Some(t) = b.tracks.iter_mut().find(|t| t.name == "keys") else {
+        return;
+    };
+    // 音色の揺らぎ (`sound::chains`) でディレイが外れた曲もある
+    let echo = t.fx.iter().any(|f| f.name() == "delay");
+    let mut bars = std::collections::BTreeSet::new();
+    for c in &mut t.clips {
+        if c.param.is_some() || !(stats::is_roll(&c.clip) || stats::is_chop(&c.clip)) {
+            continue;
+        }
+        let mut clip = b.clips[&c.clip].clone();
+        let len = (clip.body_len() / 4.0 * c.loops as f64).ceil() as u32;
+        bars.extend(c.at.bar..c.at.bar + len);
+        if clip.notes.as_mut().is_some_and(open) {
+            c.clip += "_cut";
+            b.clips.insert(c.clip.clone(), clip);
+        }
+    }
+    let mut set = |bar, damper, mix| {
+        b.hold("keys", "damper", bar, damper);
+        if echo {
+            b.hold("keys", "fx.delay.mix", bar, mix);
+        }
+    };
+    for &bar in &bars {
+        if !bars.contains(&(bar - 1)) {
+            set(bar, piano::CUT, 0.0);
+        }
+        if !bars.contains(&(bar + 1)) {
+            set(bar + 1, piano::RING, REST);
+        }
+    }
+}
+
+/// ドロップの最後の小節に入る鍵盤のアウフタクト (次のセクションの主題の入り) を外す。ドロップの上物は 1 小節に 4 つまで
 /// (`future_bass_kawaii`) で、アルペジオ・きらきら・lead2・pad2 の鳴る最後の小節に鍵盤が重なると 5 つになる。主題の高さを
 /// 変える (docs/melody_issues_plan.md M4・M6) と主の乱数の進み方が変わり、ブレイクの入りにアウフタクトが付く曲が出た
 fn drop_end_pickups(b: &mut Builder, p: &Plan) {
@@ -1006,6 +1049,73 @@ const CUT: f64 = 0.25;
 fn finish(s: &mut crate::score::Draft, p: &Plan) {
     melody_tops(s, p);
     cut_16th(s);
+    if piano::chosen(p, "pno", DROP_PIANO) {
+        drop_piano(s);
+    }
+}
+
+/// ドロップの和音にピアノを重ねる曲の割合 (ユーザーの決定「半分くらいの曲」)
+const DROP_PIANO: f64 = 0.5;
+/// 重ねるピアノの音量と、打つ瞬間 (20 ms ほど) だけの持ち上げ (dB)。胴は和音より 10 dB 以上小さく、角だけを足す
+const DROP_PIANO_VOL: f32 = 0.025;
+const DROP_PIANO_PUNCH: f32 = 12.0;
+/// 重ねるピアノのパン。和音 (0.2) の反対の側に置く
+const DROP_PIANO_PAN: f32 = 0.3;
+/// 重ねるピアノが弾く、和音の上からの音の数 (下の音はベースと濁る)
+const DROP_PIANO_TOPS: usize = 3;
+
+/// ドロップの和音と同じ打点・長さで、リリースを切ったピアノを薄く重ねる (`pno`。docs/genres/future-bass.md 29 章)。和音の配置を
+/// 写し、和音の上の [`DROP_PIANO_TOPS`] 音だけを弾く。トラックは最後に足す (ほかの音源の乱数の種を動かさない)
+fn drop_piano(s: &mut crate::score::Draft) {
+    use crate::score::{SectionKind, Token, Track};
+    let drops: Vec<_> = s
+        .sections
+        .iter()
+        .filter(|x| x.kind == SectionKind::Drop)
+        .map(|x| x.at..x.at + x.bars)
+        .collect();
+    let Some(chords) = s.tracks.iter().find(|t| t.name == "chords") else {
+        return;
+    };
+    let pan = -DROP_PIANO_PAN * chords.pan.signum();
+    let mut clips = vec![];
+    for c in &chords.clips {
+        if c.param.is_some() || !drops.iter().any(|d| d.contains(&c.at.bar)) {
+            continue;
+        }
+        let mut c = c.clone();
+        let mut clip = s.clips[&c.clip].clone();
+        for t in clip.notes.iter_mut().flat_map(|n| &mut n.0) {
+            if let Token::Note { pitches, .. } = t {
+                pitches.drain(..pitches.len().saturating_sub(DROP_PIANO_TOPS));
+            }
+        }
+        c.clip += "_pno";
+        s.clips.insert(c.clip.clone(), clip);
+        clips.push(c);
+    }
+    if clips.is_empty() {
+        return;
+    }
+    s.tracks.push(Track {
+        name: "pno".into(),
+        inst: piano::cut_piano(),
+        volume: DROP_PIANO_VOL,
+        pan,
+        fx: vec![
+            fx!(Eq { hp: 300.0 }),
+            piano::punch(DROP_PIANO_PUNCH),
+            duck("clap", CLAP_DUCK_DROP, 0.25),
+            fx!(Reverb {
+                size: 0.8,
+                mix: 0.2,
+                predelay: 25.0,
+                lowcut: 300.0,
+                highcut: 9000.0
+            }),
+        ],
+        clips,
+    });
 }
 
 /// ドロップで始まる [`CUTS`] の音を [`CUT`] で切り、残りを休符にする (`pad2` は切らずに
@@ -1732,19 +1842,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // 鍵盤 (ブレイクの和音・主題の予告): ベル寄りの FM の鍵盤 / 柔らかい鍵盤 / リリースカットピアノ (kawaii future bass の
-    // 定番。20 章) (曲ごと。専用の乱数)
-    let keys = *Rng::new(p.seed, "preset:future-bass:keys").pick(&[
-        Preset::FmEpiano,
-        Preset::DeepKeys,
-        Preset::SoftPiano,
-    ]);
+    // 鍵盤 (イントロ・ブレイクの主題): 全曲、普通に伸びる物理モデルのピアノ (ユーザーの決定 2026-12-29。29 章)。ビルドのロールだけ
+    // リリースを切る ([`cut_rolls`])
     b.track(
         "keys",
-        synth(Some(keys), |s| {
-            adsr(s, 0.002, 0.9, 0.25, 0.35);
-        }),
-        0.3,
+        piano::physical_piano(),
+        0.4,
         -0.1,
         vec![
             fx!(Eq {

@@ -14,6 +14,10 @@ type Hit = (f64, f64, f32, f32);
 fn play(hits: &[Hit], secs: f64, pedal: bool, block: usize) -> [Vec<f32>; 2] {
     let mut p = ParamMap::defaults(Kind.params());
     p.0[0].1 = Value::Num(pedal as u8 as f32);
+    play_with(p, hits, secs, block)
+}
+
+fn play_with(p: ParamMap, hits: &[Hit], secs: f64, block: usize) -> [Vec<f32>; 2] {
     let mut inst = Kind.create(&p, SR as f32, 1).unwrap();
     let n = (secs * SR) as usize;
     let mut out = [vec![0f32; n], vec![0f32; n]];
@@ -229,6 +233,61 @@ fn block_size_does_not_change_output() {
         (0.4, 0.6, 40.0, 1.0),
     ];
     assert_eq!(play(&h, 1.0, false, MAX_BLOCK), play(&h, 1.0, false, CTRL));
+}
+
+/// リリースカット (`damper` 200): 離してから 20 ms で −20 dB、45 ms で −40 dB 以下 (打ってから離すまでの大きさとの差)、切れ際の
+/// 2 kHz より上が離す直前の +3 dB 以内 (プツッと鳴らない)。離すまでの音は既定と同じ
+#[test]
+fn damper_cuts_without_click() {
+    let mut bad = vec![];
+    for m in [52.0, 60.0, 67.0, 76.0, 84.0, 93.0] {
+        let hit = [(0.0, 0.1, m, 0.8)];
+        let run = |d: Option<f32>| {
+            let mut p = ParamMap::defaults(Kind.params());
+            if let Some(d) = d {
+                p.0[2].1 = Value::Num(d);
+            }
+            mono(&play_with(p, &hit, 1.0, MAX_BLOCK))
+        };
+        let (was, x) = (run(None), run(Some(200.0)));
+        let at = |ms: f64| (ms * SR / 1000.0) as usize;
+        assert_eq!(was[..at(100.0)], x[..at(100.0)], "{m}: 離す前が違う");
+        // 窓は低い音の 1 周期より長く
+        let lv = |x: &[f64], ms: f64| db(rms(&x[at(ms)..at(ms + 10.0)]));
+        let fall = |x: &[f64], to: f64| {
+            let top = lv(x, 88.0);
+            (100..900)
+                .find(|&t| lv(x, t as f64) < top - to)
+                .map(|t| t - 100)
+        };
+        // 2 kHz より上 (1 次の高域通過を 4 段)
+        let k = (-TAU * 2000.0 / SR).exp();
+        let mut h = x.clone();
+        for _ in 0..4 {
+            let (mut px, mut py) = (0.0, 0.0);
+            for v in &mut h {
+                py = k * (py + *v - px);
+                px = std::mem::replace(v, py);
+            }
+        }
+        let hi = |ms: f64| db(rms(&h[at(ms)..at(ms + 2.0)]));
+        let before = (90..98).map(|t| hi(t as f64)).fold(f64::MIN, f64::max);
+        let pop = (100..130).map(|t| hi(t as f64)).fold(f64::MIN, f64::max) - before;
+        println!(
+            "MIDI {m}: −20 / −40 dB まで 既定 {:?} / {:?} ms、切る {:?} / {:?} ms、跳ね {pop:+.1} dB",
+            fall(&was, 20.0),
+            fall(&was, 40.0),
+            fall(&x, 20.0),
+            fall(&x, 40.0)
+        );
+        if fall(&x, 20.0).is_none_or(|t| t > 20)
+            || fall(&x, 40.0).is_none_or(|t| t > 45)
+            || pop > 3.0
+        {
+            bad.push(m);
+        }
+    }
+    assert!(bad.is_empty(), "{bad:?}");
 }
 
 /// 余韻が消えきったら出力はちょうど 0 になる (非正規化数を計算し続けると、FTZ の無いブラウザで桁違いに遅い)。その後の音はまた鳴る

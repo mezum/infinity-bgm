@@ -739,23 +739,24 @@ fn future_bass_main_rhythm() {
 
 /// kawaii future bass の上物とベース (docs/genres/future-bass.md 20 章。seed 1〜30、`--nocapture` で値を出す): きらきらの上物
 /// (`sparkle`、グロッケン風のベル) がイントロ・ブレイクの全部と、ドロップの 8 小節の句の後半だけで鳴る (前半は鳴らない)。
-/// 水滴の音 (`drip`) がイントロ・ブレイクの最後の小節にある。アルペジオの音色が 3 種、鍵盤の音色が 3 種 (曲ごと)。ドロップの
+/// 水滴の音 (`drip`) がイントロ・ブレイクの最後の小節にある。アルペジオの音色が 3 種 (曲ごと)、鍵盤は全曲ピアノ (29 章)。ドロップの
 /// サブの打点はどれも高いベースの重ね (`bass_hi`) と同じ。ドロップの上物 (アルペジオ・きらきら・lead2・pad2・鍵盤) が同時に
 /// 鳴る数は 1 小節に 4 つまで
 #[test]
 fn future_bass_kawaii() {
     use std::collections::{BTreeMap, BTreeSet};
     let mut bad = vec![];
-    let (mut arp, mut keys) = (BTreeMap::new(), BTreeMap::new());
+    let mut arp = BTreeMap::new();
     let mut layers: BTreeMap<usize, usize> = BTreeMap::new();
     let (mut sp_bars, mut sp_front) = ([0usize; 2], 0usize);
     for seed in 1..=30 {
         let s = generate(Genre::FutureBass, seed, &Options::default());
         *arp.entry(synth_name(&s, "arp").unwrap_or_default())
             .or_insert(0) += 1;
-        *keys
-            .entry(synth_name(&s, "keys").unwrap_or_default())
-            .or_insert(0) += 1;
+        let keys = s.tracks.iter().find(|t| t.name == "keys");
+        if keys.is_some_and(|t| !super::super::sound::is_piano(t)) {
+            bad.push(format!("{seed}: 鍵盤がピアノでない"));
+        }
         let bars_of = |t: &str| -> BTreeSet<u32> {
             crate::compose::stats::expand(&s, t)
                 .iter()
@@ -817,21 +818,120 @@ fn future_bass_kawaii() {
         }
     }
     println!(
-        "アルペジオ {arp:?}\n鍵盤 {keys:?}\nドロップのきらきら (句の前半 / 後半の小節) {:?}、上物の同時の数 (小節) {layers:?}",
+        "アルペジオ {arp:?}\nドロップのきらきら (句の前半 / 後半の小節) {:?}、上物の同時の数 (小節) {layers:?}",
         sp_bars
     );
-    if arp.len() < 3 || keys.len() < 3 {
-        bad.push(format!(
-            "音色の種類 アルペジオ {} / 鍵盤 {}",
-            arp.len(),
-            keys.len()
-        ));
+    if arp.len() < 3 {
+        bad.push(format!("音色の種類 アルペジオ {}", arp.len()));
     }
     if sp_front > 0 || sp_bars[1] == 0 {
         bad.push(format!("ドロップのきらきら {sp_bars:?}"));
     }
     if layers.keys().any(|&n| n > 4) {
         bad.push(format!("上物の同時の数 {layers:?}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ピアノ (docs/genres/future-bass.md 29 章。seed 1〜60): 鍵盤は、主旋律のロールを弾く小節だけリリースを切り (`damper`)、音の後ろに
+/// 隙間がある。ほかは普通のダンパーで残響がある。約半分の曲で、ドロップの和音にリリースを切ったピアノ (`pno`) が重なる: 打点・長さは
+/// 和音と同じ、高さは和音の上の 3 音まで、ドロップの外では鳴らない
+#[test]
+fn future_bass_piano() {
+    use crate::compose::stats::{expand, is_roll};
+    use std::collections::{BTreeMap, BTreeSet};
+    let mut bad = vec![];
+    let (mut layered, mut rolls, mut range) = (0, 0, (127, 0));
+    for seed in 1..=60 {
+        let s = generate(Genre::FutureBass, seed, &Options::default());
+        if let Some(t) = s.tracks.iter().find(|t| t.name == "keys") {
+            // 小節頭ごとの damper (値は小節頭で切り替わる)
+            let mut lane = BTreeMap::new();
+            for c in t
+                .clips
+                .iter()
+                .filter(|c| c.param.as_deref() == Some("damper"))
+            {
+                let env = &s.clips[&c.clip].env.as_ref().unwrap().0;
+                lane.insert(c.at.bar, env[0].1);
+            }
+            for c in t.clips.iter().filter(|c| c.param.is_none()) {
+                let clip = &s.clips[&c.clip];
+                let len = (clip.body_len() / 4.0 * c.loops as f64).ceil() as u32;
+                let roll = is_roll(&c.clip);
+                rolls += roll as usize;
+                for bar in c.at.bar..c.at.bar + len {
+                    let d = lane.range(..=bar).next_back().map_or(40.0, |x| *x.1);
+                    if (d > 40.0) != roll {
+                        bad.push(format!(
+                            "{seed}: 鍵盤の {bar} 小節目 {} のダンパー {d}",
+                            c.clip
+                        ));
+                    }
+                }
+            }
+            let sent = s
+                .buses
+                .iter()
+                .any(|b| b.sends.iter().any(|x| x.track == "keys"));
+            if !sent && !t.fx.iter().any(|f| f.name() == "reverb") {
+                bad.push(format!("{seed}: 鍵盤に残響が無い"));
+            }
+        }
+        let Some(t) = s.tracks.iter().find(|t| t.name == "pno") else {
+            continue;
+        };
+        layered += 1;
+        if !super::super::sound::is_piano(t) {
+            bad.push(format!("{seed}: pno がピアノでない"));
+        }
+        // 打点 → (長さ, 和音の全部の高さ)。`expand` は和音の先頭の音だけを出すので、1 音ずつに減らして集める
+        let hits = |t: &str| {
+            let mut m: BTreeMap<i64, (i64, BTreeSet<_>)> = BTreeMap::new();
+            for k in 0..8 {
+                let mut one = s.clone();
+                for n in one.clips.values_mut().filter_map(|c| c.notes.as_mut()) {
+                    for tok in &mut n.0 {
+                        if let crate::score::Token::Note { pitches, .. } = tok {
+                            *pitches = vec![pitches[k.min(pitches.len() - 1)]];
+                        }
+                    }
+                }
+                for e in expand(&one, t) {
+                    let x = m.entry((e.beat * 96.0).round() as i64).or_default();
+                    x.0 = (e.dur * 96.0).round() as i64;
+                    x.1.insert(e.midi);
+                }
+            }
+            m
+        };
+        let (pno, mut chords) = (hits("pno"), hits("chords"));
+        let drop = |x: i64| {
+            let bar = (x / 384) as u32 + 1;
+            let d = |d: &&crate::score::Section| d.kind == K::Drop;
+            let mut d = s.sections.iter().filter(d);
+            d.any(|d| (d.at..d.at + d.bars).contains(&bar))
+        };
+        chords.retain(|&x, _| drop(x));
+        for v in chords.values_mut() {
+            v.1 = v.1.iter().rev().take(3).copied().collect();
+        }
+        for m in pno.values().flat_map(|v| &v.1) {
+            range = (range.0.min(*m), range.1.max(*m));
+        }
+        if pno != chords {
+            let diff = pno.iter().find(|(k, v)| chords.get(k) != Some(v));
+            let want = diff.map(|x| chords.get(x.0));
+            bad.push(format!(
+                "{seed}: pno が和音の打点・長さ・上の 3 音と違う {} / {} {diff:?} {want:?}",
+                pno.len(),
+                chords.len()
+            ));
+        }
+    }
+    println!("重ねた曲 {layered} / 60、鍵盤のロール {rolls}、重ねた音域 {range:?}");
+    if !(20..=40).contains(&layered) || rolls == 0 {
+        bad.push(format!("重ねた曲 {layered} / 60、ロール {rolls}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

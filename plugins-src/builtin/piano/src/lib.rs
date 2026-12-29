@@ -25,6 +25,11 @@ const PARAMS: &[ParamDesc] = &[
         name: "voices",
         default: Param::Int(16),
     },
+    // ダンパーが触れている弦の減衰 (1/s)。既定より大きいと、響板と、ダンパーの無い高い音も同じ速さで止める (リリースカット)
+    ParamDesc {
+        name: "damper",
+        default: Param::Num(DAMPER),
+    },
 ];
 
 /// ハンマーが当たる位置 (弦の長さに対する割合)。A4 まで一定で、C8 の 0.06 へ下がる
@@ -38,7 +43,7 @@ const DETUNE_CENTS: f32 = 1.0;
 const DETUNE: [f32; 3] = [0.0, -1.0, 1.25];
 /// フェルトの緩和時間 (実測の式) に掛ける割合。1 だと高い音で、強く打っても明るくならない鍵が残る
 const FELT_LAG: f64 = 0.3;
-/// ダンパーが触れている弦の減衰 (1/s)
+/// ダンパーが触れている弦の減衰 (1/s) の既定
 const DAMPER: f32 = 40.0;
 /// ダンパーの無い高い音 (この番号から上。F#6)
 const UNDAMPED: f32 = 90.0;
@@ -174,7 +179,8 @@ struct Voice {
 }
 
 impl Voice {
-    fn step(&mut self, damped: bool) -> f32 {
+    /// damp は弦に掛ける 1 サンプルの減衰 (1 で無し)
+    fn step(&mut self, damp: f32) -> f32 {
         let mut f = 0.0;
         if self.left > 0 {
             self.left -= 1;
@@ -190,7 +196,7 @@ impl Voice {
                 self.left = 0;
             }
         }
-        let y = self.strings.step(f as f32, damped);
+        let y = self.strings.step(f as f32, damp);
         self.env = (self.env * 0.9995).max(y.abs());
         y
     }
@@ -340,12 +346,17 @@ impl InstrumentKind for Kind {
             return Err(format!("voices は 1〜64 ({voices})"));
         }
         let pedal = p.num("pedal")?;
+        let damper = p.num("damper")?;
+        if damper.is_nan() || damper < 0.0 {
+            return Err(format!("damper は 0 以上 ({damper})"));
+        }
         Ok(Box::new(Piano {
             sr,
             max: voices as usize,
             voices: vec![],
             age: 0,
             pedal,
+            damper,
             down: pedal >= 0.5,
             board: soundboard(sr),
             strings: sympathy(sr),
@@ -363,6 +374,8 @@ struct Piano {
     /// `set` の値と、次の `control` から効く状態
     pedal: f32,
     down: bool,
+    /// ダンパーの減衰 (1/s)
+    damper: f32,
     board: Bank,
     strings: Bank,
     /// 共鳴の弦の包絡 (0 なら計算しない)
@@ -425,8 +438,10 @@ impl Instrument for Piano {
     }
 
     fn set(&mut self, index: usize, v: f32) {
-        if index == 0 {
-            self.pedal = v;
+        match index {
+            0 => self.pedal = v,
+            2 => self.damper = v.max(0.0),
+            _ => {}
         }
     }
 
@@ -452,11 +467,18 @@ impl Instrument for Piano {
             r.fill(0.0);
             return;
         }
-        let off = (-DAMPER / self.sr).exp();
+        let off = (-self.damper / self.sr).exp();
+        let cut = self.damper > DAMPER;
+        // 切るときは、鍵を全部離したら響板の鳴りも止める
+        let board = match cut && !self.down && self.voices.iter().all(|v| !(v.on && v.held)) {
+            true => off,
+            false => 1.0,
+        };
         for (l, r) in l.iter_mut().zip(r) {
             let mut x = 0.0;
             for v in self.voices.iter_mut().filter(|v| v.on) {
-                let y = v.step(!v.held && !self.down && v.midi < UNDAMPED);
+                let damped = !v.held && !self.down && (v.midi < UNDAMPED || cut);
+                let y = v.step(if damped { off } else { 1.0 });
                 x += y;
                 if self.down {
                     // 自分の弦は声の側で解いているので、共鳴には数えない
@@ -469,7 +491,7 @@ impl Instrument for Piano {
                 self.ringing = (self.ringing * 0.9995).max(y.abs());
                 x += y;
             }
-            let b = self.board.step(x, 1.0);
+            let b = self.board.step(x, board);
             *l = (x + b[0]) * GAIN;
             *r = (x + b[1]) * GAIN;
         }
@@ -500,7 +522,7 @@ mod tests {
         let mut last = 0;
         for i in 1..1440 {
             let before = x.v;
-            x.step(false);
+            x.step(1.0);
             if x.v != before {
                 last = i;
             }

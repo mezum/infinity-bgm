@@ -29,7 +29,7 @@ cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.
 
 ### 1.2 使う所
 
-静かなブレイクの鍵盤だけ (2026-12-29)。ペダルは使わない。割合は**推測**で、聴いて決めた値ではない。
+静かなブレイクの鍵盤と、future-bass (2026-12-29)。ペダルは使わない。割合は future-bass (ユーザーの決定) のほかは**推測**で、聴いて決めた値ではない。
 
 | ジャンル | トラック | 元の音色 | 物理モデルにする割合 |
 |---|---|---|---|
@@ -39,6 +39,11 @@ cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.
 | melodic-dubstep | `arp` | `grand_piano` の曲 | そのうち 5 割 |
 | uplifting | `keys` | `soft_piano` の曲 | そのうち 5 割 |
 | happy-hardcore | `keys` | `grand_piano` の曲 | そのうち 5 割 |
+| future-bass | `keys` | FM の鍵盤・`deep_keys`・`soft_piano` | 全曲 (ビルドのロールだけリリースを切る) |
+| future-bass | `pno` (足したトラック) | — | 5 割。ドロップの和音に、リリースを切って薄く重ねる |
+
+- future-bass の作りは [genres/future-bass.md](genres/future-bass.md) 29 章。リリースは音源の `damper` で切る (`parts::piano::CUT` = 200 /s。既定の 40 では音は前と 1 ビットも変わらない)。
+  切ると弦だけでなく響板も同じ速さで止める (響板が残ると、切った後も低い余韻が続く)。指数の減衰なので切れ際に段差が無い (検査 `damper_cuts_without_click`)。
 
 - 選ぶ乱数は専用の系列 (`piano:<ジャンル>:<トラック>`、`parts/piano.rs`)。選ばれない曲は何も変わらず、選ばれた曲も鍵盤のほかのトラックは変わらない (検査 `physical_piano_touches_only_keys`)。
 - 音量は元の音色と同じラウドネスに合わせた (`timbre_gain_report`、検査 `timbre_levels_matched`)。

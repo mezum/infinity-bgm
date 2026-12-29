@@ -268,8 +268,8 @@ polyBLEP より重い)、リリースも 2 秒と長い。負荷は他の処理�
 | piano-house | ドロップのリフ `stab_loop`、和音 `chords` (ピアノの音色のとき) | 3 割 |
 | acid-house | 和音 `chords` (この曲はピアノにする) | 3 割 |
 | future-house | 鍵盤 `keys` (この曲はピアノにする) | 3 割 |
-| future-bass | 鍵盤 `keys` | 鍵盤が `soft_piano` の曲すべて (3 曲に 1 曲ほど) |
 
+- future-bass は 2026-12-29 に外した (物理モデルのピアノを音源の `damper` で切る。[genres/future-bass.md](genres/future-bass.md) 29 章)。
 - リリース 20 ms (約 24 ms で −40 dB)。10 ms 以下では `house_piano` の低い音の切れ際がプツッと跳ねるので、少し長くした。
 - 残響・ディレイは外す (バスへも送らない)。残響は mix 0.1 でも、切った後に −12 dB 残る。
 - future-house の鍵盤は、残響とディレイが作っていた左右の広がりの代わりに 2 声のユニゾン (`detune` 0.06・`spread` 1.0) で広げる。

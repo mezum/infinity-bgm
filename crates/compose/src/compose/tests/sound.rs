@@ -55,10 +55,11 @@ fn sound_chains() {
             } else {
                 // ユーロビートはリフ (`riff`) とサビの主旋律 (lead) を分けた分 1 本多い (同時には鳴らない)
                 // future-bass はきらきらの上物 (`sparkle`) と水滴の音 (`drip`) の分 2 本多い (kawaii の上物。
-                // docs/genres/future-bass.md 20.6)
+                // docs/genres/future-bass.md 20.6)。ドロップの和音に重ねるピアノ (`pno`) の分もう 1 本 (同 29 章。どれも共有の
+                // バスへの送りで、残響の数は増えない)
                 let max = match g {
                     Genre::Eurobeat => 8,
-                    Genre::FutureBass => 9,
+                    Genre::FutureBass => 10,
                     _ => 7,
                 };
                 assert!(
@@ -3794,11 +3795,10 @@ pub(super) fn noise_in_secs(s: &Score, groups: &[(Vec<&str>, &str)]) -> Vec<f64>
 }
 
 /// リリースカットピアノ (sound/cut.rs) を使うジャンルと、元のリリース (秒)
-const CUT_GENRES: [(Genre, f32); 4] = [
+const CUT_GENRES: [(Genre, f32); 3] = [
     (Genre::PianoHouse, 0.2),
     (Genre::AcidHouse, 0.12),
     (Genre::FutureHouse, 0.3),
-    (Genre::FutureBass, 0.35),
 ];
 
 /// 切ったトラック (ピアノの音色で OTT が差さっている)
