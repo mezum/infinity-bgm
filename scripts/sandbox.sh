@@ -19,10 +19,29 @@ set -eu
 root=$(git rev-parse --show-toplevel)
 name=$(basename "$root")
 rsync -rlpD -c --delete --rsync-path="mkdir -p w/$name && rsync" --exclude .git --exclude target --exclude .claude "$root"/ "sandbox:w/$name/"
+# 処理は ssh から切り離して流し、出力を読みに行く。Mac がスリープして接続が切れても続き、起きたら続きから読む。
+# 途中で止めるときは、このスクリプトを止める (コンテナの処理も止める。ssh だけを止めてもつなぎ直す)。
+job=w/.jobs/$name-$$-$(date +%s)
+on() { ssh -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 sandbox "$@"; }
 # 空いている札を順に試し (99 = 取れなかった)、どれも埋まっていたら 5 秒おきに試し直す (1 枚に決めて待つと、ほかが空いても移れない)。
-run="cd ~/w/$name && run() { flock \"\$@\" bash -lc 'export RUSTC_WRAPPER=sccache CARGO_TARGET_DIR=\$HOME/w/target-$name; $1'; }
-while :; do for i in 1 2 3; do run -n -E 99 ~/heavy.lock.\$i; r=\$?; [ \$r -ne 99 ] && exit \$r; done; sleep 5; done"
-case "$1" in *IBGM_BLESS*) ;; *) exec ssh sandbox "$run" ;; esac
-ssh sandbox "$run"
+printf '%s\n' "cd ~/w/$name" "export RUSTC_WRAPPER=sccache CARGO_TARGET_DIR=\$HOME/w/target-$name" "$1" | on "mkdir -p w/.jobs && cat > $job.sh
+setsid bash -c 'while :; do for i in 1 2 3; do flock -n -E 99 ~/heavy.lock.\$i bash -l $job.sh; r=\$?; [ \$r -ne 99 ] && { echo \$r > $job.rc; exit; }; done; sleep 5; done' > $job.log 2>&1 < /dev/null &
+echo \$! > $job.pid"
+out=$(mktemp)
+trap 'rm -f "$out"' EXIT
+trap 'on -n "kill -- -\$(cat $job.pid); rm -f $job.*"; exit 130' INT TERM HUP
+read_on() { on -n "tail -c +$(($(wc -c < "$out") + 1)) $1 $job.log" | tee -a "$out"; }
+while :; do
+  read_on "-f --pid=\$(cat $job.pid)" &
+  wait $! || :
+  # 終わった処理の終了コード。まだ流れている・つながらないなら読み直す。コンテナごと落ちた処理は 255
+  rc=$(on -n "kill -0 \$(cat $job.pid) 2>/dev/null && echo run || cat $job.rc 2>/dev/null || echo 255") || rc=run
+  [ "$rc" = run ] || break
+  sleep 5
+done
+read_on ""
+on -n "rm -f $job.*"
+case "$1" in *IBGM_BLESS*) ;; *) exit "$rc" ;; esac
+[ "$rc" = 0 ] || exit "$rc"
 digest=crates/compose/src/compose/tests/digest
 rsync -rlpD -c "sandbox:w/$name/$digest/" "$root/$digest/"
