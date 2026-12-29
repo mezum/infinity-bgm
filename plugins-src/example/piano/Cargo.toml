@@ -1,0 +1,16 @@
+[package]
+name = "inst-piano"
+version = "0.1.0"
+edition = "2024"
+# 物理モデルのピアノ (実験。docs/physical_piano.md)。`cargo xtask wasm` が examples/plugins/example/piano/piano.wasm に書き出す
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+ibgm-sdk.workspace = true
+ibgm-dsp.workspace = true
+
+[dev-dependencies]
+# 既存のピアノのプリセットとの比べだけが使う
+ibgm-core.workspace = true

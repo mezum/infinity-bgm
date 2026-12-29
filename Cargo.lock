@@ -1809,6 +1809,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "inst-piano"
+version = "0.1.0"
+dependencies = [
+ "ibgm-core",
+ "ibgm-dsp",
+ "ibgm-sdk",
+]
+
+[[package]]
 name = "inst-synth"
 version = "0.1.0"
 dependencies = [
