@@ -974,9 +974,16 @@ fn reverb_blooms_in_gaps() {
                             rms_db(&v)
                         };
                         // コンプの戻り (リリース 200 ms) を待って半拍後から。残響を送る音が前に無い (無音の) 隙間は数えない
+                        // ビルドのロール (`expand` は旋律の指標用なので除く) が鳴っている所は隙間ではない
+                        let rolls: Vec<_> = (NAMES.iter())
+                            .flat_map(|n| crate::compose::stats::expand_roll(&a, n))
+                            .collect();
                         let gaps: Vec<_> = (ev.windows(2))
                             .filter(|w| w[1].0 - w[0].1 > 0.99)
                             .map(|w| (w[0].1 + 0.5, w[1].0.min(w[0].1 + 2.0)))
+                            .filter(|r| {
+                                !(rolls.iter()).any(|n| n.beat < r.1 && n.beat + n.dur > r.0 - 0.5)
+                            })
                             .filter(|&r| lv(&wa, &[r]) > -70.0)
                             .collect();
                         assert!(!gaps.is_empty(), "{g:?} {seed}: 測る隙間が無い");
