@@ -219,3 +219,90 @@ fn holds_step_at_section_heads() {
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
+
+/// 上物・小物が中央に忘れられていない (`sound::place` の表 `SIDES` に無い名前のトラックを足すと落ちる)。各ジャンル 6 曲で、
+/// 下の一覧に無いトラックは、固定のパン・パンのオートメーション・1 音ごとのパン (notepan)・オートパンのどれかを持つ。
+/// 片耳だけになる ±0.9 より外には置かない
+#[test]
+fn tops_are_panned() {
+    use crate::fx::FxSpec;
+    // 中央に置くと決めたもの (オケヒの重ね `orch_*` も。芯の `orch` は左右に)。`gap_` はギャップに残す元のトラックと同じ
+    const CENTER: &[&str] = &[
+        // キック・スネア・低い音 (ブレイクビーツのループはスネアを含む)
+        "kick",
+        "kick_sc",
+        "clap",
+        "snare",
+        "brk",
+        "rev_kick",
+        "impact",
+        "subdrop",
+        "bass",
+        "bass2",
+        "bass_hi",
+        "sub",
+        "build_sub",
+        "rumble",
+        "talk",
+        "tri",
+        // 主旋律とその重ね・主役のリフ (重ねの方を左右に置く)・歌
+        "lead",
+        "lead_alt",
+        "lead_wide",
+        "lead_pluck",
+        "lead_click",
+        "lead_5th",
+        "lead_air",
+        "lead_sub",
+        "riff",
+        "sax",
+        "screech",
+        "acid_main",
+        "vox",
+        "vox_dbl",
+        "stab_loop_low",
+        "stab_hall",
+        // 長く鳴る広い音 (幅で左右に広げてある)
+        "pad",
+        "wall",
+        "sweep",
+        // 鍵盤が主題の区間だけ鳴る曲では中央のまま
+        "keys",
+        "keys_arp",
+        // チップチューンの効果音
+        "chip_sweep",
+        "chip_fall",
+    ];
+    let mut bad = std::collections::BTreeSet::new();
+    for g in heavy_genres() {
+        // 主役のリフを中央に残すジャンル
+        let riff = matches!(g, Genre::Bigroom | Genre::ElectroHouse | Genre::PianoHouse);
+        for seed in 1..=6 {
+            let s = generate(g, seed, &Options::default());
+            for t in &s.tracks {
+                let name = t.name.strip_prefix("gap_").unwrap_or(&t.name);
+                let lane = t
+                    .clips
+                    .iter()
+                    .filter(|c| c.param.as_deref() == Some("pan"))
+                    .flat_map(|c| s.clips[&c.clip].env.as_ref().unwrap().0.iter())
+                    .map(|x| x.1);
+                let pan = lane.fold(t.pan.abs(), |a, x| a.max(x.abs()));
+                let moving =
+                    t.fx.iter()
+                        .any(|f| matches!(f, FxSpec::Notepan(_) | FxSpec::Autopan(_)));
+                if pan > 0.9 {
+                    bad.insert(format!("{g:?}: {name} のパン {pan} が片寄りすぎ"));
+                }
+                let center = CENTER.contains(&name)
+                    || name.starts_with("orch_")
+                    || riff && name == "stab_loop";
+                if pan == 0.0 && !moving && !center {
+                    bad.insert(format!("{g:?}: {name} が中央のまま"));
+                }
+            }
+        }
+    }
+    let bad: Vec<String> = bad.into_iter().collect();
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

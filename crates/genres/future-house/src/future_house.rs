@@ -365,9 +365,7 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _cb: Option<u32>) {
     b.hold("chords", "filter.cutoff", s.at, 1800.0);
 }
 
-/// ミックスの後 (`Hooks::mixed`): ビルドで主旋律の断片を詰める鍵盤を中央に寄せ、ビルドの後に元のパンへ戻す。
-/// 共通のパン (`sound::stereo`) は鍵盤を片側 (-0.55) に置き、ブレイクだけ中央にする。ピアノのブレイクの直後のビルドで
-/// 大きな鍵盤のロールが片側に寄ると、セクションの左右の差が 3〜6 dB になった (seed 2 のビルド)
+/// ミックスの後 (`Hooks::mixed`): サブを主旋律に合わせ、ドロップ 2 にライドを重ねる
 fn mixed(b: &mut Builder, p: &Plan) {
     sub_follows_lead(b, p);
     // ドロップ 2 のライド (回答ではライドシンバル…を重ねる)。最後にギャップがあればその小節は置かない
@@ -381,40 +379,6 @@ fn mixed(b: &mut Builder, p: &Plan) {
         })
         .collect();
     crate::compose::parts::house_ride::drop_ride(b, &spans);
-    use crate::score::SectionKind as K;
-    let Some(t) = b.tracks.iter_mut().find(|t| t.name == "keys") else {
-        return;
-    };
-    let side = t.pan;
-    let last = p.secs.last().map_or(0, |x| x.end());
-    let builds: Vec<(u32, u32)> = p
-        .secs
-        .iter()
-        .filter(|x| x.kind() == K::Build)
-        .map(|x| (x.at, x.end()))
-        .filter(|&(a, e)| {
-            t.clips
-                .iter()
-                .any(|c| c.param.is_none() && (a..e).contains(&c.at.bar))
-        })
-        .collect();
-    // ビルドの頭の既存のパン (ブレイクの終わりで片側へ戻す hold) は置き換える。終わりに既存のパン (次のブレイクの中央) があればそのまま
-    let pan_at = |t: &crate::score::Track, bar: u32| {
-        t.clips
-            .iter()
-            .any(|c| c.param.as_deref() == Some("pan") && c.at.bar == bar)
-    };
-    let ends: Vec<bool> = builds.iter().map(|&(_, e)| pan_at(t, e)).collect();
-    for &(a, _) in &builds {
-        t.clips
-            .retain(|c| !(c.param.as_deref() == Some("pan") && c.at.bar == a));
-    }
-    for ((a, e), has) in builds.into_iter().zip(ends) {
-        b.hold("keys", "pan", a, 0.0);
-        if e < last && !has {
-            b.hold("keys", "pan", e, side);
-        }
-    }
 }
 
 /// サブの最低音を置く範囲 (MIDI。F1〜C2。仕様 3)

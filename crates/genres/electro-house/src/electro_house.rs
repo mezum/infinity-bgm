@@ -539,7 +539,7 @@ fn complextro(
 }
 
 /// コンプレクストロの音色のトラック (トラックの並びの最後。描画の乱数の番号をずらさない)。いまのミッドベース `stab_loop` に、
-/// melodic-dubstep の応答のベース (FM のグロウル) と、ハードシンクのプラックを足す。低域はサブ (`bass`) 1 本のまま。少し左右に振る
+/// melodic-dubstep の応答のベース (FM のグロウル) と、ハードシンクのプラックを足す。低域はサブ (`bass`) 1 本のまま。左右に振り分ける (`sound::place`)
 fn complextro_tracks(b: &mut Builder, lo: i32) {
     b.track(
         "stab_growl",

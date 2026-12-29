@@ -970,7 +970,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, lo),
     );
 
-    // ライド (ドロップの後半・最後のドロップの 8 分の刻み。`drop_hats`): キット gabber のライドを高域だけ、少し右へ
+    // ライド (ドロップの後半・最後のドロップの 8 分の刻み。`drop_hats`): キット gabber のライドを高域だけ
     b.track(
         "ride",
         drum(DrumKind::Ride, |d| d.kit = DrumKit::Gabber),

@@ -435,7 +435,7 @@ fn arranged(b: &mut Builder, p: &Plan) {
         .map(|w| (w[0].at, w[1].at, w[1].end()))
         .collect();
     if !pairs.is_empty() {
-        // ライド: big-room の `drop_ride` の音色に倣う (キットは uplifting のもの。音量・減衰・明るさは憶測)。高域だけ、少し右へ
+        // ライド: big-room の `drop_ride` の音色に倣う (キットは uplifting のもの。音量・減衰・明るさは憶測)。高域だけ
         b.track(
             "ride",
             drum(DrumKind::Ride, |d| {
