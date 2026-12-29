@@ -339,7 +339,7 @@ pub const DEF: GenreDef = GenreDef {
     hooks: Hooks {
         tracks: Some(tracks),
         rework: Some(rework),
-        mixed: Some(center_build_keys),
+        mixed: Some(drop_end_pickups),
         verse: Some(verse),
         drop: Some(drop),
         finish: Some(finish),
@@ -916,7 +916,7 @@ fn tighten(b: &mut Builder, p: &Plan, s: &Sec) {
     }
 }
 
-/// ドロップの最後の小節に入る鍵盤のアウフタクト (次のセクションの主題の入り) を外す。ドロップの上物は 1 小節に 4 つまで
+/// ミックスの後 (`Hooks::mixed`): ドロップの最後の小節に入る鍵盤のアウフタクト (次のセクションの主題の入り) を外す。ドロップの上物は 1 小節に 4 つまで
 /// (`future_bass_kawaii`) で、アルペジオ・きらきら・lead2・pad2 の鳴る最後の小節に鍵盤が重なると 5 つになる。主題の高さを
 /// 変える (docs/melody_issues_plan.md M4・M6) と主の乱数の進み方が変わり、ブレイクの入りにアウフタクトが付く曲が出た
 fn drop_end_pickups(b: &mut Builder, p: &Plan) {
@@ -950,31 +950,6 @@ fn drop_end_pickups(b: &mut Builder, p: &Plan) {
         c.pickup = 0.0;
         b.clips.insert(np.clone(), c);
         b.tracks[ti].clips[ci].clip = np;
-    }
-}
-
-/// ミックスの後 (`Hooks::mixed`): ビルドで鍵盤が主旋律のロールを弾くときは、鍵盤を中央に寄せ、ビルドの後で元の位置に戻す
-/// (左右の相手がいない。共通の `sound::stereo` がブレイクでしているのと同じ。主な型 4+4+3+3+2 にしてロールの音が長くなり、
-/// ビルドの左右の差が `stereo_width_and_mono` の基準 2.5 dB を超えた。docs/genres/future-bass.md 20 章)
-fn center_build_keys(b: &mut Builder, p: &Plan) {
-    drop_end_pickups(b, p);
-    let Some(t) = b.tracks.iter().find(|t| t.name == "keys") else {
-        return;
-    };
-    let home = t.pan;
-    let rolls: Vec<u32> = t
-        .clips
-        .iter()
-        .filter(|c| c.param.is_none() && c.clip.starts_with(crate::compose::stats::ROLL_PREFIX))
-        .map(|c| c.at.bar)
-        .collect();
-    for s in p.secs.iter().filter(|s| s.part == Part::Build) {
-        if rolls.iter().any(|&r| (s.at..s.end()).contains(&r)) {
-            b.hold("keys", "pan", s.at, 0.0);
-            if s.end() <= p.bars {
-                b.hold("keys", "pan", s.end(), home);
-            }
-        }
     }
 }
 

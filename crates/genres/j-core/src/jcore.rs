@@ -824,7 +824,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::None, 0),
     );
 
-    // ライド (サビの後半の 16 分。`breakbeat` が置く): 高域だけ、少し右へ
+    // ライド (サビの後半の 16 分。`breakbeat` が置く): 高域だけ
     let kit = match drums(p).0 {
         Drums::Break => DrumKit::Break,
         _ => DrumKit::Gabber,

@@ -371,6 +371,8 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     reply::prune(&mut b);
     // 主題を外したドロップの伴奏を半分戻す (`Hooks::mixed` が外した後に)
     sound::ease_bare_drops(&mut b, &plan, &cuts);
+    // 固定のパン (トラックと配置が出そろってから)
+    sound::place(&mut b, &plan);
     // 強弱とフィルタの動き (音符は変えない。乱数は専用の系列)
     sound::expression::apply(&mut b, &plan);
     // ベースの長さの強弱 (強弱の後: クリップの写しが増えても揺らぎの乱数がずれない)

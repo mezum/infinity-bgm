@@ -3,7 +3,8 @@
 //! 使う曲は専用の乱数で決め、使わない曲は何も変えない
 
 use crate::compose::{Builder, Plan, Rng};
-use crate::score::{Instrument, NoteSeq, Token};
+use crate::score::{Clip, Instrument, NoteSeq, Token, Track};
+use std::collections::BTreeMap;
 
 /// 拍の頭 / 間の 16 分 (書いてある長さに掛ける。8 分を超える音は 8 分から)
 const ON: f64 = 0.6;
@@ -52,17 +53,27 @@ pub fn apply(b: &mut Builder, p: &Plan) {
     // 長さの変化で変わった大きさを補う。短くした拍の頭はキックで沈んでいて元から小さいので、長さの比の半分 (dB) だけ (測った値に合う)。
     // 音量のオートメーションの値にも。負は静的な値の印 `REST` なので付いてくる
     let gain = (total.0 / total.1).powf(0.25) as f32;
+    scale_volume(t, &mut b.clips, gain, "_len");
+}
+
+/// トラックの音量を、音量のオートメーションの値ごと `gain` 倍する (`suffix` は書き直した clip の名前の後ろに付ける)
+pub(super) fn scale_volume(
+    t: &mut Track,
+    clips: &mut BTreeMap<String, Clip>,
+    gain: f32,
+    suffix: &str,
+) {
     t.volume *= gain;
     for c in &mut t.clips {
         if c.param.as_deref() == Some("volume") {
-            let mut clip = b.clips[&c.clip].clone();
+            let mut clip = clips[&c.clip].clone();
             for x in clip.env.iter_mut().flat_map(|e| &mut e.0) {
                 if x.1 > 0.0 {
                     x.1 *= gain;
                 }
             }
-            c.clip += "_len";
-            b.clips.insert(c.clip.clone(), clip);
+            c.clip += suffix;
+            clips.insert(c.clip.clone(), clip);
         }
     }
 }

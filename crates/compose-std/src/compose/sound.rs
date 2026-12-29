@@ -2691,12 +2691,17 @@ const SUNG: [&[&str]; 3] = [&["lead", "riff", "lead_alt"], &["keys"], &["vox"]];
 /// `track` にノートのある小節。ビルドのロール (直前の主旋律の断片の反復、stats::is_roll) は数えない (ビルドは vox の
 /// ロングトーンが主役)
 fn bars_of(b: &Builder, track: &str) -> BTreeSet<u32> {
+    note_bars(b, track, false)
+}
+
+/// `track` にノートのある小節。`rolls` ならビルドのロールも数える
+fn note_bars(b: &Builder, track: &str, rolls: bool) -> BTreeSet<u32> {
     let mut bars = BTreeSet::new();
     for t in b.tracks.iter().filter(|t| t.name == track) {
         for pl in t
             .clips
             .iter()
-            .filter(|c| c.param.is_none() && !super::stats::is_roll(&c.clip))
+            .filter(|c| c.param.is_none() && (rolls || !super::stats::is_roll(&c.clip)))
         {
             let n = (pl.loops as f64 * b.clips[&pl.clip].body_len() / 4.0).ceil() as u32;
             bars.extend(pl.at.bar..pl.at.bar + n.max(1));
@@ -2873,17 +2878,89 @@ pub fn gain_bars(b: &mut Builder, track: &str, from: u32, to: u32, gain: f32) {
 // ステレオの配置 (docs/sound_design.md「ステレオの広がり」)
 // ---------------------------------------------------------------------------
 
-/// パンとステレオ幅をジャンルの型で決める。作曲の最後に呼ぶ (別の乱数系列 "stereo" で左右の入れ替えだけ引く)。
-/// 中央: キック・ベース・スネア / クラップ・主旋律 (低域はモノラルのまま)。大きく振る: ハット・シェイカー・
-/// パーカッション (50〜85%)、掛け合いの上物 (lead2 と keys / ギター 2 本 / ピアノとストリングスを逆の側に
-/// 45〜65%)。パッド・コードは幅を広く、変わり目の FX はオートパンで左右に流す。チップチューンはハードパン寄り
-/// (L / C / R)。マスターの幅はドロップで広げる
-pub fn stereo(b: &mut Builder, p: &Plan) {
-    let s = if Rng::new(p.seed, "stereo").chance(0.5) {
+/// 左右の組 (トラック名, パン, 逆の側に相手のいない区間のパン)。+ と − が逆の側で、全体の左右は曲ごとに入れ替わる ([`place`])。
+/// 1 つ目の表が打楽器、2 つ目が上物で、相手は同じ表の中で探す。出入りの速い短い音ほど大きく、長く鳴る和音は控えめ。
+/// ±1.0 (片耳だけ) にはしない
+const SIDES: [&[(&str, f32, f32)]; 2] = [
+    &[
+        ("hat", 0.75, 0.55),
+        ("rim", 0.6, 0.4),
+        ("ohat", -0.75, -0.5),
+        ("shaker", -0.9, -0.7),
+        ("ride", -0.6, -0.3),
+        ("crash", -0.5, -0.15),
+    ],
+    &[
+        ("lead2", 0.8, 0.6),
+        ("lead_oct", 0.45, 0.2),
+        ("arp", 0.6, 0.35),
+        ("stab_loop", 0.6, 0.25),
+        ("stab_loop_up", 0.75, 0.6),
+        ("stab_pluck", 0.75, 0.5),
+        ("stab", 0.6, 0.3),
+        ("sparkle", 0.75, 0.4),
+        ("zap", 0.8, 0.6),
+        ("gtr2", 0.8, 0.65),
+        ("ep", 0.6, 0.45),
+        ("pno", 0.6, 0.45),
+        ("pad2", 0.5, 0.2),
+        ("keys", -0.6, -0.6),
+        ("lead_dbl", -0.45, -0.2),
+        ("orch", -0.75, -0.55),
+        ("chords", -0.5, -0.2),
+        ("stab_growl", -0.55, -0.35),
+        ("gtr", -0.8, -0.65),
+        ("gtr_lead", -0.6, -0.4),
+        ("str", -0.65, -0.5),
+        ("rave", -0.6, -0.3),
+        ("drip", -0.7, -0.5),
+        ("siren", -0.6, -0.4),
+        ("acid_echo", -0.5, -0.3),
+    ],
+];
+
+/// [`SIDES`] より控えめにするもの (ジャンル, トラック名, パンの大きさの上限): 主にその曲の主役の和音・リフ
+const SIDES_MAX: &[(&str, &str, f32)] = &[
+    // 高域の少ないジャンル。大きく振ると、モノラルで聞いたときの明るさが足りなくなる
+    ("nu-disco", "hat", 0.6),
+    ("nu-disco", "ohat", 0.6),
+    // キットの組み合わせのピークに余裕が無い (`drum_var_combos`) ので、ハットは相手なしの値のまま
+    ("deep-house", "hat", 0.55),
+    ("deep-house", "ohat", 0.5),
+    // ドロップは和音が旋律を担う
+    ("future-bass", "chords", 0.2),
+    // 主役は和音のループのチョップ
+    ("french-house", "chords", 0.2),
+    // ハーフタイムで長く鳴る大きい和音
+    ("trap", "chords", 0.2),
+    // ドロップを押すスタブのリフ
+    ("peak-time", "stab_loop", 0.25),
+    ("minimal-techno", "stab_loop", 0.4),
+    // 主役はピアノのリフ
+    ("piano-house", "stab_loop", 0.0),
+    // ドロップのモチーフ・ミッドベースの芯。左右には重ね (`stab_loop_up`、`stab_growl` ↔ `stab_pluck`) を置く
+    ("big-room", "stab_loop", 0.0),
+    ("electro-house", "stab_loop", 0.0),
+];
+
+/// 主旋律のトラック (鍵盤以外)。鳴っていない区間は鍵盤やスタブ・和音が主役になる
+const TUNES: [&str; 6] = ["lead", "riff", "lead_alt", "sax", "screech", "acid_main"];
+
+/// 曲ごとの左右の入れ替え (±1)
+fn side(seed: u64) -> f32 {
+    if Rng::new(seed, "stereo").chance(0.5) {
         1.0
     } else {
         -1.0
-    };
+    }
+}
+
+/// ステレオ幅と動きのあるパン、チップチューンの配置 (L / C / R)、マスターの幅。音作りの後に呼ぶ (別の乱数系列 "stereo" で
+/// 左右の入れ替えだけ引く)。固定のパンは、トラックと配置が出そろってから [`place`] で決める。
+/// 中央: キック・ベース・スネア / クラップ・主旋律 (低域はモノラルのまま)。パーカッション・アルペジオは 1 音ごとに左右へ、
+/// パッド・コードは幅を広く、変わり目の FX はオートパンで左右に流す。マスターの幅はドロップで広げる
+pub fn stereo(b: &mut Builder, p: &Plan) {
+    let s = side(p.seed);
     let chip = p.genre.family == Family::Chip;
     // 掛け合いの相手がいないギター (big room のパワーコード) は左右逆相のコーラスで左右に重ねる (ダブリング風。
     // Haas はモノラルで櫛形になるので使わない)
@@ -2897,89 +2974,53 @@ pub fn stereo(b: &mut Builder, p: &Plan) {
             Some(x) => x.amount = x.amount.max(w),
             None => fx.push(fx!(Width { amount: w })),
         };
-        let pan = match t.name.as_str() {
-            "lead" | "tri" => Some(0.0),
-            "pulse2" if chip => Some(0.8 * s),
+        match t.name.as_str() {
+            "lead" | "tri" => t.pan = 0.0,
+            "pulse2" if chip => t.pan = 0.8 * s,
             "arp" if chip => {
                 fx.retain(|f| !matches!(f, FxSpec::Notepan(_)));
-                Some(-0.8 * s)
+                t.pan = -0.8 * s;
             }
-            "hat" => Some(if chip { -0.5 * s } else { 0.55 * s }),
-            "ohat" => Some(-0.5 * s),
-            "shaker" => Some(-0.7 * s),
-            "lead2" => Some(0.6 * s),
-            "keys" | "orch" => Some(-0.55 * s),
-            "gtr" if lone_gtr => {
-                fx.push(fx!(Chorus {
-                    mix: 0.5,
-                    phase: 0.5
-                }));
-                Some(0.3 * s)
-            }
-            "gtr" => Some(-0.65 * s),
-            "gtr2" => Some(0.65 * s),
-            "gtr_lead" => Some(-0.4 * s),
-            "ep" | "pno" => Some(0.45 * s),
-            "str" => {
-                widen(1.5);
-                Some(-0.5 * s)
-            }
-            "chords" => {
-                widen(1.6);
-                Some(-0.2 * s)
-            }
-            "pad" | "pad2" | "vox" => {
-                widen(1.7);
-                None
-            }
-            "riser" | "downlift" | "uplift" | "fall" | "rev_crash" | "impact" | "chime_up"
+            "hat" if chip => t.pan = -0.5 * s,
+            "ohat" if chip => t.pan = -0.5 * s,
+            "gtr" if lone_gtr => fx.push(fx!(Chorus {
+                mix: 0.5,
+                phase: 0.5
+            })),
+            "str" => widen(1.5),
+            "chords" => widen(1.6),
+            "pad" | "pad2" | "vox" => widen(1.7),
+            // インパクトは低い音なので動かさない
+            "riser" | "downlift" | "uplift" | "fall" | "rev_crash" | "rev_clap" | "chime_up"
             | "chime_down" | "riser_short" | "fall_short" => {
                 // 2 小節で左右を 1 往復 (拍に同期)
                 fx.push(fx!(Autopan {
                     period: 8.0,
-                    depth: 0.6
+                    depth: 0.7
                 }));
-                None
             }
-            _ => None,
-        };
+            _ => {}
+        }
         let deep = match t.name.as_str() {
-            "perc" => 0.85,
-            "arp" => 0.7,
-            "pizz" => 0.6,
+            "perc" | "arp" | "bongo" => 0.85,
+            "pizz" => 0.8,
+            "toms" => TOMS_PAN,
             _ => 0.0,
         };
+        let mut always_wide = false;
         for f in fx.iter_mut() {
             if let FxSpec::Notepan(n) = f {
                 n.depth = n.depth.max(deep);
+                // パーカッションは 1 音ごとに左右交互 (ランダムは中央の近くに来る音が多く、振れが小さく聞こえる)
+                if t.name == "perc" && n.mode != crate::fx::NotepanMode::Alternate {
+                    always_wide = true;
+                    n.mode = crate::fx::NotepanMode::Alternate;
+                }
             }
         }
-        if let Some(x) = pan {
-            t.pan = x;
-        }
-    }
-    // ブレイク・落ちサビ (鍵盤が主題で、左右の相手がいない) は鍵盤を中央に寄せる。導入・アウトロのドラムを抜いた行
-    // (`GenreDef::setup_follow`。issue #8) も同じ
-    let end = p.secs.last().map_or(0, |x| x.end());
-    let drumless = |x: &super::Sec| {
-        p.genre.setup_follow
-            && super::form::plays_of(p, x).is_some_and(|r| !r.contains(&super::form::Role::Kick))
-    };
-    // ノートの無い keys (finish で消える) にオートメーションを置くと残ってしまう
-    let keys = b
-        .tracks
-        .iter()
-        .any(|t| t.name == "keys" && t.clips.iter().any(|c| c.param.is_none()));
-    for sec in p
-        .secs
-        .iter()
-        .filter(|x| matches!(x.part, super::Part::Quiet | super::Part::Break) || drumless(x))
-    {
-        if keys {
-            b.hold("keys", "pan", sec.at, 0.0);
-            if sec.end() < end {
-                b.hold("keys", "pan", sec.end(), -0.55 * s);
-            }
+        if always_wide {
+            // どの音も大きく振れて、反対の側が下がった分 (ランダムの平均との差、2 dB) を補う
+            bass_len::scale_volume(t, &mut b.clips, 1.26, "_pan");
         }
     }
     // マスターの幅: ドロップで広げ、ヴァース・ビルド・ブレイクは少し狭める (セットアップ・イントロ・アウトロはそのまま)
@@ -3001,6 +3042,135 @@ pub fn stereo(b: &mut Builder, p: &Plan) {
             param: Some("fx.width.amount".into()),
             ahead: 0.0,
         });
+    }
+}
+
+/// タムの 1 音ごとのパンの深さ (低めの音なので打楽器の中では控えめ)
+const TOMS_PAN: f32 = 0.6;
+
+/// 固定のパン ([`SIDES`])。`Hooks::mixed` の後 (トラックと配置が出そろってから) に呼ぶ。チップチューンは [`stereo`] の配置のまま。
+/// パンはセクションごとに決め、変わる所だけオートメーションを置く:
+/// - 逆の側の相手がその区間の半分以上で鳴っていなければ、控えめな方の値
+/// - ブレイク・落ちサビ・キックの無い区間と、主旋律 ([`TUNES`]) の鳴らないビルドの鍵盤は中央 (主題を 1 人で弾く大きな音で、左右の相手がいない)
+/// - 主旋律も鍵盤も歌も無い区間の和音・スタブは、その区間の主役なので控えめな方の値
+pub fn place(b: &mut Builder, p: &Plan) {
+    use super::Part;
+    if p.genre.family == Family::Chip {
+        return;
+    }
+    let s = side(p.seed);
+    // 後から作るタム (フィル) も 1 音ごとに左右へ
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "toms")
+        && !t.fx.iter().any(|f| matches!(f, FxSpec::Notepan(_)))
+    {
+        t.fx.push(fx!(Notepan { depth: TOMS_PAN }));
+    }
+    let lone_gtr = !b.has("gtr2");
+    // 鳴る小節 (ビルドのロールも数える)
+    let bars: std::collections::BTreeMap<String, BTreeSet<u32>> = b
+        .tracks
+        .iter()
+        .map(|t| (t.name.clone(), note_bars(b, &t.name, true)))
+        .collect();
+    let most = |name: &str, x: &super::Sec| {
+        bars.get(name)
+            .is_some_and(|v| v.range(x.at..x.end()).count() * 2 >= x.bars as usize)
+    };
+    let cap = |name: &str| {
+        SIDES_MAX
+            .iter()
+            .find(|x| x.0 == p.genre.id.as_str() && x.1 == name)
+            .map_or(1.0, |x| x.2)
+    };
+    // 1 音ごとに左右へ動くアルペジオには固定のパンを重ねず、相手にも数えない
+    let arp_moves = b
+        .tracks
+        .iter()
+        .any(|t| t.name == "arp" && t.fx.iter().any(|f| matches!(f, FxSpec::Notepan(_))));
+    let fixed = |name: &str| !(name == "arp" && arp_moves) && cap(name) > 0.0;
+    // パンは反対の側を下げるだけなので、振るほど小さくなる。その大きさ (左右のエネルギーの合計と、モノラルの和の中間)
+    let level = |x: f32| {
+        let far = 1.0 - x.abs();
+        ((1.0 + far * far).sqrt() * (1.0 + far)).sqrt()
+    };
+    // (トラック名, パン, 音量の補い, 区間ごとの切り替え)
+    let mut lanes = vec![];
+    for t in &b.tracks {
+        // ギャップに残す 1 音 (`gap_<元のトラック>`) は元のトラックと同じ場所
+        let name = t.name.strip_prefix("gap_").unwrap_or(&t.name);
+        let Some((group, &(_, pan, alone))) = SIDES
+            .iter()
+            .find_map(|g| Some((g, g.iter().find(|x| x.0 == name)?)))
+        else {
+            continue;
+        };
+        if name == "arp" && arp_moves {
+            continue;
+        }
+        let (pan, alone) = if name == "gtr" && lone_gtr {
+            (0.6, 0.4)
+        } else {
+            (pan, alone)
+        };
+        let max = cap(name);
+        // `+ 0.0` は -0 を 0 に
+        let at = |x: f32| x.clamp(-max, max) * s + 0.0;
+        let want: Vec<(u32, Option<f32>)> = p
+            .secs
+            .iter()
+            .map(|x| {
+                if bars[&t.name].range(x.at..x.end()).next().is_none() {
+                    return (x.at, None);
+                }
+                let tune = TUNES.iter().any(|n| most(n, x));
+                let solo = matches!(x.part, Part::Quiet | Part::Break)
+                    || !most("kick", x)
+                    || x.part == Part::Build && !tune;
+                let main = !tune && !most("keys", x) && !most("vox", x);
+                let v = if name == "keys" && solo {
+                    0.0
+                } else if matches!(name, "chords" | "stab_loop") && main
+                    || !group.iter().any(|o| {
+                        o.1 * pan < 0.0 && fixed(o.0) && most(o.0, x) && !(o.0 == "keys" && solo)
+                    })
+                {
+                    at(alone)
+                } else {
+                    at(pan)
+                };
+                (x.at, Some(v))
+            })
+            .collect();
+        // 鳴る区間がどれも同じ値なら固定のパンだけ
+        let mut vals = want.iter().filter_map(|x| x.1);
+        let first = vals.next().unwrap_or(at(pan));
+        let home = if vals.all(|v| v == first) {
+            first
+        } else {
+            at(pan)
+        };
+        let mut now = home;
+        let mut lane = vec![];
+        for (bar, v) in want {
+            let v = v.unwrap_or(home);
+            // いつもと違う場所の区間は、続いていても頭ごとに置く
+            if v != now || v != home {
+                lane.push((bar, v));
+                now = v;
+            }
+        }
+        // 大きく振っても、控えめな方の値のときの大きさを保つ
+        lanes.push((t.name.clone(), home, level(at(alone)) / level(home), lane));
+    }
+    for (name, home, gain, lane) in lanes {
+        let t = b.tracks.iter_mut().find(|t| t.name == name).unwrap();
+        t.pan = home;
+        if gain > 1.0 {
+            bass_len::scale_volume(t, &mut b.clips, gain, "_pan");
+        }
+        for (bar, v) in lane {
+            b.hold(&name, "pan", bar, v);
+        }
     }
 }
 

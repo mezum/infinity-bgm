@@ -900,17 +900,9 @@ fn build(b: &mut Builder, p: &Plan, s: &Sec) {
 }
 
 /// リフのカットオフのゆっくりした動き (展開の主): ドロップは閉じ気味から開き、ヴァースは少し開いて戻らない程度、
-/// ほかのセクション (セットアップを含む) は固定。パーカッション・オープンハットを左右に振る (`Hooks::mixed`)
+/// ほかのセクション (セットアップを含む) は固定 (`Hooks::mixed`)
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_loop(b, p);
-    // 打楽器を左右に少し振って広がりを作る (パッドを外したぶん。左右の釣り合いは保つ)
-    for t in b.tracks.iter_mut() {
-        match t.name.as_str() {
-            "perc" => t.pan = 0.45,
-            "ohat" => t.pan = -0.35,
-            _ => {}
-        }
-    }
     for s in &p.secs {
         let (a, n) = (s.at, s.bars);
         match s.part {
