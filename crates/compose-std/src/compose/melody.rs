@@ -445,7 +445,7 @@ const ARCS: &[(Contour, f64)] = &[
 // リズム
 // ---------------------------------------------------------------------------
 
-fn parse_cell(s: &str, at: i32, from: i32) -> Vec<Note> {
+pub(super) fn parse_cell(s: &str, at: i32, from: i32) -> Vec<Note> {
     let mut v: Vec<Note> = vec![];
     let mut sounding = false;
     for (i, c) in s.bytes().enumerate().skip((from / S16) as usize) {

@@ -1141,8 +1141,181 @@ pub(super) fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
                 t += l * S16;
             }
         }
-        mt.notes = out;
+        mt.notes = if name == "vox" {
+            verse_riff(p, h, &notes, out)
+        } else {
+            out
+        };
     }
+}
+
+/// B メロの刻みの型 (2 小節): 表拍の 8 分を主に、16 分を少し混ぜて休符で区切る (docs/genres/eurobeat.md 15 章)。
+/// 前半 4 小節の型と、詰めた後半の型
+const B_CELLS: [(&str, &str); 4] = [
+    (
+        "x.x.x...x.x.xx..x.x.x...x.x.x...",
+        "x.x.xx..x.x.xx..x.x.xx..x.x.x...",
+    ),
+    (
+        "x.xxx...x.x.x...x.xxx...x...x...",
+        "x.xxx.x.x.x.x...x.xxx.x.x...x...",
+    ),
+    (
+        "x...x.x.x.xxx...x...x.x.x.x.....",
+        "x.x.x.x.x.xxx...x.x.x.x.x.xx....",
+    ),
+    (
+        "x.x...xxx.x.x...x.x...xxx.x.....",
+        "x.x.x.xxx.x.x...x.x.x.xxx.x.....",
+    ),
+];
+/// B メロの最後の小節: 刻んでから伸ばし、サビのアウフタクトの場所を空ける
+const B_LAST: &str = "x.xxx-------....";
+
+/// ユーロビートの A メロ・B メロ (`vox`) を、リフのような短い刻みにする (docs/genres/eurobeat.md 15 章)。伸ばすのは 8 小節の
+/// 最後の音だけ。`line` は刻む前、`chopped` は `chop_euro` の後の音。
+/// - A メロ: 刻んだ線の音を 16 分 (拍の頭は 8 分) で切り、伸ばしていた所には食いの音を足す。4 小節目の終わりは休符にする
+/// - B メロ: 上がっていく骨格 (`pre_chorus`) はそのままに、その高さと下の構成音を [`B_CELLS`] の型で刻む
+fn verse_riff(p: &Plan, h: &Harm, line: &[Note], chopped: Vec<Note>) -> Vec<Note> {
+    let mut rng = Rng::new(mixed_seed(p.genre, p.seed), "euro-verse");
+    let (cell, shapes) = (*rng.pick(&B_CELLS), [rng.below(3), rng.below(3)]);
+    let pickup = |n: &Note| n.role == melody::Role::Pickup;
+    let sec = |t: i32| {
+        (p.secs.iter().filter(|s| matches!(s.part, AMelo | BMelo)))
+            .find(|s| (s.t()..s.t() + s.bars as i32 * BAR).contains(&t))
+    };
+    // `from` から下へ `k` 番目の構成音。`floor` より下になるなら、上へ `k` 番目
+    let near = |t: i32, from: i32, k: usize, floor: i32| {
+        let nth = |d: i32| {
+            (1..=9)
+                .map(|x| from + d * x)
+                .filter(|&x| x >= floor && h.is_ct(t, x))
+                .nth(k)
+        };
+        nth(-1).or_else(|| nth(1)).unwrap_or(from)
+    };
+    let hit = |t: i32, len: i32, step: i32, n: &Note| Note {
+        start: t,
+        len,
+        step,
+        acc: h.alt(t, step),
+        role: melody::Role::Chord,
+        ..*n
+    };
+    let mut out: Vec<Note> = (chopped.iter())
+        .filter(|n| pickup(n) || sec(n.start).is_none())
+        .copied()
+        .collect();
+    for s in (p.secs.iter()).filter(|s| matches!(s.part, AMelo | BMelo)) {
+        let (a, e) = (s.t(), s.t() + s.bars as i32 * BAR);
+        let within = |v: &[Note]| -> Vec<Note> {
+            (v.iter().filter(|n| !pickup(n) && (a..e).contains(&n.start)))
+                .copied()
+                .collect()
+        };
+        if s.part == AMelo {
+            let v = within(&chopped);
+            let steps = || v.iter().map(|n| n.step);
+            let (lo, hi) = (steps().min().unwrap_or(0), steps().max().unwrap_or(0));
+            for (i, n) in v.iter().enumerate() {
+                let Some(x) = v.get(i + 1) else {
+                    out.push(*n);
+                    continue;
+                };
+                let cut = |t: i32| if t % (4 * S16) == 0 { 2 * S16 } else { S16 };
+                out.push(Note {
+                    len: n.len.min(cut(n.start)),
+                    ..*n
+                });
+                // 4 小節目の終わりは休む
+                if (n.start - a) / (4 * BAR) != (x.start - a) / (4 * BAR) {
+                    continue;
+                }
+                let mut prev = n.step;
+                for t in (n.start + 3 * S16..=x.start - S16).step_by(3 * S16 as usize) {
+                    if n.len < 4 * S16 || t >= n.end() {
+                        break;
+                    }
+                    // 次の音へ寄る構成音 (前後の音と違う高さで、元の線の音域の中)
+                    let Some(step) = [1, -1, 2, -2, 3, -3]
+                        .into_iter()
+                        .map(|d| prev + if x.step < prev { -d } else { d })
+                        .find(|&c| c != x.step && (lo..=hi).contains(&c) && h.is_ct(t, c))
+                    else {
+                        continue;
+                    };
+                    out.push(hit(t, S16, step, n));
+                    prev = step;
+                }
+            }
+            continue;
+        }
+        let v = within(line);
+        if v.is_empty() {
+            continue;
+        }
+        // 骨格の最低音から 2 段下まで (低い音へ離れすぎると、サビの弱起までの音域が広がる)
+        let floor = v.iter().map(|n| n.step).min().unwrap_or(0) - 2;
+        let below = |t: i32, from: i32, k: usize| near(t, from, k, floor);
+        let bars = s.bars as i32;
+        let mut k = 0;
+        let mut owner = usize::MAX;
+        for b in 0..bars {
+            let half = (2 * b / bars) as usize;
+            let row = if b == bars - 1 {
+                B_LAST
+            } else {
+                let x = if half == 0 { cell.0 } else { cell.1 };
+                &x[(b % 2) as usize * 16..][..16]
+            };
+            for n in melody::parse_cell(row, a + b * BAR, 0) {
+                let i = v.partition_point(|x| x.start <= n.start).max(1) - 1;
+                if i != owner {
+                    (owner, k) = (i, 0);
+                }
+                let top = v[i].step;
+                let last = n.len > 2 * S16;
+                let step = match (shapes[half], k % 4) {
+                    _ if last => top,
+                    // 低い音との往復
+                    (0, 0 | 2) => top,
+                    (0, _) => below(n.start, top, 0),
+                    // 下から上がる
+                    (1, k) => [
+                        below(n.start, top, 1),
+                        below(n.start, top, 0),
+                        top,
+                        below(n.start, top, 0),
+                    ][k],
+                    // 下りて戻る
+                    (_, k) => [
+                        top,
+                        below(n.start, top, 0),
+                        below(n.start, top, 1),
+                        below(n.start, top, 0),
+                    ][k],
+                };
+                // 骨格の音が途中で変わったコードから外れたら、下の構成音
+                let step = if h.is_ct(n.start, step) {
+                    step
+                } else {
+                    below(n.start, step, 0)
+                };
+                let on = n.start % (4 * S16) == 0;
+                let len = if last || on { n.len.max(2 * S16) } else { S16 };
+                out.push(hit(n.start, len, step, &v[i]));
+                k += 1;
+            }
+        }
+    }
+    out.sort_by_key(|n| n.start);
+    // 次の音に掛からないように切る
+    for i in 1..out.len() {
+        let t = out[i].start;
+        let n = &mut out[i - 1];
+        n.len = n.len.min(t - n.start);
+    }
+    out
 }
 
 /// 刻んだ打の動き `m` ([`CHOP_CELLS`]) の候補 (元の音からの段, コードトーンに限るか)。`next` は次の音までの段

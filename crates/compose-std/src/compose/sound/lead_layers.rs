@@ -538,17 +538,17 @@ pub const EURO_SABI_VOL: f32 = 0.24;
 // `vox` に使う (`euro_core`)。以前はサビの芯だった (8.7 でサビの太い音と入れ替えた)。芯はどれも中央に寄せる。音量は
 // `LEAD_PHRASE` のソロの RMS を `vox` のチェーンで厚いリードに揃える (`eurobeat_sound_families`)
 
-/// 明るいシンセブラス: saw × 6・片側 12 セント、立ち上がり 35 ms で膨らませ、24 dB/oct のローパスをフィルタの
-/// エンベロープ (+1.8 oct、30 ms で開いて 4.5 kHz 前後へ戻る) で頭に開く
+/// 明るいシンセブラス: saw × 6・片側 12 セント、立ち上がり 10 ms (A・B メロの短い刻みで頭が立つように。docs/genres/eurobeat.md 15 章)、24 dB/oct のローパスをフィルタの
+/// エンベロープ (+1.8 oct、8 ms で開いて 4.5 kHz 前後へ戻る) で頭に開く
 fn euro_brass_core() -> Instrument {
     layer_inst(Preset::EuroBrass, |s| {
         (s.unison, s.detune, s.detune_shape, s.spread) = (6, 0.12, 1.6, 0.3);
         (s.uni_mix, s.uni_taper, s.osc2_level) = (0.6, 1.0, 0.3);
-        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.035, 0.25, 0.85, 0.08);
+        (s.voices, s.attack, s.decay, s.sustain, s.release) = (4, 0.01, 0.25, 0.85, 0.05);
         euro_breath(s);
         let f = &mut s.filter;
         (f.mode, f.cutoff, f.env) = (FilterMode::Lp24, 2500.0, 1.8);
-        (f.attack, f.decay, f.sustain) = (0.03, 0.25, 0.4);
+        (f.attack, f.decay, f.sustain) = (0.008, 0.25, 0.4);
         super::vibrato(s, 5.5, 0.25, 0.2);
     })
 }
@@ -561,12 +561,12 @@ fn euro_fm_core() -> Instrument {
         (f.mode, f.cutoff, f.env, f.decay) = (FilterMode::Lp24, 5000.0, 2.5, 0.08);
     })
 }
-/// ソロのレガート: saw × 4・片側 10 セント + 少しずらした矩形波、モノのグライド 60 ms、ローパス 3.5 kHz、
+/// ソロのレガート: saw × 4・片側 10 セント + 少しずらした矩形波、モノのグライド 20 ms・リリース 40 ms (短い刻みが次の休符に残らない)、ローパス 3.5 kHz、
 /// 遅れて掛かるビブラート (5 Hz ±0.2 半音)
 fn euro_solo_core() -> Instrument {
     layer_inst(Preset::SynthLead, |s| {
         (s.unison, s.detune, s.spread) = (4, 0.1, 0.3);
-        (s.glide, s.attack, s.release) = (0.06, 0.01, 0.12);
+        (s.glide, s.attack, s.release) = (0.02, 0.004, 0.04);
         euro_breath(s);
         (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 3500.0);
         super::vibrato(s, 5.0, 0.25, 0.2);
