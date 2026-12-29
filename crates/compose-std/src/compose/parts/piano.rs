@@ -1,10 +1,10 @@
 //! 物理モデルのピアノ (音源プラグイン `piano`。docs/physical_piano.md) の音色と、曲ごとの差し替え。
 //! 使うジャンル: 静かなブレイクの鍵盤に euphoric・rawstyle・gabber・big-room・j-core・uplifting・happy-hardcore、
 //! ブレイクのアルペジオに melodic-dubstep、鍵盤の全部とドロップの和音の重ねに future-bass、
-//! ミニ・ブレイクの主旋律と和音に piano-house (割合と音量の倍率は各ジャンルのファイル)
+//! ミニ・ブレイクの主旋律と和音に piano-house、エレピの曲のブレイクだけに uk-hardcore・prog-house ([`move_breaks`]) (割合と音量の倍率は各ジャンルのファイル)
 
 use crate::compose::sound::timbre;
-use crate::compose::{Builder, Plan, Rng};
+use crate::compose::{Builder, Draft, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Instrument;
 
@@ -45,4 +45,37 @@ pub fn swap(b: &mut Builder, p: &Plan, track: &str, share: f64, gain: f32) {
     let t = t.expect("差し替える鍵盤のトラック");
     t.inst = physical_piano();
     t.volume *= gain;
+}
+
+/// `keys` のブレイクの音符だけを、`share` の曲で物理モデルのピアノ (トラック `keys_pno`) に移す。ビルドの刻みなどは元の音色のまま。
+/// `Hooks::finish` から呼ぶ (強弱の揺らぎを付けた後なので、ほかのトラックは変わらない)。エフェクト・パンは `keys` の写しで、
+/// 音量に `gain` を掛ける。トラックは最後に足す (ほかの音源の乱数の種を動かさない)
+pub fn move_breaks(s: &mut Draft, p: &Plan, share: f64, gain: f32) {
+    let Some(t) = s.tracks.iter_mut().find(|t| t.name == "keys") else {
+        return;
+    };
+    let brk = |bar: u32| {
+        let mut secs = p.secs.iter().filter(|x| x.part == Part::Break);
+        secs.any(|x| (x.at..x.end()).contains(&bar))
+    };
+    if !chosen(p, "keys", share) {
+        return;
+    }
+    let mut pno = t.clone();
+    pno.clips = t
+        .clips
+        .extract_if(.., |c| c.param.is_none() && brk(c.at.bar))
+        .collect();
+    if pno.clips.is_empty() {
+        return;
+    }
+    // トラックとエフェクトのオートメーションは両方に (音源のパラメータは元の音色だけ)
+    let lane = |x: &str| ["volume", "pan", "input"].contains(&x) || x.starts_with("fx.");
+    let lanes = t.clips.iter();
+    let lanes = lanes.filter(|c| c.param.as_deref().is_some_and(lane));
+    pno.clips.extend(lanes.cloned());
+    pno.name = "keys_pno".into();
+    pno.inst = physical_piano();
+    pno.volume *= gain;
+    s.tracks.push(pno);
 }

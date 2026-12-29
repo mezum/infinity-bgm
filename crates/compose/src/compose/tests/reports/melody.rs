@@ -534,7 +534,7 @@ fn euro_lines_report() {
                 }
             }
         }
-        for track in ["riff", "lead", "vox", "keys"] {
+        for track in ["riff", "lead", "vox", "keys", "keys_pno"] {
             let ev = stats::expand_hits(&s, track);
             let harm = stats::expand_harm(&s, track);
             let under = stats::expand_under(&s, track);

@@ -14,10 +14,12 @@ use super::{
 };
 use crate::compose::chord_turn::{Turn, TurnDef};
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
+use crate::compose::parts::piano;
 use crate::compose::rhythm::{BASS, next_root};
 use crate::compose::sound::{adsr, rave_orch, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Rng, transition};
+use crate::score::Draft;
 use crate::score::Scale::{self, *};
 use crate::score::{Instrument, Placement, Pos};
 use crate::synth::DrumKind;
@@ -319,6 +321,7 @@ pub const DEF: GenreDef = GenreDef {
         share: Some(&crate::compose::sound::space::ShareDef {
             scale: &[
                 ("keys", 0.75, 1.0),
+                ("keys_pno", 0.75, 1.0),
                 ("clap", 0.6, 1.0),
                 ("snare", 0.7, 1.0),
                 ("vox", 0.75, 1.0),
@@ -327,11 +330,12 @@ pub const DEF: GenreDef = GenreDef {
             // 残響ごと沈むパッドも共有に (返りのダッキング)
             pump: 1.5,
             // 主旋律の残響を、鳴っている間は下げて隙間で広げる (17 章の追記)
-            bloom: &["lead", "keys"],
+            bloom: &["lead", "keys", "keys_pno"],
             // ブレイクのパッド・鍵盤の上の空気 (docs/genres/prog-house.md の末尾)
             shimmer: &[
                 ("pad", 0.6, &[crate::compose::Part::Break]),
                 ("keys", 0.4, &[crate::compose::Part::Break]),
+                ("keys_pno", 0.4, &[crate::compose::Part::Break]),
             ],
             ..crate::compose::sound::space::ShareDef::STD
         }),
@@ -376,7 +380,7 @@ pub const DEF: GenreDef = GenreDef {
         rework: None,
         arranged: Some(arranged),
         mixed: None,
-        finish: None,
+        finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
         build: Some(build),
@@ -508,6 +512,12 @@ fn keys() -> Instrument {
         adsr(s, 0.002, 1.6, 0.15, 0.6);
         s.voices = 6;
     })
+}
+
+/// 3 割の曲 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (docs/genres/prog-house.md 22 章)。
+/// 倍率はエレピと同じラウドネスになる値
+fn finish(s: &mut Draft, p: &Plan) {
+    piano::move_breaks(s, p, 0.3, 1.12);
 }
 
 /// ロングトーン: ストリングス

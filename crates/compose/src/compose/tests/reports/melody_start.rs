@@ -97,11 +97,12 @@ fn song(g: Genre, seed: u64) -> Vec<Row> {
             tones: c.2.clone(),
         }
     };
-    let evs: BTreeMap<&str, Vec<stats::Ev>> = ["lead", "vox", "keys", "riff", "stab_loop"]
-        .into_iter()
-        .map(|t| (t, stats::expand(&s, t)))
-        .chain([("arp", stats::expand_chord_mono(&s, "arp"))])
-        .collect();
+    let evs: BTreeMap<&str, Vec<stats::Ev>> =
+        ["lead", "vox", "keys", "keys_pno", "riff", "stab_loop"]
+            .into_iter()
+            .map(|t| (t, stats::expand(&s, t)))
+            .chain([("arp", stats::expand_chord_mono(&s, "arp"))])
+            .collect();
     let raw: Vec<bool> = {
         let i2 = probes.iter().position(|x| x.0 == 2);
         i2.map_or(vec![], |i2| {
@@ -230,7 +231,7 @@ fn song(g: Genre, seed: u64) -> Vec<Row> {
     }
     for (what, parts, tracks) in [
         ("主題2", vec![Riff, ThemeB], vec!["riff", "lead"]),
-        ("ブレイク", vec![Break], vec!["keys", "lead"]),
+        ("ブレイク", vec![Break], vec!["keys", "keys_pno", "lead"]),
         ("歌", vec![Verse, AMelo], vec!["vox"]),
         ("溜め", vec![Build, BMelo, Bridge], vec!["vox"]),
         ("固定リフ", vec![Drop], vec!["stab_loop"]),

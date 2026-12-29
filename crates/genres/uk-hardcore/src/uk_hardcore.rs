@@ -15,13 +15,15 @@ use super::{
 };
 use crate::compose::chord_turn::{Turn, TurnDef};
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
+use crate::compose::parts::piano;
 use crate::compose::parts::rawstyle::hardclip;
 use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
-use crate::score::Follow;
+use crate::score::Draft;
 use crate::score::Scale::{self, *};
+use crate::score::{Follow, Instrument};
 use crate::synth::{DrumKind, DrumKit, Preset, SynthParams, Wave};
 
 pub const DEF: GenreDef = GenreDef {
@@ -330,7 +332,7 @@ pub const DEF: GenreDef = GenreDef {
         rework: None,
         arranged: None,
         mixed: Some(mixed),
-        finish: None,
+        finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
         build: None,
@@ -363,6 +365,18 @@ fn mixed(b: &mut Builder, _: &Plan) {
         high: 10.0,
         high_freq: 2000.0
     }));
+}
+
+/// FM のピアノの曲の半分 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (docs/genres/uk-hardcore.md 20 章)。
+/// 倍率は元の音色と同じラウドネスになる値
+fn finish(s: &mut Draft, p: &Plan) {
+    let keys = s.tracks.iter().find(|t| t.name == "keys");
+    let gain = match keys.map(|t| &t.inst) {
+        Some(Instrument::Synth(x)) if x.preset == Some(Preset::FmEpiano) => 1.2,
+        Some(Instrument::Synth(x)) if x.preset == Some(Preset::FmBell) => 1.05,
+        _ => return,
+    };
+    piano::move_breaks(s, p, 0.5, gain);
 }
 
 /// 主旋律: スーパーソーのアンセム (1 小節 3〜6 音、4 分・2 分の長めの音が多い、上向きの弧)。
@@ -782,11 +796,13 @@ const SHARE: crate::compose::sound::space::ShareDef = crate::compose::sound::spa
         ("snare", 0.74, 1.0),
         ("lead", 0.75, 1.0),
         ("keys", 0.65, 1.0),
+        ("keys_pno", 0.65, 1.0),
     ],
     own: &[("pad", "reverb")],
     // ブレイクの鍵盤と、ブレイク + ビルドの歌メロ (歌はビルドで戻る) の上の空気 (docs/genres/uk-hardcore.md の末尾)
     shimmer: &[
         ("keys", 0.4, &[crate::compose::Part::Break]),
+        ("keys_pno", 0.4, &[crate::compose::Part::Break]),
         (
             "vox",
             0.4,

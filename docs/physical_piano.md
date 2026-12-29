@@ -42,6 +42,8 @@ cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.
 | future-bass | `keys` | FM の鍵盤・`deep_keys`・`soft_piano` | 全曲 (ビルドのロールだけリリースを切る) |
 | future-bass | `pno` (足したトラック) | — | 5 割。ドロップの和音に、リリースを切って薄く重ねる |
 | piano-house | `keys`・`pno` (足したトラック) | ミニ・ブレイクの主旋律と和音 (音色は問わない) | 和音がリリースカットでない曲の 5 割 |
+| uk-hardcore | `keys_pno` (足したトラック) | ブレイクの主題が FM のピアノ (`fm_epiano`・`fm_bell`) の曲 | そのうち 5 割。ブレイクだけ |
+| prog-house | `keys_pno` (足したトラック) | ブレイクの主題 (`rhodes`) | 3 割。ブレイクだけ |
 
 - future-bass の作りは [genres/future-bass.md](genres/future-bass.md) 29 章。リリースは音源の `damper` で切る (`parts::piano::CUT` = 200 /s。既定の 40 では音は前と 1 ビットも変わらない)。
   切ると弦だけでなく響板も同じ速さで止める (響板が残ると、切った後も低い余韻が続く)。指数の減衰なので切れ際に段差が無い (検査 `damper_cuts_without_click`)。
@@ -50,6 +52,8 @@ cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.
 - 選ぶ乱数は専用の系列 (`piano:<ジャンル>:<トラック>`、`parts/piano.rs`)。選ばれない曲は何も変わらず、選ばれた曲も鍵盤のほかのトラックは変わらない (検査 `physical_piano_touches_only_keys`)。
 - 音量は元の音色と同じラウドネスに合わせた (`timbre_gain_report`、検査 `timbre_levels_matched`)。
 - 音程を動かす仕掛け (テープ停止・ステップ LFO) は、この音源には掛からない。
+- uk-hardcore・prog-house は、ビルドの刻みなど短い音はエレピのまま ([genres/uk-hardcore.md](genres/uk-hardcore.md) 20 章、[genres/prog-house.md](genres/prog-house.md) 22 章)。
+- trap は入れていない。鍵盤が鳴るのはイントロの短い予告 (1 音が平均 0.5〜0.7 拍、長くて 1.25 拍) とビルドのロールだけで、伸ばして弾く所が無い (60 曲を数えた)。
 - eurobeat は入れていない。グランドピアノの鍵盤は今の構成では鳴らない (`keys` に置くクリップが無い)。
 
 ## 2. 方式
@@ -213,7 +217,6 @@ cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.
 - 縦振動の音、強く打ったときの弦の非線形、ハンマー・鍵盤・ペダルの機構の音、ハーフペダルは無い。
 - 声を奪うと前の音がぷつりと切れる。
 - C6 から上は暗く、強弱の差も小さい (5.3 の 2)。ユーザーが試聴し、今の音のまま使うと決めた (2026-12-29)。
-- これから入れる所 (ユーザーの決定、2026-12-29): いまエレピのジャンルの一部の曲。
 
 表の作り直し: `cargo test --release -p inst-piano -- --ignored --nocapture`。
 

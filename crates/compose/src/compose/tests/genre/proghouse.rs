@@ -358,6 +358,7 @@ fn proghouse_answers() {
             let p = plan_for(Genre::ProgHouse.def(), seed, &Options::default());
             let i = p.secs.iter().position(|x| x.at == at).unwrap();
             theme += (has("keys")
+                || has("keys_pno")
                 || has("lead")
                 || super::super::common::tpl_cuts(&p, i, form::Role::Lead))
                 as u32;

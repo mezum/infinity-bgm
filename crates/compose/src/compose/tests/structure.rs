@@ -1301,7 +1301,7 @@ fn setup_percussion_and_bass() {
                     // 空いている境界の短いスイープ (transition::space) も小節頭へ向けた吸い込み
                     || name == "riser_short"
                     // 主旋律の層 (lead_oct など) は lead のアウフタクトをそのまま写す
-                    || ((matches!(name, "lead" | "riff" | "keys" | "vox") || name.starts_with("lead_"))
+                    || ((matches!(name, "lead" | "riff" | "keys" | "keys_pno" | "vox") || name.starts_with("lead_"))
                         && ev.iter().all(|&b| b >= 28.0));
                 if !ok {
                     bad.push(format!("{g:?} {seed}: {name} {:?}", &ev[..ev.len().min(4)]));
@@ -2306,7 +2306,10 @@ fn bare_drop_backing_eased() {
             let sung: BTreeSet<u32> = d
                 .tracks
                 .iter()
-                .filter(|t| ["lead", "riff", "lead_alt", "keys", "vox"].contains(&t.name.as_str()))
+                .filter(|t| {
+                    ["lead", "riff", "lead_alt", "keys", "keys_pno", "vox"]
+                        .contains(&t.name.as_str())
+                })
                 .flat_map(bars)
                 .collect();
             for s in d.sections.iter().filter(|s| s.kind == SectionKind::Drop) {
@@ -2389,7 +2392,7 @@ fn drum_fill_variety() {
             let p = plan_for(g.def(), seed, &Options::default());
             let d = generate_draft(g, seed, &Options::default());
             let mut song = BTreeSet::new();
-            let mel: Vec<f64> = ["lead", "riff", "lead_alt", "keys", "vox"]
+            let mel: Vec<f64> = ["lead", "riff", "lead_alt", "keys", "keys_pno", "vox"]
                 .iter()
                 .flat_map(|t| stats::expand(&d, t))
                 .map(|e| e.beat)

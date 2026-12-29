@@ -59,8 +59,9 @@ fn sound_chains() {
                 // バスへの送りで、残響の数は増えない)
                 // piano-house はミニ・ブレイクのピアノ (`keys`・`pno`) の分 2 本 (その間、元の主旋律・和音は休む。docs/genres/piano-house.md
                 // 18 章)
+                // prog-house・uk-hardcore はブレイクの主題を移したピアノ (`keys_pno`) の分 1 本 (その間 `keys` は休む)
                 let max = match g {
-                    Genre::Eurobeat => 8,
+                    Genre::Eurobeat | Genre::ProgHouse | Genre::UkHardcore => 8,
                     Genre::PianoHouse => 9,
                     Genre::FutureBass => 10,
                     _ => 7,
@@ -1796,6 +1797,66 @@ fn physical_piano_touches_only_keys() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// エレピの曲のブレイクだけを物理モデルのピアノにする差し替え (`parts::piano::move_breaks`): `keys_pno` はブレイク (とそこへ入る
+/// アウフタクト) だけで鳴り、その曲のブレイクに `keys` は残らず、ビルドの刻みは元の音色のまま。割合は狙いの ±1 割。
+/// 短い音しか無い trap には入れない
+#[test]
+fn piano_only_in_breaks() {
+    use crate::score::SectionKind as K;
+    use crate::synth::Preset;
+    let mut bad = vec![];
+    for (g, old, share) in [
+        (
+            Genre::UkHardcore,
+            &[Preset::FmEpiano, Preset::FmBell][..],
+            0.5,
+        ),
+        (Genre::ProgHouse, &[Preset::Rhodes][..], 0.3),
+        (Genre::Trap, &[][..], 0.0),
+    ] {
+        let (mut used, mut all) = (0, 0);
+        for seed in 1..=400 {
+            let s = generate_draft(g, seed, &Options::default());
+            let brk = |bar: u32| {
+                let mut secs = s.sections.iter().filter(|x| x.kind == K::Break);
+                secs.any(|x| (x.at..x.at + x.bars).contains(&bar))
+            };
+            // (ブレイクとその前の小節, ほか) の音の数
+            let count = |name: &str| {
+                let ev = stats::expand(&s, name);
+                let bar = |e: &&stats::Ev| (e.beat / 4.0) as u32 + 1;
+                let inside = ev.iter().filter(|e| brk(bar(e))).count();
+                let near = ev.iter().filter(|e| brk(bar(e)) || brk(bar(e) + 1));
+                (inside, ev.len() - near.count())
+            };
+            let roll = |name: &str| stats::expand_roll(&s, name).len();
+            let (keys, pno) = (count("keys"), count("keys_pno"));
+            let epiano = s.tracks.iter().any(|t| {
+                t.name == "keys"
+                    && matches!(&t.inst, Instrument::Synth(x)
+                        if x.preset.is_some_and(|p| old.contains(&p)))
+            });
+            let physical = s.tracks.iter().any(is_piano);
+            all += (epiano && keys.0 + pno.0 > 0) as u32;
+            used += physical as u32;
+            let rolls = (roll("keys"), roll("keys_pno"));
+            if physical
+                && (!epiano || keys.0 > 0 || pno.0 == 0 || pno.1 > 0 || rolls.0 == 0 || rolls.1 > 0)
+            {
+                bad.push(format!(
+                    "{g:?} {seed}: keys {keys:?}、pno {pno:?}、刻み {rolls:?}"
+                ));
+            }
+        }
+        let got = used as f64 / all.max(1) as f64;
+        println!("{g:?}: {used} / {all} 曲 ({got:.2})");
+        if (got - share).abs() > 0.1 || (share > 0.0) != (used > 0) {
+            bad.push(format!("{g:?}: 割合 {got:.2} (狙い {share})"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// 曲のドラムのトラック `track` を変種 `var` に替えて 1 発だけソロで描画したステレオ (チェーン・音量込み、145 BPM)
 /// (トラックが無ければ None)
 pub(super) fn var_hit(s: &Score, track: &str, var: u8) -> Option<Vec<f32>> {
@@ -2911,8 +2972,8 @@ pub(super) fn lead_stack(s: &Score) -> Vec<&'static str> {
 }
 /// 伴奏 (ドラム・ベース・変わり目の FX を除く上物。主役になったトラックは除いて数える)
 pub(super) const ACCOMP: &[&str] = &[
-    "lead", "keys", "vox", "arp", "pizz", "chords", "ep", "str", "pno", "gtr", "gtr2", "pad",
-    "pad2", "pulse2",
+    "lead", "keys", "keys_pno", "vox", "arp", "pizz", "chords", "ep", "str", "pno", "gtr", "gtr2",
+    "pad", "pad2", "pulse2",
     // melodic-dubstep のドロップのスーパーソーの壁 (docs/genres/melodic-dubstep.md 2.2)
     "wall",
 ];

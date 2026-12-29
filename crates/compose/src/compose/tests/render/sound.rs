@@ -896,7 +896,7 @@ fn tape_stop() {
 #[test]
 fn reverb_blooms_in_gaps() {
     use crate::compose::internals::sound::space::{BLOOM, HALL, ShareDef};
-    const NAMES: [&str; 2] = ["lead", "keys"];
+    const NAMES: [&str; 3] = ["lead", "keys", "keys_pno"];
     for g in [Genre::Uplifting, Genre::ProgHouse] {
         if skip_genre(g) {
             continue;

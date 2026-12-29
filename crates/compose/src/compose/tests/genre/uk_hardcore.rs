@@ -333,7 +333,8 @@ fn src_metrics(s: &crate::score::Score) -> Src {
     r.rev_bass = bass.iter().filter(|b| rev.contains(b)).count() as f64 / bass.len().max(1) as f64;
     // ブレイク
     let kick = bars_of("kick");
-    let (keys, pad) = (bars_of("keys"), bars_of("pad"));
+    let (mut keys, pad) = (bars_of("keys"), bars_of("pad"));
+    keys.extend(bars_of("keys_pno"));
     let brk: Vec<_> = s.sections.iter().filter(|x| x.kind == K::Break).collect();
     let bb: u32 = brk.iter().map(|x| x.bars).sum();
     r.breaks = brk.len() as f64;
@@ -592,13 +593,15 @@ fn uk_hardcore_spec() {
         };
         let on = |name: &str, x: &crate::score::Section| on(&s, name, x);
         let brk: Vec<_> = s.sections.iter().filter(|x| x.kind == K::Break).collect();
+        // ブレイクの主題は、物理モデルのピアノ (`keys_pno`) に移した曲がある (20 章)
+        let keys_on = |x: &crate::score::Section| on("keys", x) || on("keys_pno", x);
         let is_piano = matches!(preset("keys"), Some(Preset::FmEpiano | Preset::FmBell));
-        if is_piano && brk.iter().any(|x| on("keys", x)) {
+        if is_piano && brk.iter().any(|x| keys_on(x)) {
             piano += 1;
-            piano_pad += brk.iter().all(|x| !on("keys", x) || on("pad", x)) as u32;
+            piano_pad += brk.iter().all(|x| !keys_on(x) || on("pad", x)) as u32;
         }
         if is_piano {
-            for x in s.sections.iter().filter(|x| on("keys", x)) {
+            for x in s.sections.iter().filter(|x| keys_on(x)) {
                 *piano_secs.entry(format!("{:?}", x.kind)).or_default() += 1;
             }
         }

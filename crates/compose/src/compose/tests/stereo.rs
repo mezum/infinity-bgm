@@ -269,6 +269,7 @@ fn tops_are_panned() {
         // 鍵盤が主題の区間だけ鳴る曲では中央のまま
         "keys",
         "keys_arp",
+        "keys_pno",
         // チップチューンの効果音
         "chip_sweep",
         "chip_fall",
