@@ -95,7 +95,15 @@ pub fn errors() -> &'static [String] {
 }
 
 /// 作曲 (ibgm-compose-std・ジャンルの crate) が名前で引く組み込み (漏れはテスト `compose_uses_lists_all` が見つける)
-const COMPOSE_USES: &[&str] = &["fm4", "hardclip", "ott", "piano", "transient", "wavetable"];
+const COMPOSE_USES: &[&str] = &[
+    "fm4",
+    "hardclip",
+    "ott",
+    "piano",
+    "saturate",
+    "transient",
+    "wavetable",
+];
 
 /// 見つからない組み込みの種類のうち、本体が名前で直接引くもの (譜面の型が前提にしているシンセ・ドラム、型のあるエフェクト 17 種、
 /// 作曲が使うもの)。空でなければ main が止める (無いまま描くと鳴らないかパニックする)。

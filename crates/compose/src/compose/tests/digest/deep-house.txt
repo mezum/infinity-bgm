@@ -1,5 +1,6 @@
 (head) 13b761f6a6057123
-bass 216df6e0621dfd9e
+bass 35fa0103cd4dec93
+bass_sat 41ed82791e988fde
 chime_down f867719b49698661
 chords f1288551a4d03e0d
 clap c18a72e7b907d68e
@@ -9,14 +10,14 @@ echo d983c3492a1732e0
 hat f8c73e5d8c6f4b44
 impact 573fb940de80d8df
 kick 3ef1746cfe2dec47
-lead 3d85c4cea83a95e7
+lead f86aeaba62d622f5
 lead2 24aa75a4e022616f
 lead_alt e1bbad708f409540
 lead_click 860dd670b805571c
 lead_dbl 35bb2ad895ff0761
 lead_oct f70e72ab6da4cceb
 lead_pluck 8a63f5601a2dfbcb
-master 28e089e590646ae2
+master 9892154761c1ada1
 ohat a0f4f6c0f441071b
 pad 0c022b0ce42ed180
 pad2 63c64312cb8c37f0

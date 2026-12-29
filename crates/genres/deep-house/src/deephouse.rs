@@ -781,9 +781,15 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }
 }
 
-/// ベースの種類で変わる曲の大きさを揃える (`Hooks::finish`)
+/// ベースの種類で変わる曲の大きさを揃え、ベースと主旋律を軽く歪ませる (`Hooks::finish`)
 fn finish(s: &mut crate::score::Draft, p: &Plan) {
     s.master.volume *= master_trim(p);
+    // 歪みは並列の 1 段にまとめる (ローリングのベースの薄い Drive は外す)
+    for t in s.tracks.iter_mut().filter(|t| t.name == "bass") {
+        t.fx.retain(|f| !matches!(f, crate::fx::FxSpec::Drive(_)));
+    }
+    crate::compose::sound::saturate::bass(s, 12.0, 1.04);
+    crate::compose::sound::saturate::lead(s);
 }
 
 /// ディープハウス: 暗いパッドを敷いて開いていき、スタブは後半から (8 小節のヴァースは頭から) (`Hooks::verse`)

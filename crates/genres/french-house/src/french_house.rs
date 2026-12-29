@@ -319,6 +319,7 @@ pub const DEF: GenreDef = GenreDef {
         verse: Some(verse),
         drop: Some(drop),
         build: Some(build),
+        finish: Some(finish),
         ..Hooks::NONE
     },
     // 構成は表の雛形 (構成の回答 1 回目「4. French House」。docs/genres/french-house.md 13 章)。ドロップ前の無音は使わない
@@ -408,6 +409,12 @@ fn curve(s: &Sec) -> (f32, f32) {
         Part::Outro => (12000.0, 300.0),
         _ => (OPEN, OPEN),
     }
+}
+
+/// ベースと主旋律を軽く歪ませる (`Hooks::finish`)
+fn finish(s: &mut crate::score::Draft, _: &Plan) {
+    crate::compose::sound::saturate::bass(s, 12.0, 0.95);
+    crate::compose::sound::saturate::lead(s);
 }
 
 /// ギターのカッティングの型 (曲ごとに 1 つ。専用の乱数)
