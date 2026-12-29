@@ -1,7 +1,7 @@
 //! 物理モデルのピアノ (音源プラグイン `piano`。docs/physical_piano.md) の音色と、曲ごとの差し替え。
 //! 使うジャンル: 静かなブレイクの鍵盤に euphoric・rawstyle・gabber・big-room・j-core・uplifting・happy-hardcore、
 //! ブレイクのアルペジオに melodic-dubstep、鍵盤の全部とドロップの和音の重ねに future-bass、
-//! ミニ・ブレイクの主旋律と和音に piano-house、エレピの曲のブレイクだけに uk-hardcore・prog-house ([`move_breaks`]) (割合と音量の倍率は各ジャンルのファイル)
+//! ミニ・ブレイクの主旋律と和音に piano-house、エレピなどの曲のブレイクだけに uk-hardcore・prog-house・uplifting・melodic-dubstep ([`move_breaks`]) (割合と音量の倍率は各ジャンルのファイル)
 
 use crate::compose::sound::timbre;
 use crate::compose::{Builder, Draft, Part, Plan, Rng};
@@ -73,7 +73,18 @@ pub fn move_breaks(s: &mut Draft, p: &Plan, share: f64, gain: f32) {
     let lane = |x: &str| ["volume", "pan", "input"].contains(&x) || x.starts_with("fx.");
     let lanes = t.clips.iter();
     let lanes = lanes.filter(|c| c.param.as_deref().is_some_and(lane));
-    pno.clips.extend(lanes.cloned());
+    for mut c in lanes.cloned() {
+        // `volume` の値はトラックの音量を置き換えるので、こちらにも倍率を掛ける
+        if c.param.as_deref() == Some("volume") {
+            let mut clip = s.clips[&c.clip].clone();
+            for x in clip.env.iter_mut().flat_map(|e| &mut e.0) {
+                x.1 *= gain;
+            }
+            c.clip += "_pno";
+            s.clips.insert(c.clip.clone(), clip);
+        }
+        pno.clips.push(c);
+    }
     pno.name = "keys_pno".into();
     pno.inst = physical_piano();
     pno.volume *= gain;

@@ -166,7 +166,9 @@ fn src_metrics(s: &crate::score::Score) -> Src {
     let drops: Vec<_> = s.sections.iter().filter(real).collect();
     let lead = stats::expand(s, "lead");
     let lead_bars: BTreeSet<u32> = lead.iter().map(|v| bar_of(v.beat)).collect();
-    let keys_bars = bars_of("keys");
+    // 物理モデルのピアノに移したブレイクの主題 (`keys_pno`。docs/genres/uplifting.md 20 章) も鍵盤
+    let mut keys_bars = bars_of("keys");
+    keys_bars.extend(bars_of("keys_pno"));
     let kicks = stats::kick_beats(s);
     let mut kick_bar: BTreeMap<u32, Vec<f64>> = BTreeMap::new();
     for &k in &kicks {

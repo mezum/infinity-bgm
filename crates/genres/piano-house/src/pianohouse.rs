@@ -498,16 +498,16 @@ fn mixed(b: &mut Builder, p: &Plan) {
     build_bass(b, p);
 }
 
-/// ミニ・ブレイクを物理モデルのピアノで弾く曲の割合 (推測)
+/// ミニ・ブレイクを物理モデルのピアノで弾く曲の割合 (推測。和音がリリースカットの曲は全部)
 const SOLO_PIANO: f64 = 0.5;
 
 /// ミニ・ブレイク (雛形の「ピアノソロ」) の主旋律と和音を、普通に伸びる物理モデルのピアノ (`keys`・`pno`) に移す
-/// (docs/genres/piano-house.md 18 章)。音符は変えない。和音がリリースカットの曲は触らない。ピアノ・ブレイクは、ドロップと同じ
+/// (docs/genres/piano-house.md 18 章)。音符は変えない。和音がリリースカットの曲は全部移し (ユーザーの決定)、縮めた音の長さも戻す。ピアノ・ブレイクは、ドロップと同じ
 /// M1 風のピアノのリフを先に聞かせる所なので替えない。トラックは最後に足す (ほかの音源の乱数の種を動かさない)
 fn solo_piano(s: &mut Draft, p: &Plan) {
     let chords = s.tracks.iter().find(|t| t.name == "chords");
     let released = chords.is_some_and(|t| t.fx.iter().any(|f| f.name() == "ott"));
-    if released || !piano::chosen(p, "solo", SOLO_PIANO) {
+    if !released && !piano::chosen(p, "solo", SOLO_PIANO) {
         return;
     }
     // 和音は、ふだんの和音と同じ側に少しだけ寄せる (主旋律と 1 台のピアノに聴こえるように)
@@ -533,6 +533,13 @@ fn solo_piano(s: &mut Draft, p: &Plan) {
         }
         if clips.is_empty() {
             continue;
+        }
+        for c in clips.iter_mut().filter(|c| c.clip.contains("_cut")) {
+            let mut clip = s.clips[&c.clip].clone();
+            if clip.notes.as_mut().is_some_and(cut::close) {
+                c.clip += "_long";
+                s.clips.insert(c.clip.clone(), clip);
+            }
         }
         s.tracks.push(crate::score::Track {
             name: name.into(),

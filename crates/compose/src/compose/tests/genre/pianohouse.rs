@@ -192,12 +192,12 @@ fn pianohouse_source() {
 
 /// ミニ・ブレイクのピアノソロ (docs/genres/piano-house.md 18 章。seed 1〜60): 狙いの割合の曲で、ミニ・ブレイクの主旋律と和音を
 /// 物理モデルのピアノ (`keys`・`pno`) だけが弾き、ほかの区間では鳴らない。リリースは切らず、残響がある。
-/// 和音がリリースカットの曲は替えない。ドロップとピアノ・ブレイクのリフはどの曲も M1 風のピアノのまま
+/// 和音がリリースカットの曲は全部替え、縮めた音も元の長さで伸びる。ドロップとピアノ・ブレイクのリフはどの曲も M1 風のピアノのまま
 #[test]
 fn pianohouse_solo() {
     use crate::score::{Instrument, SectionKind};
     let mut bad = vec![];
-    let (mut used, mut released) = (0, 0);
+    let (mut used, mut released, mut lens) = (0, 0, [vec![], vec![]]);
     for seed in 1..=60 {
         let s = generate(Genre::PianoHouse, seed, &Options::default());
         let track = |n: &str| s.tracks.iter().find(|t| t.name == n);
@@ -213,10 +213,10 @@ fn pianohouse_solo() {
             .filter(|t| is_piano(t))
             .map(|t| t.name.as_str())
             .collect();
-        if pianos.is_empty() {
+        if pianos.is_empty() && !cut {
             continue;
         }
-        used += 1;
+        used += !cut as usize;
         let x = s
             .sections
             .iter()
@@ -235,7 +235,7 @@ fn pianohouse_solo() {
             }
             (inside, outside)
         };
-        if cut || pianos != ["keys", "pno"] {
+        if pianos != ["keys", "pno"] {
             bad.push(format!("{seed}: ピアノ {pianos:?}、和音のカット {cut}"));
             continue;
         }
@@ -250,6 +250,7 @@ fn pianohouse_solo() {
                 bad.push(format!("{seed}: {} の残響・リリース", t.name));
             }
         }
+        lens[cut as usize].extend(stats::expand(&s, "pno").iter().map(|e| e.dur));
         let first = (x.at - 1) as f64 * 4.0;
         for t in ["lead", "lead_alt", "chords"] {
             let ev = stats::expand(&s, t);
@@ -263,6 +264,15 @@ fn pianohouse_solo() {
     }
     println!("ピアノソロ {used} / 60 曲、和音がリリースカットの曲 {released}");
     let share = used as f64 / (60 - released) as f64;
+    let mean = |v: &Vec<f64>| v.iter().sum::<f64>() / v.len() as f64;
+    let len = [mean(&lens[0]), mean(&lens[1])];
+    println!(
+        "和音の長さ (拍): 普通の曲 {:.2}、リリースカットの曲 {:.2}",
+        len[0], len[1]
+    );
+    if len[1] < 0.8 * len[0] {
+        bad.push(format!("リリースカットの曲の和音が短い {len:?}"));
+    }
     if !(0.3..=0.7).contains(&share) {
         bad.push(format!("割合 {share:.2}"));
     }

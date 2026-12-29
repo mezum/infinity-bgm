@@ -111,6 +111,38 @@ pub fn open(seq: &mut NoteSeq) -> bool {
     hit
 }
 
+/// [`open`] で縮めた音を元の長さに戻す (足した休符を音に返す)。もともと休符が続く音は、長さの比が合わないのでそのまま。
+/// 戻した音があれば true
+pub fn close(seq: &mut NoteSeq) -> bool {
+    let mut out: Vec<Token> = vec![];
+    let mut held = 0.0;
+    let mut hit = false;
+    for t in &seq.0 {
+        if let (
+            Token::Rest { dur: rest },
+            Some(Token::Note {
+                dur, tie: false, ..
+            }),
+        ) = (t, out.last_mut())
+        {
+            let keep = ((held + *dur + rest) * KEEP * 16.0).floor() / 16.0 - held;
+            if (keep - *dur).abs() < 1e-9 {
+                *dur += rest;
+                hit = true;
+                continue;
+            }
+        }
+        match (out.last(), t) {
+            (Some(Token::Note { dur, tie: true, .. }), Token::Note { .. }) => held += dur,
+            (_, Token::Note { .. }) => held = 0.0,
+            _ => {}
+        }
+        out.push(t.clone());
+    }
+    seq.0 = out;
+    hit
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -130,5 +162,9 @@ mod tests {
         assert_eq!(len(&s), 8.0);
         let mut again = s.clone();
         assert!(!open(&mut again), "2 回目は変わらない: {s}");
+        assert!(close(&mut s));
+        let whole = NoteSeq::parse("1:2 3:8 .:8 5:4 | 1:4~ 1:2. ").unwrap();
+        assert_eq!(s, whole, "戻すと元のまま");
+        assert!(!close(&mut s));
     }
 }

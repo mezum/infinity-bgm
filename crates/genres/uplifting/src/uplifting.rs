@@ -336,7 +336,7 @@ pub const DEF: GenreDef = GenreDef {
             // パッドは残響ごとキックで沈むので自前 (ユーザーの決定 2026-12-24: ジャンル特有の残響は自前にする)
             own: &[("pad", "reverb")],
             // 主旋律の残響を、鳴っている間は下げて隙間で広げる (18 章の追記)
-            bloom: &["lead", "keys"],
+            bloom: &["lead", "keys", "keys_pno"],
             ..crate::compose::sound::space::ShareDef::STD
         }),
         ..SoundDef::DEFAULT
@@ -500,12 +500,17 @@ const SUB_GAIN: f32 = 0.5;
 /// 分けたサブベースを 6 dB 下げる (`Hooks::finish`)。サブのサイン (音量 0.24) はミッドのベースより 7 dB ほど大きく、ミッドの
 /// ベースは 110 Hz の hp でもほとんど小さくならないので、サブのある曲だけ曲全体の RMS が 1.2〜1.3 dB 大きかった
 /// (曲ごとのばらつきのいちばん大きな原因。docs/loudness_sweep.md)
-fn finish(s: &mut Draft, _: &Plan) {
+fn finish(s: &mut Draft, p: &Plan) {
     if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "sub") {
         t.volume *= SUB_GAIN;
     }
     // 主旋律のまとまりのシンセは内側 4 倍で回す (発振器の折り返しを減らす。15 章)。歪みの 4 倍は付けても外しても折り返しが変わらなかったので付けない (docs/sound_baseline.md「発振器の折り返し」)
     crate::compose::sound::oversample_leads(s);
+    // FM のエレピの曲の 4 割 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (20 章)。`soft_piano` の曲は `instruments` で替える
+    let fm = |t: &crate::score::Track| matches!(&t.inst, Instrument::Synth(x) if t.name == "keys" && x.preset == Some(Preset::FmEpiano));
+    if s.tracks.iter().any(fm) {
+        crate::compose::parts::piano::move_breaks(s, p, 0.4, 1.24);
+    }
 }
 
 /// 音色の型 (`SoundDef::classic`)
