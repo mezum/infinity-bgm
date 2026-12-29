@@ -341,11 +341,15 @@ impl Builder {
     }
 
     pub fn auto(&mut self, track: &str, clip: &str, bar: u32, param: &str) {
+        self.auto_at(track, clip, Pos::bar(bar), param);
+    }
+
+    fn auto_at(&mut self, track: &str, clip: &str, at: Pos, param: &str) {
         self.place(
             track,
             Placement {
                 clip: clip.into(),
-                at: Pos::bar(bar),
+                at,
                 loops: 1,
                 transpose: 0,
                 octave: 0,
@@ -379,9 +383,14 @@ impl Builder {
 
     /// 値を固定する (それまでのスイープの終点を上書きする)。finish で同じ param の次の配置の頭まで伸ばす (extend_holds)
     pub fn hold(&mut self, track: &str, param: &str, bar: u32, v: f32) {
+        self.hold_at(track, param, Pos::bar(bar), v);
+    }
+
+    /// 小節の途中からの [`Builder::hold`]
+    pub fn hold_at(&mut self, track: &str, param: &str, at: Pos, v: f32) {
         // 1 点だけの env は長さ 0 で検証に通らないので 2 点にする
         let c = self.env(&format!("hold_{v}"), &format!("0={v} 1={v}"), false);
-        self.auto(track, &c, bar, param);
+        self.auto_at(track, &c, at, param);
     }
 
     /// `track` の `bar` 小節を覆う 1 小節の clip (`only` のどれか) の配置を割って、その小節だけ `clip` にする。

@@ -25,8 +25,8 @@ use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, REST, Rng, Sec, stats};
 use crate::fx::FxSpec;
-use crate::score::Follow;
 use crate::score::Scale::{self, *};
+use crate::score::{Follow, NoteSeq, Pos, Token};
 use crate::synth::{
     DrumKind, DrumKit, EnvParams, FilterMode, ModDst, ModRoute, ModSrc, Preset, SynthParams,
 };
@@ -922,39 +922,62 @@ fn mixed(b: &mut Builder, p: &Plan) {
     cut_rolls(b);
 }
 
-/// ビルドで鍵盤が主旋律のロールを刻む小節は、ピアノのリリースを切り、音も詰めて隙間を空け、ディレイを止める (ユーザーの依頼 2026-12-29。
-/// docs/genres/future-bass.md 29 章)。ほかの所は普通に伸びる。残響は残す
+/// ロールの打つ間隔が 16 分以下になる最初の打点の (トークンの番号, 頭からの拍)。そこから終わりまでが細かい
+fn fine_from(seq: &NoteSeq) -> Option<(usize, f64)> {
+    let (mut at, mut tied, mut hits) = (0.0, false, vec![]);
+    for (i, t) in seq.0.iter().enumerate() {
+        match t {
+            Token::Note { dur, tie, .. } => {
+                if !tied {
+                    hits.push((i, at));
+                }
+                (at, tied) = (at + dur, *tie);
+            }
+            Token::Rest { dur } => (at, tied) = (at + dur, false),
+            Token::Bar => {}
+        }
+    }
+    let coarse = hits.windows(2).rposition(|w| w[1].1 - w[0].1 > 0.25 + 1e-6);
+    let from = coarse.map_or(0, |i| i + 1);
+    (from + 1 < hits.len()).then(|| hits[from])
+}
+
+/// ビルドで鍵盤が弾く主旋律のロールは、打つ間隔が 16 分以下になった打点から、ピアノのリリースを切り、音も詰めて隙間を空け、
+/// ディレイを止める (ユーザーの決定 2026-12-30。docs/genres/future-bass.md 29 章)。それより粗い所とほかの所は普通に伸びる。残響は残す
 fn cut_rolls(b: &mut Builder) {
     let Some(t) = b.tracks.iter_mut().find(|t| t.name == "keys") else {
         return;
     };
     // 音色の揺らぎ (`sound::chains`) でディレイが外れた曲もある
     let echo = t.fx.iter().any(|f| f.name() == "delay");
-    let mut bars = std::collections::BTreeSet::new();
+    let mut spans = vec![];
     for c in &mut t.clips {
-        if c.param.is_some() || !(stats::is_roll(&c.clip) || stats::is_chop(&c.clip)) {
+        if c.param.is_some() || !stats::is_roll(&c.clip) {
             continue;
         }
         let mut clip = b.clips[&c.clip].clone();
-        let len = (clip.body_len() / 4.0 * c.loops as f64).ceil() as u32;
-        bars.extend(c.at.bar..c.at.bar + len);
-        if clip.notes.as_mut().is_some_and(open) {
-            c.clip += "_cut";
-            b.clips.insert(c.clip.clone(), clip);
-        }
+        let end = c.at.bar + (clip.body_len() / 4.0).ceil() as u32;
+        let Some(seq) = &mut clip.notes else { continue };
+        let Some((i, beat)) = fine_from(seq) else {
+            continue;
+        };
+        let from = Pos {
+            bar: c.at.bar + (beat / 4.0) as u32,
+            beat: 1.0 + beat % 4.0,
+        };
+        spans.push((from, Pos::bar(end)));
+        let mut fine = NoteSeq(seq.0.split_off(i));
+        open(&mut fine);
+        seq.0.append(&mut fine.0);
+        c.clip += "_cut";
+        b.clips.insert(c.clip.clone(), clip);
     }
-    let mut set = |bar, damper, mix| {
-        b.hold("keys", "damper", bar, damper);
-        if echo {
-            b.hold("keys", "fx.delay.mix", bar, mix);
-        }
-    };
-    for &bar in &bars {
-        if !bars.contains(&(bar - 1)) {
-            set(bar, piano::CUT, 0.0);
-        }
-        if !bars.contains(&(bar + 1)) {
-            set(bar + 1, piano::RING, REST);
+    for (from, end) in spans {
+        for (at, damper, mix) in [(from, piano::CUT, 0.0), (end, piano::RING, REST)] {
+            b.hold_at("keys", "damper", at, damper);
+            if echo {
+                b.hold_at("keys", "fx.delay.mix", at, mix);
+            }
         }
     }
 }
@@ -963,7 +986,6 @@ fn cut_rolls(b: &mut Builder) {
 /// (`future_bass_kawaii`) で、アルペジオ・きらきら・lead2・pad2 の鳴る最後の小節に鍵盤が重なると 5 つになる。主題の高さを
 /// 変える (docs/melody_issues_plan.md M4・M6) と主の乱数の進み方が変わり、ブレイクの入りにアウフタクトが付く曲が出た
 fn drop_end_pickups(b: &mut Builder, p: &Plan) {
-    use crate::score::Token;
     let ends: Vec<u32> = p
         .secs
         .iter()

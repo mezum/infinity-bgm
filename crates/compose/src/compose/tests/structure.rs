@@ -181,6 +181,11 @@ fn four_bar_grid() {
                             || (p.clip.starts_with("dub_throw_") && on_grid(at + 4.0))
                             // テープストップ (sound/tape.rs) はドロップの直前の 2 小節の中で始まる
                             || (p.clip.starts_with("tape_")
+                                && (1..=8).any(|i| on_grid(at + i as f64)))
+                            // future-bass のピアノは、ビルドのロールが 16 分に詰まった拍 (最後の 2 小節の中) でリリースを切る
+                            || (g == Genre::FutureBass
+                                && t.name == "keys"
+                                && ["damper", "fx.delay.mix", "send.echo"].contains(&param.as_str())
                                 && (1..=8).any(|i| on_grid(at + i as f64)));
                         if !throw && !p.clip.starts_with("gap_") && !on_grid(at) {
                             bad.push(format!("{id}: {} の {param} が {:?}", t.name, p.at));
