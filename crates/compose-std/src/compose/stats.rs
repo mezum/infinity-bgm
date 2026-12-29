@@ -909,7 +909,12 @@ pub fn clashes(s: &Draft) -> Clashes {
     let mut ev: Vec<(Ev, usize)> = vec![];
     for (ti, t) in s.tracks.iter().enumerate() {
         // pulse2 (チップチューン) はリードの 3 ステップ遅れのエコーを含むので除く (ディレイと同じで、重なりは意図したもの)
-        if matches!(t.inst, Instrument::Synth(_)) && t.volume > 0.0 && t.name != "pulse2" {
+        let pitched = match &t.inst {
+            Instrument::Synth(_) => true,
+            Instrument::Plugin(x) => x.kind.name() == "piano",
+            Instrument::Drum(_) => false,
+        };
+        if pitched && t.volume > 0.0 && t.name != "pulse2" {
             ev.extend(
                 expand(s, &t.name)
                     .into_iter()

@@ -116,6 +116,12 @@ pub fn apply(b: &mut Builder, p: &Plan) {
                 synth(s, role, g, &t.name, &mut r)
             }
             Instrument::Drum(d) => drum(d, role, g, &mut r),
+            // 物理モデルのピアノに揺らす値は無い。グランドピアノと同じ数だけ引いて捨て、チェーンの揺らぎを鍵盤がシンセの曲と
+            // 同じにする (鍵盤の残響の値がずれると、共有の残響の大きさも変わり、ほかのトラックに響く)
+            Instrument::Plugin(x) if x.kind.name() == "piano" => {
+                let mut s = Preset::base(Some(Preset::GrandPiano));
+                synth(&mut s, role, g, &t.name, &mut r)
+            }
             _ => {}
         }
         if role != Role::Kick {

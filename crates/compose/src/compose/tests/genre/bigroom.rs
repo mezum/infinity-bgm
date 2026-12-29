@@ -25,7 +25,8 @@ fn bigroom_sound() {
     for &seed in &seeds {
         let s = generate(Genre::Bigroom, seed, &Options::default());
         big += (synth_name(&s, "lead").as_deref() == Some("BigroomLead")) as usize;
-        piano += (synth_name(&s, "keys").as_deref() == Some("GrandPiano")) as usize;
+        let physical = s.tracks.iter().any(|t| t.name == "keys" && is_piano(t));
+        piano += (physical || synth_name(&s, "keys").as_deref() == Some("GrandPiano")) as usize;
         if seed != seeds[0] {
             continue;
         }

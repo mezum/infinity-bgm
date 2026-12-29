@@ -74,7 +74,7 @@
 | arp | `pluck` | ヴァース後半・ドロップの後半 (Notepan) |
 | pad | `dark_pad` | ヴァース・ブレイクの暗い面 (ドロップでは外す) |
 | chords | `techno_stab` | ブレイク・ヴァースの 1 和音のスタブ `gb_stab` / `gb_stab_off` |
-| keys・vox | `grand_piano`・`choir_pad` | ブレイクの短い主題・ビルドの面 |
+| keys・vox | `grand_piano` (7 割の曲は物理モデルのピアノ `piano`。割合は推測。../physical_piano.md 1.2)・`choir_pad` | ブレイクの短い主題・ビルドの面 |
 
 新しい音源・キットは足していない (crates/core・WASM は触っていない)。
 

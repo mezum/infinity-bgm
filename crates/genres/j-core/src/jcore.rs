@@ -420,6 +420,8 @@ pub use crate::compose::parts::fm::{
     fm_marimba, fm_organ, fm_square_lead, fm_strings,
 };
 
+use crate::compose::parts::piano::{chosen, physical_piano};
+
 /// 音色の候補: (作る関数, 重み, トラックの音量の倍率 (単体の RMS を先頭の候補に揃える))
 pub type Cand = (fn() -> Instrument, f64, f32);
 
@@ -445,8 +447,17 @@ pub const KEYS: &[Cand] = &[
     (fm_epiano, 0.0, 1.0),
     (piano_house, 0.5, 0.566),
     (piano_bright, 0.45, 0.84),
+    // `piano_bright` を引いた曲の [`PHYSICAL`] がこれになる (専用の乱数。`pick_fm`)
+    (physical_piano, 0.0, 0.89),
     (fm_epiano_bright, 0.05, 1.0),
 ];
+
+/// [`KEYS`] の `piano_bright` と、その次の物理モデルのピアノの番号
+const BRIGHT: usize = 2;
+/// `piano_bright` の曲のうち物理モデルのピアノにする割合 (推測。docs/physical_piano.md 1.2)
+const PHYSICAL: f64 = 0.5;
+/// アルペジオ (`keys_arp`) の明るいグランドピアノと物理モデルのピアノ (音量の倍率は [`KEYS`] と別に合わせる)
+const ARP_PIANOS: &[Cand] = &[(piano_bright, 0.0, 1.84), (physical_piano, 0.0, 2.18)];
 
 /// 明るいピアノ (M1 風のハウスピアノ。FM のアタックが強く、すぐ減衰する)
 pub fn piano_house() -> Instrument {
@@ -477,7 +488,11 @@ pub const VOX: &[(Preset, f32)] = &[
 fn pick_fm(p: &Plan, part: &str, cands: &[Cand]) -> (Instrument, f32) {
     let mut r = Rng::new(p.seed, &format!("jcore-fm-{part}"));
     let ws: Vec<(usize, f64)> = cands.iter().enumerate().map(|(i, c)| (i, c.1)).collect();
-    let c = crate::compose::sound::timbre(part, cands, *r.weighted(&ws), |c| c.2);
+    let mut i = *r.weighted(&ws);
+    if part == "keys" && i == BRIGHT && chosen(p, part, PHYSICAL) {
+        i += 1;
+    }
+    let c = crate::compose::sound::timbre(part, cands, i, |c| c.2);
     let mut inst = (c.0)();
     vary_fm(&mut inst, &mut r);
     (inst, c.2)
@@ -763,11 +778,18 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
 
     // ブレイクの後半からビルドの 16 分のピアノのアルペジオ (`break_arp` が置く): 鍵盤と同じ音色 (同じ系列で引く)、コードに付いて
     // スケールの音だけで動く (単音の線なので `chord_scale`。melody_stays_in_scale)。リバーブは足さない (上限 7 本。ディレイだけ)
-    let (inst, gain) = pick_fm(p, "keys", KEYS);
+    let (mut inst, gain) = pick_fm(p, "keys", KEYS);
     // 鍵盤の音量合わせ ([`KEYS`] の倍率) はこのトラックに掛けない (ピアノは合わせる前の倍率のまま)
+    let grand = matches!(&inst, Instrument::Synth(s) if s.preset == Some(Preset::GrandPiano));
+    let physical = matches!(&inst, Instrument::Plugin(x) if x.kind.name() == "piano");
     let gain = match &inst {
         Instrument::Synth(s) if s.preset == Some(Preset::HousePiano) => 0.85,
-        Instrument::Synth(s) if s.preset == Some(Preset::GrandPiano) => 1.84,
+        _ if grand || physical => {
+            let c =
+                crate::compose::sound::timbre("keys_arp", ARP_PIANOS, physical as usize, |c| c.2);
+            inst = (c.0)();
+            c.2
+        }
         _ => gain,
     };
     b.track(

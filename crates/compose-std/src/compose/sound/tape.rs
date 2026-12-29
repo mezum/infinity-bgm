@@ -225,11 +225,17 @@ fn auto(clip: String, at: f64, param: &str) -> Placement {
     }
 }
 
-/// シンセのトラックの音 (タイはまとめる。シンセでなければ空)
+/// シンセと物理モデルのピアノのトラックの音 (タイはまとめる。ほかの音源は空)。ピアノは音程を動かせないので止まらないが、選ぶ場所と
+/// ほかのパートを、鍵盤がシンセの曲と同じにするため数える
 fn sounds(b: &Builder, track: &str) -> Vec<Sound> {
     let mut out: Vec<Sound> = vec![];
     let t = b.tracks.iter().find(|t| t.name == track);
-    let Some(t) = t.filter(|t| matches!(t.inst, Instrument::Synth(_))) else {
+    let pitched = |t: &&crate::score::Track| match &t.inst {
+        Instrument::Synth(_) => true,
+        Instrument::Plugin(x) => x.kind.name() == "piano",
+        Instrument::Drum(_) => false,
+    };
+    let Some(t) = t.filter(pitched) else {
         return out;
     };
     for pl in t.clips.iter().filter(|c| c.param.is_none()) {

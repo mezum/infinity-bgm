@@ -568,6 +568,8 @@ fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     if roll(0.45) {
         let inst = synth(Some(Preset::SoftPiano), |s| adsr(s, 0.001, 4.5, 0.0, 0.5));
         swap_inst(b, "keys", inst, 0.3);
+        // そのうち 5 割は物理モデルのピアノ (割合は推測。docs/physical_piano.md 1.2)
+        crate::compose::parts::piano::swap(b, p, "keys", 0.5, 0.98);
     }
     // ロングトーン (vox) をビブラートの深いストリングスのレガートに
     if roll(0.5) {
