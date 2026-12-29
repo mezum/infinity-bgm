@@ -833,41 +833,82 @@ fn future_bass_kawaii() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// ピアノ (docs/genres/future-bass.md 29 章。seed 1〜60): 鍵盤は、主旋律のロールを弾く小節だけリリースを切り (`damper`)、音の後ろに
-/// 隙間がある。ほかは普通のダンパーで残響がある。約半分の曲で、ドロップの和音にリリースを切ったピアノ (`pno`) が重なる: 打点・長さは
+/// ピアノ (docs/genres/future-bass.md 29 章。seed 1〜60): 鍵盤は、主旋律のロールの打つ間隔が 16 分以下の所だけリリースを
+/// 切り (`damper`)、音の後ろに隙間があり、ディレイが止まる。粗い所とほかは普通のダンパーで残響がある。切り替わりは 1 つのロールに 1 回。約半分の曲で、ドロップの和音にリリースを切ったピアノ (`pno`) が重なる: 打点・長さは
 /// 和音と同じ、高さは和音の上の 3 音まで、ドロップの外では鳴らない
 #[test]
 fn future_bass_piano() {
-    use crate::compose::stats::{expand, is_roll};
+    use crate::compose::stats::{expand, expand_roll};
     use std::collections::{BTreeMap, BTreeSet};
     let mut bad = vec![];
     let (mut layered, mut rolls, mut range) = (0, 0, (127, 0));
+    // ロールの打点の数・隙間の無い音の数 [伸びる, 切る] と、切り替わる (seed, 小節, 拍)
+    let (mut hits, mut long, mut from, mut echoes) = ([0; 2], [0; 2], vec![], [0; 2]);
     for seed in 1..=60 {
         let s = generate(Genre::FutureBass, seed, &Options::default());
         if let Some(t) = s.tracks.iter().find(|t| t.name == "keys") {
-            // 小節頭ごとの damper (値は小節頭で切り替わる)
-            let mut lane = BTreeMap::new();
-            for c in t
-                .clips
-                .iter()
-                .filter(|c| c.param.as_deref() == Some("damper"))
-            {
-                let env = &s.clips[&c.clip].env.as_ref().unwrap().0;
-                lane.insert(c.at.bar, env[0].1);
+            // 切り替わる拍ごとの値
+            let lane = |param: &str| -> Vec<(f64, f32)> {
+                let cs = t.clips.iter().filter(|c| c.param.as_deref() == Some(param));
+                let at =
+                    |c: &crate::score::Placement| (c.at.bar - 1) as f64 * 4.0 + c.at.beat - 1.0;
+                let mut v: Vec<_> = cs
+                    .map(|c| (at(c), s.clips[&c.clip].env.as_ref().unwrap().0[0].1))
+                    .collect();
+                v.sort_by(|a, b| a.0.total_cmp(&b.0));
+                v
+            };
+            // ディレイは、トラックの中か、共有のバスへの送り
+            let sent = |b: &crate::score::Bus| {
+                b.name == "echo" && b.sends.iter().any(|x| x.track == "keys")
+            };
+            let bus = s.buses.iter().any(sent);
+            let echo = bus || t.fx.iter().any(|f| f.name() == "delay");
+            echoes[bus as usize] += echo as usize;
+            let (damper, mix) = (
+                lane("damper"),
+                lane(if bus { "send.echo" } else { "fx.delay.mix" }),
+            );
+            let at = |v: &[(f64, f32)], x: f64| {
+                let v = v.iter().rfind(|p| p.0 <= x + 1e-6);
+                v.map(|p| p.1)
+            };
+            // その拍で切っているか (ダンパーとディレイが揃っていなければ None)
+            let cut = |x: f64| {
+                let d = at(&damper, x).unwrap_or(40.0) > 40.0;
+                let dry = at(&mix, x) == Some(0.0);
+                (!echo || d == dry).then_some(d)
+            };
+            for e in expand(&s, "keys") {
+                if cut(e.beat) != Some(false) {
+                    bad.push(format!("{seed}: 鍵盤の {} 拍目を切っている", e.beat));
+                }
             }
-            for c in t.clips.iter().filter(|c| c.param.is_none()) {
-                let clip = &s.clips[&c.clip];
-                let len = (clip.body_len() / 4.0 * c.loops as f64).ceil() as u32;
-                let roll = is_roll(&c.clip);
-                rolls += roll as usize;
-                for bar in c.at.bar..c.at.bar + len {
-                    let d = lane.range(..=bar).next_back().map_or(40.0, |x| *x.1);
-                    if (d > 40.0) != roll {
-                        bad.push(format!(
-                            "{seed}: 鍵盤の {bar} 小節目 {} のダンパー {d}",
-                            c.clip
-                        ));
-                    }
+            let roll = expand_roll(&s, "keys");
+            rolls += (!roll.is_empty()) as usize;
+            let mut fine = false;
+            for (i, e) in roll.iter().enumerate() {
+                // 最後の打点は前の間隔で見る
+                let gap = roll.get(i + 1).map(|n| n.beat - e.beat);
+                let was = fine;
+                fine = gap.map_or(fine, |g| g <= 0.25 + 1e-6);
+                hits[fine as usize] += 1;
+                if fine && !was {
+                    let x = e.beat + 1e-6;
+                    from.push((
+                        seed,
+                        (x / 4.0) as u32 + 1,
+                        1.0 + (x % 4.0 * 4.0).floor() / 4.0,
+                    ));
+                }
+                if let Some(g) = gap {
+                    long[fine as usize] += (e.dur > 0.9 * g) as usize;
+                }
+                if cut(e.beat) != Some(fine) {
+                    bad.push(format!(
+                        "{seed}: ロールの {} 拍目 (間隔 {gap:?}) の切り方",
+                        e.beat
+                    ));
                 }
             }
             let sent = s
@@ -886,7 +927,7 @@ fn future_bass_piano() {
             bad.push(format!("{seed}: pno がピアノでない"));
         }
         // 打点 → (長さ, 和音の全部の高さ)。`expand` は和音の先頭の音だけを出すので、1 音ずつに減らして集める
-        let hits = |t: &str| {
+        let chord_hits = |t: &str| {
             let mut m: BTreeMap<i64, (i64, BTreeSet<_>)> = BTreeMap::new();
             for k in 0..8 {
                 let mut one = s.clone();
@@ -905,7 +946,7 @@ fn future_bass_piano() {
             }
             m
         };
-        let (pno, mut chords) = (hits("pno"), hits("chords"));
+        let (pno, mut chords) = (chord_hits("pno"), chord_hits("chords"));
         let drop = |x: i64| {
             let bar = (x / 384) as u32 + 1;
             let d = |d: &&crate::score::Section| d.kind == K::Drop;
@@ -930,6 +971,15 @@ fn future_bass_piano() {
         }
     }
     println!("重ねた曲 {layered} / 60、鍵盤のロール {rolls}、重ねた音域 {range:?}");
+    println!(
+        "ロールの打点 [伸びる, 切る] {hits:?}、隙間の無い音 {long:?}、ディレイ [トラックの中, 共有] {echoes:?}、切り替わり {from:?}"
+    );
+    if from.len() != rolls || long[1] > 0 || long[0] == 0 {
+        bad.push(format!(
+            "ロール {rolls}、切り替わり {}、隙間の無い音 {long:?}",
+            from.len()
+        ));
+    }
     if !(20..=40).contains(&layered) || rolls == 0 {
         bad.push(format!("重ねた曲 {layered} / 60、ロール {rolls}"));
     }
