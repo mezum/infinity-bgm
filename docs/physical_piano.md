@@ -41,7 +41,7 @@ cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.
 | uplifting | `keys` | `soft_piano` の曲 | そのうち 5 割 |
 | uplifting | `keys_pno` (足したトラック) | ブレイクの主題が `fm_epiano` の曲 | そのうち 4 割。ブレイクだけ |
 | happy-hardcore | `keys` | `grand_piano` の曲 | そのうち 5 割 |
-| future-bass | `keys` | FM の鍵盤・`deep_keys`・`soft_piano` | 全曲 (ビルドのロールの、16 分以上に細かい所だけリリースを切る) |
+| future-bass | `keys` | FM の鍵盤・`deep_keys`・`soft_piano` | 全曲 (ビルドのロールの、32 分に詰まった所だけリリースを切る) |
 | future-bass | `pno` (足したトラック) | — | 5 割。ドロップの和音に、リリースを切って薄く重ねる |
 | piano-house | `keys`・`pno` (足したトラック) | ミニ・ブレイクの主旋律と和音 (音色は問わない) | 和音がリリースカットの曲は全部 (ユーザーの決定)、ほかの曲は 5 割 |
 | uk-hardcore | `keys_pno` (足したトラック) | ブレイクの主題が FM のピアノ (`fm_epiano`・`fm_bell`) の曲 | そのうち 5 割。ブレイクだけ |
