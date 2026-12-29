@@ -500,6 +500,8 @@ pub struct Plan {
     pub replies: Vec<u32>,
     /// 最後のドロップで主題を崩して上がったか ([`super::climb_last_drop`])
     pub(super) climbed: bool,
+    /// ユーロビートのサビの動きの型 (`ThemeDef::moves`) の引き直しの何回目か。None なら掛けない (元のリズムを作るとき)
+    pub(super) take: Option<u64>,
     /// エネルギーカーブの型 (form.rs。集計用)
     #[cfg_attr(not(test), allow(dead_code))]
     pub arc: form::Arc,
@@ -1096,6 +1098,7 @@ pub(super) fn plan(genre: &'static GenreDef, seed: u64, opts: &Options) -> Plan 
         melody: vec![],
         replies: vec![],
         climbed: false,
+        take: Some(0),
         arc,
         intro,
         setup_bass,

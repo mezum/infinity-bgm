@@ -2179,7 +2179,9 @@ fn moves_spread_shapes() {
             ("主題", &[Part::Drop, Part::ThemeA][..], "lead"),
             ("A メロ", &[Part::Verse, Part::AMelo][..], "vox"),
         ] {
-            if name != "主題" && def.form.shape != form::Shape::Song {
+            // ユーロビートはサビだけ
+            if name != "主題" && (def.form.shape != form::Shape::Song || def.family == Family::Euro)
+            {
                 continue;
             }
             let songs = |def| -> Vec<Line> {
@@ -2196,13 +2198,60 @@ fn moves_spread_shapes() {
             let ok = now[0] <= was[0] * 0.85
                 && now[1] < was[1]
                 && now[3] >= was[3]
-                && now[4] >= was[4] + 3.0;
+                && now[4] >= was[4] + 3.0
+                && (def.theme.arcs.is_empty() || now[7] <= was[7] - 10.0);
             if !ok {
                 bad.push(format!("{g:?} {name}: {was:.1?} → {now:.1?}"));
             }
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// ユーロビートのサビの動きの型 (docs/melody.md 6.28) は打点と長さを変えない: 型を掛けないときと比べて、主旋律のトラックの打
+/// (刻みと、分散和音に移した打を含む) の頭と長さが、全曲・全部のサビで一致する
+#[test]
+fn euro_moves_keep_rhythm() {
+    let def = Genre::Eurobeat.def();
+    let plain = with_theme(def, |t| t.moves = &[]);
+    let hits = |def, seed| -> Vec<(i64, i64, i32)> {
+        let s = generate_draft(def, seed, &Options::default());
+        let p = plan_for(def, seed, &Options::default());
+        let mut v: Vec<_> = (stats::expand_hits(&s, "lead").into_iter())
+            .filter(|e| {
+                (p.secs.iter().filter(|x| x.part == Part::Drop)).any(|x| {
+                    let a = (x.at - 1) as f64 * 4.0;
+                    (a..a + x.bars as f64 * 4.0).contains(&(e.beat + 1e-6))
+                })
+            })
+            .map(|e| {
+                let q = |x: f64| (x * 48.0).round() as i64;
+                (q(e.beat), q(e.dur), e.midi)
+            })
+            .collect();
+        v.sort();
+        v
+    };
+    let (mut bad, mut moved) = (vec![], 0);
+    for seed in 1..=128 {
+        let (a, b) = (hits(plain, seed), hits(def, seed));
+        moved += (a != b) as usize;
+        let rhythm =
+            |v: &[(i64, i64, i32)]| -> Vec<(i64, i64)> { v.iter().map(|x| (x.0, x.1)).collect() };
+        let (x, y) = (rhythm(&a), rhythm(&b));
+        if x != y {
+            let n = x.iter().filter(|t| !y.contains(t)).count();
+            let k = x.iter().find(|t| !y.contains(t));
+            bad.push(format!(
+                "seed {seed}: {} → {} 打、違い {n} (最初 {k:?})",
+                x.len(),
+                y.len()
+            ));
+        }
+    }
+    println!("高さの変わった曲 {moved} / 128");
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+    assert!(moved >= 48);
 }
 
 /// 句の終わりの返し (`reply`。docs/melody.md 6.26): 使うジャンルは曲の 3〜8 割で、句末を空けて別の楽器が返す。空けた句末の

@@ -51,6 +51,30 @@ pub const DEF: GenreDef = GenreDef {
         qa: 0.6,
         // サビの輪郭はジャンルの型 (下行 1 つ) で、16 分の連打に刻むので、線の規則は掛けない
         line: crate::compose::melody::Line::NONE,
+        // サビの小節の動きの型: 低い音と高い音の行き来で疾走感を出す (docs/melody.md の E1) ので、跳んで戻る形と動かない音との
+        // 往復を多めに (重みは類推。docs/melody.md 6.28)
+        moves: &[
+            (crate::compose::melody::Move::Up, 0.8),
+            (crate::compose::melody::Move::Down, 0.8),
+            (crate::compose::melody::Move::Hill, 0.8),
+            (crate::compose::melody::Move::Dip, 0.8),
+            (crate::compose::melody::Move::Leap, 1.5),
+            (crate::compose::melody::Move::Dive, 1.2),
+            (crate::compose::melody::Move::PedalDown, 1.5),
+            (crate::compose::melody::Move::PedalUp, 1.3),
+            (crate::compose::melody::Move::ArpUp, 1.0),
+            (crate::compose::melody::Move::ArpDown, 1.0),
+            (crate::compose::melody::Move::FallThirds, 1.0),
+            (crate::compose::melody::Move::ClimbThirds, 0.8),
+        ],
+        // 16 小節の大きな流れ: だんだん上がる・下がる・後半だけ高い・山・低い所から最後に高く
+        arcs: &[
+            ([-1, 0, 1, 2], 1.0),
+            ([2, 1, 0, -1], 0.8),
+            ([-1, -1, 2, 1], 1.0),
+            ([-1, 1, 2, 0], 1.0),
+            ([1, -1, -1, 2], 0.8),
+        ],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
