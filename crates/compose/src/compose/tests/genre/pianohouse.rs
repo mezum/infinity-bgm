@@ -189,3 +189,82 @@ fn pianohouse_source() {
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?} / {others:?}");
 }
+
+/// ミニ・ブレイクのピアノソロ (docs/genres/piano-house.md 18 章。seed 1〜60): 狙いの割合の曲で、ミニ・ブレイクの主旋律と和音を
+/// 物理モデルのピアノ (`keys`・`pno`) だけが弾き、ほかの区間では鳴らない。リリースは切らず、残響がある。
+/// 和音がリリースカットの曲は替えない。ドロップとピアノ・ブレイクのリフはどの曲も M1 風のピアノのまま
+#[test]
+fn pianohouse_solo() {
+    use crate::score::{Instrument, SectionKind};
+    let mut bad = vec![];
+    let (mut used, mut released) = (0, 0);
+    for seed in 1..=60 {
+        let s = generate(Genre::PianoHouse, seed, &Options::default());
+        let track = |n: &str| s.tracks.iter().find(|t| t.name == n);
+        let riff = |t: &crate::score::Track| matches!(&t.inst, Instrument::Synth(x) if x.preset == Some(crate::synth::Preset::HousePiano));
+        if !track("stab_loop").is_some_and(riff) {
+            bad.push(format!("{seed}: リフが M1 風のピアノでない"));
+        }
+        let cut = track("chords").is_some_and(|t| t.fx.iter().any(|f| f.name() == "ott"));
+        released += cut as usize;
+        let pianos: Vec<&str> = s
+            .tracks
+            .iter()
+            .filter(|t| is_piano(t))
+            .map(|t| t.name.as_str())
+            .collect();
+        if pianos.is_empty() {
+            continue;
+        }
+        used += 1;
+        let x = s
+            .sections
+            .iter()
+            .rfind(|x| x.kind == SectionKind::Break)
+            .unwrap();
+        let plays = |n: &str| {
+            let bars = note_bars(&s, n);
+            let (mut inside, mut outside) = (0, 0);
+            for b in bars {
+                // 小節頭へ向かうアウフタクトは前の小節から
+                match (x.at..x.at + x.bars).contains(&b) {
+                    true => inside += 1,
+                    false if b + 1 != x.at => outside += 1,
+                    false => {}
+                }
+            }
+            (inside, outside)
+        };
+        if cut || pianos != ["keys", "pno"] {
+            bad.push(format!("{seed}: ピアノ {pianos:?}、和音のカット {cut}"));
+            continue;
+        }
+        for t in pianos {
+            if plays(t).0 == 0 || plays(t).1 > 0 {
+                bad.push(format!("{seed}: {t} の小節 (中, 外) {:?}", plays(t)));
+            }
+            let wet = s.buses.iter().any(|b| b.sends.iter().any(|x| x.track == t));
+            let lane = |p: &str| p == "damper";
+            let t = track(t).unwrap();
+            if !wet || t.clips.iter().any(|c| c.param.as_deref().is_some_and(lane)) {
+                bad.push(format!("{seed}: {} の残響・リリース", t.name));
+            }
+        }
+        let first = (x.at - 1) as f64 * 4.0;
+        for t in ["lead", "lead_alt", "chords"] {
+            let ev = stats::expand(&s, t);
+            if ev
+                .iter()
+                .any(|e| (first..first + x.bars as f64 * 4.0 - 4.0).contains(&e.beat))
+            {
+                bad.push(format!("{seed}: ミニ・ブレイクに {t} が残っている"));
+            }
+        }
+    }
+    println!("ピアノソロ {used} / 60 曲、和音がリリースカットの曲 {released}");
+    let share = used as f64 / (60 - released) as f64;
+    if !(0.3..=0.7).contains(&share) {
+        bad.push(format!("割合 {share:.2}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}

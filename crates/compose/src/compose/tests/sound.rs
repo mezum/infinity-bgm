@@ -57,8 +57,11 @@ fn sound_chains() {
                 // future-bass はきらきらの上物 (`sparkle`) と水滴の音 (`drip`) の分 2 本多い (kawaii の上物。
                 // docs/genres/future-bass.md 20.6)。ドロップの和音に重ねるピアノ (`pno`) の分もう 1 本 (同 29 章。どれも共有の
                 // バスへの送りで、残響の数は増えない)
+                // piano-house はミニ・ブレイクのピアノ (`keys`・`pno`) の分 2 本 (その間、元の主旋律・和音は休む。docs/genres/piano-house.md
+                // 18 章)
                 let max = match g {
                     Genre::Eurobeat => 8,
+                    Genre::PianoHouse => 9,
                     Genre::FutureBass => 10,
                     _ => 7,
                 };

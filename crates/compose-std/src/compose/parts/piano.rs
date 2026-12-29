@@ -1,7 +1,7 @@
 //! 物理モデルのピアノ (音源プラグイン `piano`。docs/physical_piano.md) の音色と、曲ごとの差し替え。
 //! 使うジャンル: 静かなブレイクの鍵盤に euphoric・rawstyle・gabber・big-room・j-core・uplifting・happy-hardcore、
-//! ブレイクのアルペジオに melodic-dubstep、鍵盤の全部とドロップの和音の重ねに future-bass
-//! (割合と音量の倍率は各ジャンルのファイル)
+//! ブレイクのアルペジオに melodic-dubstep、鍵盤の全部とドロップの和音の重ねに future-bass、
+//! ミニ・ブレイクの主旋律と和音に piano-house (割合と音量の倍率は各ジャンルのファイル)
 
 use crate::compose::sound::timbre;
 use crate::compose::{Builder, Plan, Rng};
