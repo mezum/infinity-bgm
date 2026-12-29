@@ -397,6 +397,11 @@ fn pre_chorus_melody() {
                 }
                 let m = median(&v);
                 println!("{g:?} {seed} {}: {} 音, 中央値 {m} 拍", sec.name, v.len());
+                // ユーロビートの B メロは伸ばさず刻む (docs/genres/eurobeat.md 15 章。長さは `eurobeat_verse_riff`、サビより
+                // 打が少ないことは `eurobeat_chorus_chops`)
+                if g == Genre::Eurobeat && sec.name.starts_with("B melo") {
+                    continue;
+                }
                 // 前後でメロディのあるセクション
                 let around = [
                     s.sections[..i].iter().rev().find(|x| in_sec(x).len() >= 4),

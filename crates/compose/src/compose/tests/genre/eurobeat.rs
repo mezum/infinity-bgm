@@ -856,6 +856,64 @@ fn eurobeat_melody_rhythm() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// A メロ・B メロの主旋律はリフのような短い刻み (docs/genres/eurobeat.md 15 章): 8 分より長い音は 8 小節の句の最後だけ。
+/// `--nocapture` で区間ごとの表 (リフ・サビも) を出す
+#[test]
+fn eurobeat_verse_riff() {
+    use crate::compose::internals::stats::{Ev, expand_hits};
+    let mut bad = vec![];
+    let songs: Vec<_> = (1..=40u64)
+        .map(|seed| (seed, generate(Genre::Eurobeat, seed, &Options::default())))
+        .collect();
+    for (lab, track) in [
+        ("synth riff", "riff"),
+        ("A melo", "vox"),
+        ("B melo", "vox"),
+        ("sabi", "lead"),
+    ] {
+        // 打の数・8 分より長い打 (うち句の最後でないもの)・小節・鳴っている拍・休まない拍・続く 2 打と同じ高さ
+        let (mut n, mut long, mut mid, mut bars) = (0, 0, 0, 0);
+        let (mut on, mut pairs, mut same) = (0.0, 0, 0);
+        for (seed, s) in &songs {
+            let hits = expand_hits(s, track);
+            for x in s.sections.iter().filter(|x| sec_label(&x.name) == lab) {
+                let a = (x.at - 1) as f64 * 4.0;
+                let r = a - 1e-6..a + x.bars as f64 * 4.0 - 1e-6;
+                let h: Vec<&Ev> = hits.iter().filter(|e| r.contains(&e.beat)).collect();
+                n += h.len();
+                bars += x.bars;
+                on += h.iter().map(|e| e.dur).sum::<f64>();
+                pairs += h.len().saturating_sub(1);
+                same += h.windows(2).filter(|w| w[0].midi == w[1].midi).count();
+                for e in h.iter().filter(|e| e.dur > 0.51) {
+                    long += 1;
+                    // 8 小節の最後の 2 小節の外
+                    if (e.beat - a) % 32.0 < 24.0 - 1e-6 {
+                        mid += 1;
+                        if track == "vox" {
+                            bad.push(format!(
+                                "seed {seed} {lab}: {} 拍目から {} 拍",
+                                e.beat, e.dur
+                            ));
+                        }
+                    }
+                }
+            }
+        }
+        let f = |x: usize, y: usize| 100.0 * x as f64 / y.max(1) as f64;
+        println!(
+            "{lab}: 8 分より長い音 {:.1} % (句の途中 {:.1} %) / 1 小節 {:.1} 打 / 鳴っている時間 {:.0} % / 平均の長さ {:.2} 拍 / 同じ高さ {:.0} %",
+            f(long, n),
+            f(mid, n),
+            n as f64 / bars as f64,
+            100.0 * on / (bars as f64 * 4.0),
+            on / n as f64,
+            f(same, pairs)
+        );
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// 上げる転調の前のキメの小節 (準備の和音。docs/genres/eurobeat.md 8.8) で主旋律 (`lead`) が鳴る: 40 曲の転調のどれも、
 /// その小節に 4 打以上 (直す前は 0〜3 打で、ほとんど旋律が無かった)
 #[test]
