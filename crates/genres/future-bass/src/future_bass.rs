@@ -1076,6 +1076,22 @@ fn finish(s: &mut crate::score::Draft, p: &Plan) {
     if piano::chosen(p, "pno", DROP_PIANO) {
         drop_piano(s);
     }
+    raise_chop(s);
+}
+
+/// ボーカルチョップ風のリードだけを 1 オクターブ上げる (ユーザーの決定 2026-12-30。docs/genres/future-bass.md 30 章)。
+/// 和音の上の音 (`melody_tops`) やキックが旋律を読み終えた後に配置を上げるので、ほかのパートは変わらない
+fn raise_chop(s: &mut crate::score::Draft) {
+    use crate::score::Instrument;
+    let chop = |t: &&mut crate::score::Track| {
+        t.name == "lead"
+            && matches!(&t.inst, Instrument::Synth(x) if x.filter.mode == FilterMode::Formant)
+    };
+    for t in s.tracks.iter_mut().filter(chop) {
+        for c in t.clips.iter_mut().filter(|c| c.param.is_none()) {
+            c.octave += 1;
+        }
+    }
 }
 
 /// ドロップの和音にピアノを重ねる曲の割合 (ユーザーの決定「半分くらいの曲」)
@@ -1812,11 +1828,14 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // 3 曲に 1 曲はボーカルチョップ風 (フォルマントのリード。22 章)。専用の乱数なので、ほかの曲とほかのパートは変わらない
     let mut chop = Rng::new(p.seed, "preset:future-bass:chop");
     if chop.below(3) == 0 {
-        // エ・イの第 2 フォルマント (1.7〜1.9 kHz の 1.2〜1.4 倍) を前に
+        // エ・イの第 2 フォルマント (1.7〜1.9 kHz の 1.2〜1.4 倍) を前に。1 オクターブ上げて ([`raise_chop`]) 増えた 4 kHz より
+        // 上は抑える
         lead_fx[0] = fx!(Eq {
             hp: 300.0,
             mid: 5.0,
-            mid_freq: 2200.0
+            mid_freq: 2200.0,
+            high: -3.0,
+            high_freq: 5000.0
         });
         lead_fx.insert(0, growl::ott(CHOP_OTT));
         vocal_chop(b, "lead", &mut chop, CHOP_VOL, lead_fx, (Follow::None, lo));
