@@ -3,7 +3,7 @@
 //! 部分音 n の状態 q = 速度と変位を駒の力 (N) に直したもの。虚部 = 駒に掛かる力、ハンマーの位置の変位 = Σ shape・虚部。
 //! 同じ音の弦は駒で結びつく: 部分音ごとに q_j −= g・Σq (Weinreich の結合した弦)。揃った揺れは速く、打ち消し合う揺れはゆっくり減る
 
-use super::{DAMPER, DETUNE, Note};
+use super::{DAMPER, DETUNE, Note, flush};
 use std::f32::consts::{PI, TAU};
 
 /// 解く部分音の上限 (Hz)
@@ -141,6 +141,10 @@ impl Strings {
             }
             (g.re, g.im) = Default::default();
             self.active -= 1;
+        }
+        for g in &mut self.g[..self.active] {
+            flush(&mut g.re);
+            flush(&mut g.im);
         }
     }
 }

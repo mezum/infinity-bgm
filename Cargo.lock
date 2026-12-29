@@ -1529,6 +1529,7 @@ dependencies = [
  "ibgm-sdk",
  "inst-drum",
  "inst-fm4",
+ "inst-piano",
  "inst-synth",
  "osc-wavetable",
  "serde",
