@@ -9,6 +9,7 @@ use super::{
 };
 use crate::compose::Rng;
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
+use crate::compose::parts::piano;
 use crate::compose::sound::{BELL_LP, adsr, fm_epiano_keys, synth};
 use crate::compose::sound::{
     copy_notes, cut, echo, fx, hp, sidechain, swap, swap_inst, track_preset,
@@ -424,8 +425,10 @@ const PWM_PAD_GAIN: f32 = 0.65;
 const BASS_GAIN: &[(Preset, f32)] = &[(Preset::HouseFmBass, 1.6), (Preset::Acid, 0.85)];
 
 /// 曲ごとに選ばれる音色 (サブベースの有無・ベース・パッド) で変わる曲の大きさとモノラル化の落ち込みを揃える
-/// (`Hooks::finish`)。どれもトラックの音量 (と音量のオートメーション) の倍率で、音色・フレーズは変えない
-fn finish(s: &mut Draft, _: &Plan) {
+/// (`Hooks::finish`)。どれもトラックの音量 (と音量のオートメーション) の倍率で、音色・フレーズは変えない。
+/// 先にミニ・ブレイクをピアノに移す ([`solo_piano`])
+fn finish(s: &mut Draft, p: &Plan) {
+    solo_piano(s, p);
     let preset = |s: &Draft, name: &str| {
         s.tracks
             .iter()
@@ -493,6 +496,62 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_riff(b, p);
     build_bass(b, p);
+}
+
+/// ミニ・ブレイクを物理モデルのピアノで弾く曲の割合 (推測)
+const SOLO_PIANO: f64 = 0.5;
+
+/// ミニ・ブレイク (雛形の「ピアノソロ」) の主旋律と和音を、普通に伸びる物理モデルのピアノ (`keys`・`pno`) に移す
+/// (docs/genres/piano-house.md 18 章)。音符は変えない。和音がリリースカットの曲は触らない。ピアノ・ブレイクは、ドロップと同じ
+/// M1 風のピアノのリフを先に聞かせる所なので替えない。トラックは最後に足す (ほかの音源の乱数の種を動かさない)
+fn solo_piano(s: &mut Draft, p: &Plan) {
+    let chords = s.tracks.iter().find(|t| t.name == "chords");
+    let released = chords.is_some_and(|t| t.fx.iter().any(|f| f.name() == "ott"));
+    if released || !piano::chosen(p, "solo", SOLO_PIANO) {
+        return;
+    }
+    // 和音は、ふだんの和音と同じ側に少しだけ寄せる (主旋律と 1 台のピアノに聴こえるように)
+    let side = chords.map_or(0.0, |t| 0.2 * t.pan.signum());
+    let solo = |bar: u32| {
+        p.secs
+            .iter()
+            .any(|x| x.tpl.is_some_and(|t| t.name == SOLO_BREAK) && (x.at..x.end()).contains(&bar))
+    };
+    // 音量は、主旋律は元の音色の平均、和音は元のグランドピアノの曲と同じ大きさ
+    for (name, volume, pan, hp, from) in [
+        ("keys", 0.31, 0.0, 120.0, &["lead", "lead_alt"][..]),
+        ("pno", 0.1, side, 150.0, &["chords"][..]),
+    ] {
+        let mut clips = vec![];
+        for t in &mut s.tracks {
+            if from.contains(&t.name.as_str()) {
+                clips.extend(
+                    t.clips
+                        .extract_if(.., |c| c.param.is_none() && solo(c.at.bar)),
+                );
+            }
+        }
+        if clips.is_empty() {
+            continue;
+        }
+        s.tracks.push(crate::score::Track {
+            name: name.into(),
+            inst: piano::physical_piano(),
+            volume,
+            pan,
+            fx: vec![
+                fx!(Eq { hp: hp }),
+                fx!(Reverb {
+                    size: 0.66,
+                    mix: 0.2,
+                    predelay: 20.0,
+                    lowcut: 300.0,
+                    highcut: 8000.0
+                }),
+            ],
+            clips,
+        });
+    }
 }
 
 /// ピアノ・ブレイクのストライド (左手の低音はベースのトラック。伴奏の段で置くので、ビルドの編曲の時には見えない) で終わった後の
@@ -873,6 +932,8 @@ const S: FormSec = FormSec::DEFAULT;
 
 /// 雛形のピアノ・ブレイクの呼び名 ([`drop_riff`] がリフを置く)
 const PIANO_BREAK: &str = "ピアノ・ブレイク (溜め)";
+/// ミニ・ブレイクの呼び名 ([`solo_piano`])
+const SOLO_BREAK: &str = "ミニ・ブレイク (ピアノソロ)";
 
 /// 構成の雛形 (構成の回答 1 回目「6. Piano House」の表。docs/genres/piano-house.md 12・13 章)。型 1 (約 85 %) だけなので 100 % に。
 /// 表のとおりだと 144〜152 小節で、120 BPM 台の前半では 5:00 を超える。メイン・フックは 2 回とも表の 32 小節のまま、回答の、長い構成を短くするなら
@@ -924,7 +985,7 @@ const FORMS: &[FormTemplate] = &[FormTemplate {
         // 低音 (ピアノの一部) と転調の準備の根音だけ (ふつうのベースの型は置かれない)。変わり目の効果音も残す
         FormSec {
             part: Part::Break,
-            name: "ミニ・ブレイク (ピアノソロ)",
+            name: SOLO_BREAK,
             bars: &[(8, 0.5), (16, 0.5)],
             energy: (3, 3),
             plays: Some(&[Bass, Chords, Lead, Fx]),
