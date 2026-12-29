@@ -79,7 +79,7 @@ pub fn cut(b: &mut Builder, p: &Plan, track: &str) {
 
 /// 後ろに休符の無い音を [`KEEP`] 倍 (1/16 拍単位で切り捨て) に縮めて、残りを休符にする。音の頭は動かさない。
 /// 縮めた音があれば true
-fn open(seq: &mut NoteSeq) -> bool {
+pub fn open(seq: &mut NoteSeq) -> bool {
     let mut out = vec![];
     // タイで続く前の音の長さ
     let mut held = 0.0;

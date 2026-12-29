@@ -3,7 +3,7 @@
 //! 部分音 n の状態 q = 速度と変位を駒の力 (N) に直したもの。虚部 = 駒に掛かる力、ハンマーの位置の変位 = Σ shape・虚部。
 //! 同じ音の弦は駒で結びつく: 部分音ごとに q_j −= g・Σq (Weinreich の結合した弦)。揃った揺れは速く、打ち消し合う揺れはゆっくり減る
 
-use super::{DAMPER, DETUNE, Note, flush};
+use super::{DETUNE, Note, flush};
 use std::f32::consts::{PI, TAU};
 
 /// 解く部分音の上限 (Hz)
@@ -31,7 +31,6 @@ pub struct Strings {
     n: usize,
     couple: f32,
     give: f64,
-    damp: f32,
 }
 
 impl Strings {
@@ -64,7 +63,6 @@ impl Strings {
             n: note.n,
             couple: note.drain / note.n as f32 / sr,
             give,
-            damp: (-DAMPER / sr).exp(),
         }
     }
 
@@ -99,10 +97,9 @@ impl Strings {
         self.give
     }
 
-    /// 力 f (N) を加えて 1 サンプル進め、駒に掛かる力 (N) を返す
+    /// 力 f (N) を加えて 1 サンプル進め、駒に掛かる力 (N) を返す。d は全部に掛ける減衰 (1 で無し)
     #[cfg_attr(target_arch = "wasm32", target_feature(enable = "simd128"))]
-    pub fn step(&mut self, f: f32, damped: bool) -> f32 {
-        let d = if damped { self.damp } else { 1.0 };
+    pub fn step(&mut self, f: f32, d: f32) -> f32 {
         let mut y = [0f32; W];
         for g in &mut self.g[..self.active] {
             let (mut sr, mut si) = ([0f32; W], [0f32; W]);
