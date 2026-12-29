@@ -833,7 +833,7 @@ fn future_bass_kawaii() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// ピアノ (docs/genres/future-bass.md 29 章。seed 1〜60): 鍵盤は、主旋律のロールの打つ間隔が 16 分以下の所だけリリースを
+/// ピアノ (docs/genres/future-bass.md 29 章。seed 1〜60): 鍵盤は、主旋律のロールの打つ間隔が 32 分以下の所だけリリースを
 /// 切り (`damper`)、音の後ろに隙間があり、ディレイが止まる。粗い所とほかは普通のダンパーで残響がある。切り替わりは 1 つのロールに 1 回。約半分の曲で、ドロップの和音にリリースを切ったピアノ (`pno`) が重なる: 打点・長さは
 /// 和音と同じ、高さは和音の上の 3 音まで、ドロップの外では鳴らない
 #[test]
@@ -891,7 +891,7 @@ fn future_bass_piano() {
                 // 最後の打点は前の間隔で見る
                 let gap = roll.get(i + 1).map(|n| n.beat - e.beat);
                 let was = fine;
-                fine = gap.map_or(fine, |g| g <= 0.25 + 1e-6);
+                fine = gap.map_or(fine, |g| g <= 0.125 + 1e-6);
                 hits[fine as usize] += 1;
                 if fine && !was {
                     let x = e.beat + 1e-6;

@@ -922,7 +922,7 @@ fn mixed(b: &mut Builder, p: &Plan) {
     cut_rolls(b);
 }
 
-/// ロールの打つ間隔が 16 分以下になる最初の打点の (トークンの番号, 頭からの拍)。そこから終わりまでが細かい
+/// ロールの打つ間隔が 32 分以下になる最初の打点の (トークンの番号, 頭からの拍)。そこから終わりまでが細かい
 fn fine_from(seq: &NoteSeq) -> Option<(usize, f64)> {
     let (mut at, mut tied, mut hits) = (0.0, false, vec![]);
     for (i, t) in seq.0.iter().enumerate() {
@@ -937,12 +937,14 @@ fn fine_from(seq: &NoteSeq) -> Option<(usize, f64)> {
             Token::Bar => {}
         }
     }
-    let coarse = hits.windows(2).rposition(|w| w[1].1 - w[0].1 > 0.25 + 1e-6);
+    let coarse = hits
+        .windows(2)
+        .rposition(|w| w[1].1 - w[0].1 > 0.125 + 1e-6);
     let from = coarse.map_or(0, |i| i + 1);
     (from + 1 < hits.len()).then(|| hits[from])
 }
 
-/// ビルドで鍵盤が弾く主旋律のロールは、打つ間隔が 16 分以下になった打点から、ピアノのリリースを切り、音も詰めて隙間を空け、
+/// ビルドで鍵盤が弾く主旋律のロールは、打つ間隔が 32 分以下になった打点から、ピアノのリリースを切り、音も詰めて隙間を空け、
 /// ディレイを止める (ユーザーの決定 2026-12-30。docs/genres/future-bass.md 29 章)。それより粗い所とほかの所は普通に伸びる。残響は残す
 fn cut_rolls(b: &mut Builder) {
     let Some(t) = b.tracks.iter_mut().find(|t| t.name == "keys") else {
