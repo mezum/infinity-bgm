@@ -15,7 +15,7 @@ use super::{
     ProgDef, RhythmDef, Sec, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::parts::{growl, talking};
+use crate::compose::parts::{growl, piano, talking};
 use crate::compose::sound::{
     AIR_PAD_GAIN, BELL_KEYS_GAIN, delay, drum, duck, fx, sidechain, synth, vol_at,
 };
@@ -23,7 +23,7 @@ use crate::compose::transition::{Fx, SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, Instrument};
+use crate::score::{Draft, Follow, Instrument};
 use crate::synth::{DrumKind, DrumKit, FilterMode, LfoParams, ModDst, ModRoute, ModSrc, Preset};
 use std::collections::BTreeMap;
 
@@ -297,7 +297,12 @@ pub const DEF: GenreDef = GenreDef {
         // パッドのホールも自前 (後ろのダッキングで残響ごと拍で沈む。共有すると返りが沈まない)
         share: Some(&crate::compose::sound::space::ShareDef {
             ret: (0.58, 0.7),
-            scale: &[("lead", 0.85, 1.0), ("keys", 0.75, 1.0), ("vox", 1.0, 1.4)],
+            scale: &[
+                ("lead", 0.85, 1.0),
+                ("keys", 0.75, 1.0),
+                ("keys_pno", 0.75, 1.0),
+                ("vox", 1.0, 1.4),
+            ],
             own: &[
                 ("pad", "reverb"),
                 ("wall", "reverb"),
@@ -340,7 +345,7 @@ pub const DEF: GenreDef = GenreDef {
         rework: Some(rework),
         arranged: None,
         mixed: Some(bass_lead),
-        finish: None,
+        finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
         build: None,
@@ -1190,6 +1195,18 @@ const LEAD2S: &[crate::compose::sound::Alt] = &[
     }),
 ];
 
+/// 4 割の曲 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (docs/genres/melodic-dubstep.md 16 章)。
+/// アルペジオが物理モデルの曲は除く (同じ音色・同じ高さで主題が紛れる)
+fn finish(s: &mut Draft, p: &Plan) {
+    let ks =
+        |i: &Instrument| matches!(i, Instrument::Synth(x) if x.preset == Some(Preset::KsPluck));
+    let arp = s.tracks.iter().find(|t| t.name == "arp");
+    if arp.is_some_and(|t| !ks(&t.inst)) && piano::chosen(p, "arp", ARP_PIANO) {
+        return;
+    }
+    piano::move_breaks(s, p, 0.4, 1.0);
+}
+
 /// ダブステップの音程のあるパートのトラック
 pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "dubstep-sound");
@@ -1482,7 +1499,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         );
         // ピアノの曲のうち 5 割は物理モデルのピアノ (割合は推測。docs/physical_piano.md 1.2)
         if piano {
-            crate::compose::parts::piano::swap(b, p, "arp", 0.5, 0.77);
+            piano::swap(b, p, "arp", ARP_PIANO, 0.77);
         }
     }
     // リード: 歌うような saw のリード。付点 8 分 / 4 分のディレイとホール
@@ -1672,6 +1689,9 @@ const PATTERNS: &[(&str, &str)] = &[
 
 /// ブレイクのアルペジオを鳴らす曲の割合 (仕様 2「8〜9 割の曲」の中ほど)
 pub const ARP_SONGS: f64 = 0.85;
+
+/// ピアノのアルペジオを物理モデルにする割合 (推測)
+const ARP_PIANO: f64 = 0.5;
 
 /// ブレイクのアルペジオを鳴らす曲か (専用の系列)
 fn arp_on(p: &Plan) -> bool {

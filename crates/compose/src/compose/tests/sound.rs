@@ -59,9 +59,13 @@ fn sound_chains() {
                 // バスへの送りで、残響の数は増えない)
                 // piano-house はミニ・ブレイクのピアノ (`keys`・`pno`) の分 2 本 (その間、元の主旋律・和音は休む。docs/genres/piano-house.md
                 // 18 章)
-                // prog-house・uk-hardcore はブレイクの主題を移したピアノ (`keys_pno`) の分 1 本 (その間 `keys` は休む)
+                // prog-house・uk-hardcore・uplifting・melodic-dubstep はブレイクの主題を移したピアノ (`keys_pno`) の分 1 本 (その間 `keys` は休む)
                 let max = match g {
-                    Genre::Eurobeat | Genre::ProgHouse | Genre::UkHardcore => 8,
+                    Genre::Eurobeat
+                    | Genre::ProgHouse
+                    | Genre::UkHardcore
+                    | Genre::Uplifting
+                    | Genre::MelodicDubstep => 8,
                     Genre::PianoHouse => 9,
                     Genre::FutureBass => 10,
                     _ => 7,
@@ -1752,7 +1756,9 @@ fn physical_piano_touches_only_keys() {
             let physical = s.tracks.iter().any(|t| t.name == track && is_piano(t));
             if !physical {
                 all += grand(&s) as u32;
-                assert!(!s.tracks.iter().any(is_piano), "{g:?} {seed}");
+                // エレピの曲のブレイクだけの差し替え (`keys_pno`) は `piano_only_in_breaks` が見る
+                let other = |t: &crate::score::Track| is_piano(t) && t.name != "keys_pno";
+                assert!(!s.tracks.iter().any(other), "{g:?} {seed}");
                 continue;
             }
             (used, all) = (used + 1, all + 1);
@@ -1812,6 +1818,12 @@ fn piano_only_in_breaks() {
             0.5,
         ),
         (Genre::ProgHouse, &[Preset::Rhodes][..], 0.3),
+        (Genre::Uplifting, &[Preset::FmEpiano][..], 0.4),
+        (
+            Genre::MelodicDubstep,
+            &[Preset::DubKeys, Preset::DubBellKeys][..],
+            0.4,
+        ),
         (Genre::Trap, &[][..], 0.0),
     ] {
         let (mut used, mut all) = (0, 0);
@@ -1821,13 +1833,14 @@ fn piano_only_in_breaks() {
                 let mut secs = s.sections.iter().filter(|x| x.kind == K::Break);
                 secs.any(|x| (x.at..x.at + x.bars).contains(&bar))
             };
-            // (ブレイクとその前の小節, ほか) の音の数
+            // 音の数: (ブレイク, ブレイクの最後の小節を除く分, ブレイクとその前の小節のほか)。最後の小節には次の区間へのアウフタクトが入る
             let count = |name: &str| {
                 let ev = stats::expand(&s, name);
                 let bar = |e: &&stats::Ev| (e.beat / 4.0) as u32 + 1;
                 let inside = ev.iter().filter(|e| brk(bar(e))).count();
+                let deep = ev.iter().filter(|e| brk(bar(e)) && brk(bar(e) + 1)).count();
                 let near = ev.iter().filter(|e| brk(bar(e)) || brk(bar(e) + 1));
-                (inside, ev.len() - near.count())
+                (inside, deep, ev.len() - near.count())
             };
             let roll = |name: &str| stats::expand_roll(&s, name).len();
             let (keys, pno) = (count("keys"), count("keys_pno"));
@@ -1836,13 +1849,15 @@ fn piano_only_in_breaks() {
                     && matches!(&t.inst, Instrument::Synth(x)
                         if x.preset.is_some_and(|p| old.contains(&p)))
             });
-            let physical = s.tracks.iter().any(is_piano);
-            all += (epiano && keys.0 + pno.0 > 0) as u32;
+            let physical = s.tracks.iter().any(|t| t.name == "keys_pno");
+            // アルペジオが物理モデルの曲 (melodic-dubstep) は主題を替えない
+            let arp = s.tracks.iter().any(|t| t.name == "arp" && is_piano(t));
+            all += (epiano && !arp && keys.0 + pno.0 > 0) as u32;
             used += physical as u32;
             let rolls = (roll("keys"), roll("keys_pno"));
-            if physical
-                && (!epiano || keys.0 > 0 || pno.0 == 0 || pno.1 > 0 || rolls.0 == 0 || rolls.1 > 0)
-            {
+            // melodic-dubstep はビルドにロールを置かない
+            let roll_ok = (rolls.0 > 0) != (g == Genre::MelodicDubstep) && rolls.1 == 0;
+            if physical && (!epiano || arp || keys.1 > 0 || pno.0 == 0 || pno.2 > 0 || !roll_ok) {
                 bad.push(format!(
                     "{g:?} {seed}: keys {keys:?}、pno {pno:?}、刻み {rolls:?}"
                 ));

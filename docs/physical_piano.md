@@ -37,11 +37,13 @@ cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.
 | big-room | `keys` | `grand_piano` の曲 | そのうち 7 割 |
 | j-core | `keys`・`keys_arp` | 明るい `grand_piano` の曲 (M1 風のピアノの曲は替えない) | そのうち 5 割 |
 | melodic-dubstep | `arp` | `grand_piano` の曲 | そのうち 5 割 |
+| melodic-dubstep | `keys_pno` (足したトラック) | ブレイクの主題 (`dub_keys`・`dub_bell_keys`)。アルペジオが物理モデルの曲は除く | そのうち 4 割。ブレイクだけ |
 | uplifting | `keys` | `soft_piano` の曲 | そのうち 5 割 |
+| uplifting | `keys_pno` (足したトラック) | ブレイクの主題が `fm_epiano` の曲 | そのうち 4 割。ブレイクだけ |
 | happy-hardcore | `keys` | `grand_piano` の曲 | そのうち 5 割 |
 | future-bass | `keys` | FM の鍵盤・`deep_keys`・`soft_piano` | 全曲 (ビルドのロールだけリリースを切る) |
 | future-bass | `pno` (足したトラック) | — | 5 割。ドロップの和音に、リリースを切って薄く重ねる |
-| piano-house | `keys`・`pno` (足したトラック) | ミニ・ブレイクの主旋律と和音 (音色は問わない) | 和音がリリースカットでない曲の 5 割 |
+| piano-house | `keys`・`pno` (足したトラック) | ミニ・ブレイクの主旋律と和音 (音色は問わない) | 和音がリリースカットの曲は全部 (ユーザーの決定)、ほかの曲は 5 割 |
 | uk-hardcore | `keys_pno` (足したトラック) | ブレイクの主題が FM のピアノ (`fm_epiano`・`fm_bell`) の曲 | そのうち 5 割。ブレイクだけ |
 | prog-house | `keys_pno` (足したトラック) | ブレイクの主題 (`rhodes`) | 3 割。ブレイクだけ |
 
@@ -52,7 +54,7 @@ cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.
 - 選ぶ乱数は専用の系列 (`piano:<ジャンル>:<トラック>`、`parts/piano.rs`)。選ばれない曲は何も変わらず、選ばれた曲も鍵盤のほかのトラックは変わらない (検査 `physical_piano_touches_only_keys`)。
 - 音量は元の音色と同じラウドネスに合わせた (`timbre_gain_report`、検査 `timbre_levels_matched`)。
 - 音程を動かす仕掛け (テープ停止・ステップ LFO) は、この音源には掛からない。
-- uk-hardcore・prog-house は、ビルドの刻みなど短い音はエレピのまま ([genres/uk-hardcore.md](genres/uk-hardcore.md) 20 章、[genres/prog-house.md](genres/prog-house.md) 22 章)。
+- `keys_pno` の 4 ジャンルは、ビルドの刻みなど短い音は元の音色のまま ([genres/uk-hardcore.md](genres/uk-hardcore.md) 20 章、[genres/prog-house.md](genres/prog-house.md) 22 章、[genres/melodic-dubstep.md](genres/melodic-dubstep.md) 16 章、[genres/uplifting.md](genres/uplifting.md) 20 章)。
 - trap は入れていない。鍵盤が鳴るのはイントロの短い予告 (1 音が平均 0.5〜0.7 拍、長くて 1.25 拍) とビルドのロールだけで、伸ばして弾く所が無い (60 曲を数えた)。
 - eurobeat は入れていない。グランドピアノの鍵盤は今の構成では鳴らない (`keys` に置くクリップが無い)。
 
