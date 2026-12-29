@@ -143,6 +143,15 @@ fn melody_quality() {
             } else {
                 0
             };
+            // future-bass のボーカルチョップ風のリードは、作った旋律を音色として丸ごと 1 オクターブ上げて鳴らす (ユーザーの決定
+            // 2026-12-30。docs/genres/future-bass.md 30 章)
+            let raised = g == Genre::FutureBass
+                && s.tracks.iter().any(|t| {
+                    t.name == "lead"
+                        && matches!(&t.inst, crate::score::Instrument::Synth(x)
+                            if x.filter.mode == crate::synth::FilterMode::Formant)
+                });
+            let top = if raised { 108 } else { 96 };
             let checks = [
                 ("音数", m.notes + screech > 60),
                 // 強拍の倚音 (2 度上から解決する非和声音) を意図して入れるので 1 割強は許す。
@@ -156,7 +165,7 @@ fn melody_quality() {
                 ("強拍のコードトーン・テンション率", m.strong_stable >= 0.8),
                 // 1 セクション内は 2 オクターブ (ユーロビートのリフ) まで
                 ("セクション内の音域", m.section_range <= 24),
-                ("音域", m.highest <= 96 && m.lowest >= 52),
+                ("音域", m.highest <= top && m.lowest >= 52),
                 ("同音連続", m.max_same_run <= 4),
                 ("同音の割合", iv[0] <= same_hi),
                 // 順次がほぼ無い乱高下と、ほぼ順次だけの曲を弾く。音数の少ないフック (3 3 5 4 3 / 4 3 2 など) は
