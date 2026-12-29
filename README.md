@@ -137,7 +137,7 @@ GUI の系統ごとに並べた。テンポはそのジャンルで作曲する�
 4. **再生** (`crates/player`): 2 デッキのミキサーが、今の曲のアウトロで次の曲へ繋ぐ。繋ぎ方を先に決め、次の曲のテンポ・キーをそれに合わせて作曲する
    ([docs/dj_engine.md](docs/dj_engine.md))
 
-**プラグイン**: 組み込みの音源 (シンセ・ドラム・FM)・エフェクトも WASM のプラグインで、実行時に `plugins/` から読む。
+**プラグイン**: 組み込みの音源 (シンセ・ドラム・FM・ピアノ)・エフェクトも WASM のプラグインで、実行時に `plugins/` から読む。
 作り方と SDK (`crates/sdk`) は [docs/plugins.md](docs/plugins.md)、見本は `plugins-src/example/basic`。
 
 **crate の構成**: 作曲は 3 層 (共通の処理 `ibgm-compose-std` ← ジャンルごとの `genre-<id>` ← 入口と検査 `ibgm-compose`)。

@@ -1,7 +1,6 @@
-# 物理モデルのピアノ `example/piano/modal` の聴き比べ (docs/physical_piano.md)。前半が物理モデル、12 小節目から同じフレーズを既存のプリセット grand_piano で。
+# 物理モデルのピアノ (音源 `piano`) の聴き比べ (docs/physical_piano.md)。前半が物理モデル、12 小節目から同じフレーズを既存のプリセット grand_piano で。
 # 1〜2 小節: 単音 C2・C4・C6・C7、3〜4: 強弱 (C4・C6 を弱 → 強)、5〜6: 和音、7〜8: 分散和音 (ペダルなし)、9〜11: 同じものをペダルを踏んで (11 小節目の 4 拍目で離す)。
 # 12〜13: 単音、14〜15: 強弱、16〜17: 和音、18〜19: 分散和音 (grand_piano にペダルは無い)。
-# 見本のプラグインは既定では読まれないので `--plugin-dir examples/plugins` を付ける。
 title: Physical piano
 genre: piano-house
 seed: 1
@@ -27,7 +26,7 @@ nodes:
   - {clip: down, at: 9, out: pedal}
 - id: model/inst
   group: model
-  type: example/piano/modal
+  type: piano
   in: {notes: model}
   auto: {pedal: model:pedal}
 - id: model/fader

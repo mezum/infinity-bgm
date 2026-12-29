@@ -1,6 +1,7 @@
 # 物理モデルのピアノ: 方式の比較と、モードの和の仕上げ (2026-12-29)
 
-実験の別枠。独立したクレート `plugins-src/example/piano` (パッケージ `inst-piano`、種類の名前 `example/piano/modal`) で完結し、既存のジャンル・プリセットの音は変えない。
+組み込みの音源 `type: piano` (`plugins-src/builtin/piano`、パッケージ `inst-piano`)。作曲から使うときの音色は `crates/compose-std/src/compose/parts/piano.rs` の `physical_piano`。
+まだどのジャンルも使っていない。はじめは見本のプラグイン (`example/piano/modal`) として作り、試聴の後に組み込みへ移した (音はそのまま)。
 
 - [資料] 出典にある値・式。[計測] 描いて測った値。[推測] 資料に無く、こちらで決めた値や見込み。
 - 聴感は確かめていない (数だけの比べ)。
@@ -18,10 +19,10 @@
 
 ### 1.1 聴き方
 
-`examples/piano/physical_piano.yaml` は、前半が物理モデル、12 小節目から同じフレーズを既存の `grand_piano` で鳴らす (並びは譜面の頭のコメント)。見本のプラグインは既定では読まれないので `--plugin-dir` を付ける。
+`examples/piano/physical_piano.yaml` は、前半が物理モデル、12 小節目から同じフレーズを既存の `grand_piano` で鳴らす (並びは譜面の頭のコメント)。
 
 ```sh
-cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.yaml -o /tmp/physical_piano.wav --plugin-dir examples/plugins && afplay /tmp/physical_piano.wav
+cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.yaml -o /tmp/physical_piano.wav && afplay /tmp/physical_piano.wav
 ```
 
 `play` でも鳴るが、終わりの方が次の曲へのトランジションに重なる。
@@ -186,8 +187,8 @@ cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.
 - 響板は平均的な数だけの作り物で、実物の測定に合わせていない。
 - 縦振動の音、強く打ったときの弦の非線形、ハンマー・鍵盤・ペダルの機構の音、ハーフペダルは無い。
 - 声を奪うと前の音がぷつりと切れる。
-- Web 版の静的な一覧 (`crates/core/src/wasm_static.rs`) は組み込みだけなので、使うなら `plugins-src/builtin/` へ移す。ブラウザでの重さは測っていない。
-- 使えそうなジャンル [推測]: piano-house の静かな所、lo-fi 系、バラード調のブレイク。
+- C6 から上は暗く、強弱の差も小さい (5.3 の 2)。ユーザーが試聴し、今の音のまま使うと決めた (2026-12-29)。
+- 使う所 (ユーザーの決定、2026-12-29。これから入れる): 静かなピアノのブレイク、piano-house (ドロップのリフは M1 風のまま)、いまエレピのジャンルの一部の曲。
 
 表の作り直し: `cargo test --release -p inst-piano -- --ignored --nocapture`。
 

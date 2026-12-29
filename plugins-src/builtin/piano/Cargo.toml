@@ -2,7 +2,7 @@
 name = "inst-piano"
 version = "0.1.0"
 edition = "2024"
-# 物理モデルのピアノ (実験。docs/physical_piano.md)。`cargo xtask wasm` が examples/plugins/example/piano/piano.wasm に書き出す
+# 物理モデルのピアノ (docs/physical_piano.md)
 
 [lib]
 crate-type = ["cdylib", "rlib"]

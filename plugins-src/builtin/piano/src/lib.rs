@@ -1,4 +1,4 @@
-//! 物理モデルのピアノ `example/piano/modal` (docs/physical_piano.md)。弦の振動をモード (部分音) の和で解く ([`modal`])。
+//! 物理モデルのピアノ (`type: piano`。docs/physical_piano.md)。弦の振動をモード (部分音) の和で解く ([`modal`])。
 //! ここにはハンマー (非線形のばね)・弦の定数・響板・ペダルの共鳴を置く。
 //! 単位は SI (力 N、速度 m/s、長さ m)。出典と推測の区別は文書に書く。
 
@@ -196,6 +196,19 @@ impl Voice {
     }
 }
 
+/// 消えた振動を 0 にする。非正規化数まで減ると、FTZ の無いブラウザで計算が桁違いに遅くなるため (聞こえる大きさの和は変わらない)。
+/// 全部 0 なら true
+fn flush(x: &mut [[f32; 8]]) -> bool {
+    let mut still = true;
+    for x in x.iter_mut().flatten() {
+        if x.abs() < 1e-15 {
+            *x = 0.0;
+        }
+        still &= *x == 0.0;
+    }
+    still
+}
+
 /// (周波数 Hz, 減衰 1/s, 入力の強さ, 左右の音量)
 type Mode = (f32, f32, f32, [f32; 2]);
 
@@ -250,6 +263,11 @@ impl Bank {
             }
         }
         [l.iter().sum(), r.iter().sum()]
+    }
+
+    /// 消えた分を 0 にする。全部消えていれば true
+    fn flush(&mut self) -> bool {
+        flush(&mut self.re) & flush(&mut self.im)
     }
 
     /// `step` で入る x を、i 番目からの `SYMPATHY` 個にだけ先に打ち消しておく
@@ -311,7 +329,7 @@ pub struct Kind;
 
 impl InstrumentKind for Kind {
     fn name(&self) -> &str {
-        "example/piano/modal"
+        "piano"
     }
     fn params(&self) -> &[ParamDesc] {
         PARAMS
@@ -332,6 +350,7 @@ impl InstrumentKind for Kind {
             board: soundboard(sr),
             strings: sympathy(sr),
             ringing: 0.0,
+            still: true,
         }))
     }
 }
@@ -348,6 +367,8 @@ struct Piano {
     strings: Bank,
     /// 共鳴の弦の包絡 (0 なら計算しない)
     ringing: f32,
+    /// 響板が止まっている (弦の力も無ければ、出力は 0)
+    still: bool,
 }
 
 impl Instrument for Piano {
@@ -418,9 +439,19 @@ impl Instrument for Piano {
             v.strings.prune();
             v.on = v.env > SILENT;
         }
+        self.still = self.board.flush();
+        if self.down {
+            self.strings.flush();
+        }
     }
 
     fn render(&mut self, l: &mut [f32], r: &mut [f32]) {
+        let quiet = !self.down && self.ringing == 0.0 && self.voices.iter().all(|v| !v.on);
+        if quiet && self.still {
+            l.fill(0.0);
+            r.fill(0.0);
+            return;
+        }
         let off = (-DAMPER / self.sr).exp();
         for (l, r) in l.iter_mut().zip(r) {
             let mut x = 0.0;

@@ -820,7 +820,7 @@ inst: {type: synth, preset: warm_pad, step: {glide: 0.15, values: [0, -1, 0, -1]
 同じ場所の `*.wasm` は WASM のエフェクト・音源で、譜面の `type: 作者名/プラグイン名/名前` で使える (見本は `plugins-src/example/basic` と
 [`examples/plugins/example/basic/gain.wasm`](../examples/plugins/example/basic/gain.wasm))。プラグインにはファイル・ネットワーク・時刻を渡さない。
 止まった (パニック・時間切れ) プラグインはその後ずっと無音になる。書き方は `docs/plugins.md` 3.5。
-組み込みのエフェクト 17 種・`hardclip`・`ott`・`saturate`・`maximizer`・`transient`・`wavetable`・`fm4`・シンセ (`synth`)・ドラム (`drum`) も同じ形の WASM (`plugins/builtin/{名前}/{名前}.wasm`、1 つ 1 ファイル。元のソースは `plugins-src/builtin/{名前}/` の 1 クレート) で動く。
+組み込みのエフェクト 17 種・`hardclip`・`ott`・`saturate`・`maximizer`・`transient`・`wavetable`・`fm4`・`piano`・シンセ (`synth`)・ドラム (`drum`) も同じ形の WASM (`plugins/builtin/{名前}/{名前}.wasm`、1 つ 1 ファイル。元のソースは `plugins-src/builtin/{名前}/` の 1 クレート) で動く。
 作者名の位置の `builtin` は組み込みの予約名で、このフォルダの `.wasm` だけは名前に接頭辞が付かない (`type: eq`・`type: synth`)。組み込みのエフェクト・音源のソース
 (`plugins-src/`) と共有の部品 (`crates/sdk`・`crates/dsp`・`crates/osc`) を変えたら `cargo xtask wasm` で作り直してコミットする (要るもの: `rustup target add wasm32-unknown-unknown`。
 作り直し忘れはテスト `wasm_builtin_matches_source` が捕まえる)。テストは、リポジトリの `plugins/` を読む (`ibgm-core` の feature `test-util`。カレントディレクトリに依らない)。
@@ -881,6 +881,15 @@ inst: { type: fm4, algo: 5, op1_ratio: 14, op1_level: 0.25, op1_decay: 0.3, op1_
 `op*_wave`・`op*_detune`・`op*_pan`・`filter_*` は後から足した項目 (書かなければ足す前と 1 ビットも同じ音)。出力はステレオ (パンを書かなければ左右同じ)。
 変調の深さの上限は出口のレート (ナイキスト) で決めるので、4 倍のレートで回しても明るさの上限は変わらない。
 作曲で使う音色の関数は `crates/compose-std/src/compose/parts/fm.rs` (`fm_*`)。
+
+## 音源: `type: piano` (プラグイン)
+
+物理モデルのグランドピアノ (音源プラグイン `plugins-src/builtin/piano`)。方式・係数・測った数は [physical_piano.md](physical_piano.md)。A0〜C8 の外の音は端の鍵にする。
+
+| プロパティ | 既定 | 範囲 | 意味 |
+|---|---|---|---|
+| `pedal` | 0 | 0〜1 | 右のペダル。0.5 以上で踏む (離した鍵の音が伸び、ほかの弦も共鳴する)。オートメーションできる |
+| `voices` | 16 | 1〜64 (整数) | 同時に鳴る鍵の数 (超えたら離した音・古い音の順に奪う。前の音は切れる) |
 
 ## エフェクト
 

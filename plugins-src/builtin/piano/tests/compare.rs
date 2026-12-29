@@ -231,6 +231,15 @@ fn block_size_does_not_change_output() {
     assert_eq!(play(&h, 1.0, false, MAX_BLOCK), play(&h, 1.0, false, CTRL));
 }
 
+/// 余韻が消えきったら出力はちょうど 0 になる (非正規化数を計算し続けると、FTZ の無いブラウザで桁違いに遅い)。その後の音はまた鳴る
+#[test]
+fn rests_at_exact_zero() {
+    let h = [(0.0, 0.3, 60.0, 0.8), (19.0, 19.5, 60.0, 0.8)];
+    let x = mono(&play(&h, 20.0, false, MAX_BLOCK));
+    assert!(x[18 * 48_000..19 * 48_000].iter().all(|v| *v == 0.0));
+    assert!(peak_abs(&x[19 * 48_000..]) > 0.02);
+}
+
 /// 部分音のスペクトルの重心 (Hz。振幅の 2 乗で重み付け。基音より下の響板の打撃音は除く)
 fn centroid(x: &[f64], midi: f32) -> f64 {
     let p = power(&x[..16384]);

@@ -28,6 +28,7 @@ pub(crate) const BUILTIN: &[(&str, Register)] = &[
     ("notepan", fx_notepan::register),
     ("ott", fx_ott::register),
     ("phaser", fx_phaser::register),
+    ("piano", inst_piano::register),
     ("reverb", fx_reverb::register),
     ("ringmod", fx_ringmod::register),
     ("saturate", fx_saturate::register),
