@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 /// メロディとして評価するトラック (オクターブ重ねやエコーは除く)
-pub const MELODY_TRACKS: &[&str] = &["lead", "riff", "lead_alt", "vox", "keys", "sax"];
+pub const MELODY_TRACKS: &[&str] = &["lead", "riff", "lead_alt", "vox", "keys", "keys_pno", "sax"];
 
 #[derive(Debug, Clone, Default)]
 pub struct MelodyStats {
@@ -1314,7 +1314,7 @@ pub fn nct(s: &Draft) -> Nct {
 /// 旋律として聞こえるトラック (度数で書いた主旋律と、その重ね・エコー・3 度下のハーモニー)。
 /// ハモリ (`harm*`) はリードのトラックに置くので [`scale_outs`] が別に数える
 pub const LINE_TRACKS: &[&str] = &[
-    "lead", "riff", "lead_alt", "lead2", "keys", "vox", "pulse2", "sax",
+    "lead", "riff", "lead_alt", "lead2", "keys", "keys_pno", "vox", "pulse2", "sax",
 ];
 
 /// メロディのスケール外の音が鳴ったときのコードの種類 (docs/melody.md 6.6)

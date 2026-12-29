@@ -472,11 +472,11 @@ fn build_roll_after_away_return() {
                     (sec.at - 1) as f64 * 4.0,
                     (sec.at + sec.bars - 1) as f64 * 4.0,
                 );
-                let roll = ["lead", "keys"]
+                let roll = ["lead", "keys", "keys_pno"]
                     .iter()
                     .flat_map(|t| stats::expand_roll(&s, t))
                     .any(|x| x.beat >= a - 1e-6 && x.beat < e);
-                let melody = ["lead", "keys"]
+                let melody = ["lead", "keys", "keys_pno"]
                     .iter()
                     .flat_map(|t| stats::expand(&s, t))
                     .any(|x| x.beat >= a - 8.0 - 1e-6 && x.beat < a);
@@ -516,7 +516,7 @@ fn build_roll() {
                     (sec.at - 1) as f64 * 4.0,
                     (sec.at + sec.bars - 1) as f64 * 4.0,
                 );
-                let roll: Vec<stats::Ev> = ["lead", "keys"]
+                let roll: Vec<stats::Ev> = ["lead", "keys", "keys_pno"]
                     .iter()
                     .flat_map(|t| stats::expand_roll(&s, t))
                     .filter(|x| x.beat >= a - 1e-6 && x.beat < e)
@@ -534,7 +534,7 @@ fn build_roll() {
                 // 雛形の行が主旋律を抜くビルド (gabber のキック・ロール) も同じ
                 let melody = !matches!(g, Genre::PeakTime | Genre::MelodicDubstep)
                     && !tpl_cuts(&p, i, form::Role::Lead)
-                    && ["lead", "keys", "sax"]
+                    && ["lead", "keys", "keys_pno", "sax"]
                         .iter()
                         .flat_map(|t| stats::expand(&s, t))
                         .any(|x| {

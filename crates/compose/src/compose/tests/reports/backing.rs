@@ -18,7 +18,7 @@ const BACKING: &[&str] = &[
 /// 持続音のパート (「刻むバッキング」の和集合からは除く)
 const SUSTAIN: &[&str] = &["pad", "pad2"];
 /// メロディとして数えるトラック (ジャンルによって主旋律を弾く所が違う)
-const MELODY: &[&str] = &["lead", "riff", "lead_alt", "keys", "vox"];
+const MELODY: &[&str] = &["lead", "riff", "lead_alt", "keys", "keys_pno", "vox"];
 
 /// 1 拍の刻み (12 = 16 分と 3 連の両方が整数になる。melody::S16 = 3 と同じ)
 const TPB: f64 = 12.0;
