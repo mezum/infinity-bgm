@@ -161,8 +161,9 @@ fn jcore_fm_presets() {
                         .max(1e-9)
                         .log10();
                 row += &format!(" MIDI {midi} 折り返し {alias:.1} dB RMS {rms:.1} >2k {hi:.1} /");
-                // 折り返しは fm4 だけ見る (鍵盤のピアノは既存のシンセ)
-                let fm4 = matches!(inst(), crate::score::Instrument::Plugin(_));
+                // 折り返しは fm4 だけ見る (鍵盤のピアノは既存のシンセと物理モデル)
+                let fm4 =
+                    matches!(inst(), crate::score::Instrument::Plugin(p) if p.kind.name() == "fm4");
                 if (fm4 && alias > -40.0) || pcm.iter().any(|v| !v.is_finite()) {
                     bad.push(format!("{name}[{i}] MIDI {midi}: {alias:.1} dB"));
                 }
@@ -539,6 +540,7 @@ impl Spec {
         let piano = track("keys").is_some_and(|t| {
             matches!(&t.inst, Instrument::Synth(x)
                 if matches!(x.preset, Some(Preset::HousePiano | Preset::GrandPiano)))
+                || matches!(&t.inst, Instrument::Plugin(x) if x.kind.name() == "piano")
         });
         let karp = bars_of("keys_arp");
         for (i, x) in s.sections.iter().enumerate() {

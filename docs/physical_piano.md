@@ -1,7 +1,7 @@
 # 物理モデルのピアノ: 方式の比較と、モードの和の仕上げ (2026-12-29)
 
 組み込みの音源 `type: piano` (`plugins-src/builtin/piano`、パッケージ `inst-piano`)。作曲から使うときの音色は `crates/compose-std/src/compose/parts/piano.rs` の `physical_piano`。
-まだどのジャンルも使っていない。はじめは見本のプラグイン (`example/piano/modal`) として作り、試聴の後に組み込みへ移した (音はそのまま)。
+使うジャンルは 1.2。はじめは見本のプラグイン (`example/piano/modal`) として作り、試聴の後に組み込みへ移した (音はそのまま)。
 
 - [資料] 出典にある値・式。[計測] 描いて測った値。[推測] 資料に無く、こちらで決めた値や見込み。
 - 聴感は確かめていない (数だけの比べ)。
@@ -26,6 +26,24 @@ cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.
 ```
 
 `play` でも鳴るが、終わりの方が次の曲へのトランジションに重なる。
+
+### 1.2 使う所
+
+静かなブレイクの鍵盤だけ (2026-12-29)。ペダルは使わない。割合は**推測**で、聴いて決めた値ではない。
+
+| ジャンル | トラック | 元の音色 | 物理モデルにする割合 |
+|---|---|---|---|
+| euphoric・rawstyle・gabber | `keys` | `grand_piano` (全曲) | 7 割 |
+| big-room | `keys` | `grand_piano` の曲 | そのうち 7 割 |
+| j-core | `keys`・`keys_arp` | 明るい `grand_piano` の曲 (M1 風のピアノの曲は替えない) | そのうち 5 割 |
+| melodic-dubstep | `arp` | `grand_piano` の曲 | そのうち 5 割 |
+| uplifting | `keys` | `soft_piano` の曲 | そのうち 5 割 |
+| happy-hardcore | `keys` | `grand_piano` の曲 | そのうち 5 割 |
+
+- 選ぶ乱数は専用の系列 (`piano:<ジャンル>:<トラック>`、`parts/piano.rs`)。選ばれない曲は何も変わらず、選ばれた曲も鍵盤のほかのトラックは変わらない (検査 `physical_piano_touches_only_keys`)。
+- 音量は元の音色と同じラウドネスに合わせた (`timbre_gain_report`、検査 `timbre_levels_matched`)。
+- 音程を動かす仕掛け (テープ停止・ステップ LFO) は、この音源には掛からない。
+- eurobeat は入れていない。グランドピアノの鍵盤は今の構成では鳴らない (`keys` に置くクリップが無い)。
 
 ## 2. 方式
 
@@ -188,7 +206,7 @@ cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.
 - 縦振動の音、強く打ったときの弦の非線形、ハンマー・鍵盤・ペダルの機構の音、ハーフペダルは無い。
 - 声を奪うと前の音がぷつりと切れる。
 - C6 から上は暗く、強弱の差も小さい (5.3 の 2)。ユーザーが試聴し、今の音のまま使うと決めた (2026-12-29)。
-- 使う所 (ユーザーの決定、2026-12-29。これから入れる): 静かなピアノのブレイク、piano-house (ドロップのリフは M1 風のまま)、いまエレピのジャンルの一部の曲。
+- これから入れる所 (ユーザーの決定、2026-12-29): piano-house (ドロップのリフは M1 風のまま)、いまエレピのジャンルの一部の曲。
 
 表の作り直し: `cargo test --release -p inst-piano -- --ignored --nocapture`。
 

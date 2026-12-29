@@ -15,12 +15,13 @@
 
 use super::{Genre, GenreDef, GenreId, Hooks};
 use crate::compose::form::{FormSec, FormTemplate, Role::*, Trick};
-use crate::compose::parts::happy_hardcore::{BASE, breakbeat, rave_accents};
+use crate::compose::parts::happy_hardcore::{self as hh, BASE, breakbeat, rave_accents};
+use crate::compose::parts::piano;
 use crate::compose::sound::SoundDef;
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng};
-use crate::score::Scale;
-use crate::synth::DrumKit;
+use crate::score::{Instrument, Scale};
+use crate::synth::{DrumKit, Preset};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("happy-hardcore"),
@@ -84,6 +85,7 @@ pub const DEF: GenreDef = GenreDef {
         ..BASE.sound
     },
     hooks: Hooks {
+        tracks: Some(tracks),
         rework: Some(rework),
         ..BASE.hooks
     },
@@ -99,6 +101,17 @@ pub const DEF: GenreDef = GenreDef {
 /// 2〜4 割、定番はヴァースや繋ぎで力を溜め、サビを 4 つ打ちで一気に抜ける形。docs/genres/happy-hardcore.md 12 章)
 const BRK_SONGS: f64 = 0.3;
 const BRK_PATTERNS: &[&str] = &["hh_brk_amen", "hh_brk_two", "hh_brk_roll"];
+
+/// 上物 (`Hooks::tracks`): 共通の部品のまま、ブレイクの鍵盤がグランドピアノの曲のうち 5 割を物理モデルのピアノに替える
+/// (割合は推測。docs/physical_piano.md 1.2)
+fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
+    hh::tracks(b, p, ghost);
+    let grand =
+        |i: &Instrument| matches!(i, Instrument::Synth(s) if s.preset == Some(Preset::GrandPiano));
+    if b.tracks.iter().any(|t| t.name == "keys" && grand(&t.inst)) {
+        piano::swap(b, p, "keys", 0.5, 1.07);
+    }
+}
 
 /// 編曲の手直し (`Hooks::rework`): ブレイクビーツ ([`breakbeat`]) とレイヴのスタブのアクセント ([`rave_accents`])
 fn rework(b: &mut Builder, p: &Plan) {

@@ -1261,7 +1261,7 @@ pub(super) fn swing_of(s: &Score, track: &str) -> Option<f64> {
     (!v.is_empty()).then(|| v.iter().sum::<f64>() / v.len() as f64 * 100.0)
 }
 
-/// keys / lead2 / vox はジャンルごとに別の音源 (同一音源を共有するジャンルの組が 0) で、音量は基準と ±6 dB 以内。
+/// keys / lead2 / vox はジャンルごとに別の音源 (同一音源を共有するジャンルの組が 0。物理モデルのピアノは除く) で、音量は基準と ±6 dB 以内。
 /// 基準は keys: トランス、lead2: big room (音色を変えていないジャンル)、vox: ダンス系のジャンルの中央値 (ユーロビート
 /// 1 つを基準にすると、ユーロビートの音作りで全ジャンルの基準が動く)。ダンス系の vox は元からユーロビートより 3 dB
 /// 小さい (0.12 / 0.17) ので、ダンス系でないジャンル (ユーロビートなど) は中央値 + 3 dB と比べる
@@ -1289,7 +1289,10 @@ fn melody_parts_per_genre() {
             for seed in SEEDS {
                 let s = generate(g, seed, &Options::default());
                 if let Some(t) = s.tracks.iter().find(|t| t.name == part) {
-                    set.insert(format!("{:?}", t.inst));
+                    // 物理モデルのピアノは 1 台を何ジャンルかで使う (docs/physical_piano.md 1.2)。音量だけ見る
+                    if !is_piano(t) {
+                        set.insert(format!("{:?}", t.inst));
+                    }
                     if rms.iter().all(|r| r.0 != g) {
                         rms.push((g, solo_rms(&s, part).unwrap()));
                     }
@@ -1705,6 +1708,88 @@ fn vox_and_lead2_vary_by_song() {
             );
         }
     }
+}
+
+/// 物理モデルのピアノのトラックか
+pub(super) fn is_piano(t: &crate::score::Track) -> bool {
+    matches!(&t.inst, Instrument::Plugin(p) if p.kind.name() == "piano")
+}
+
+/// 物理モデルのピアノへの差し替え (`parts::piano`。docs/physical_piano.md 1.2): 元の音色に強制した曲と比べて、選ばれなかった曲は
+/// 何も変わらず、選ばれた曲も鍵盤 (とその写し・同じ音色のアルペジオ) のほかは変わらない。選ばれる割合は狙いの ±2 割。
+/// C6 より上の音の割合 (この音源は高い音が暗い) も `--nocapture` で出す。大きさは `timbre_levels_matched` が見る
+#[test]
+fn physical_piano_touches_only_keys() {
+    use crate::synth::Preset;
+    let mut bad = vec![];
+    // (ジャンル, トラック, 元の音色の候補の番号, 割合)
+    for (g, track, old, share) in [
+        (Genre::Euphoric, "keys", 0, 0.7),
+        (Genre::Rawstyle, "keys", 0, 0.7),
+        (Genre::Gabber, "keys", 0, 0.7),
+        (Genre::Bigroom, "keys", 0, 0.7),
+        (Genre::JCore, "keys", 2, 0.5),
+        (Genre::MelodicDubstep, "arp", 0, 0.5),
+        (Genre::Uplifting, "keys", 0, 0.5),
+        (Genre::HappyHardcore, "keys", 0, 0.5),
+    ] {
+        let grand = |s: &Score| {
+            s.tracks.iter().any(|t| {
+                t.name == track
+                    && matches!(&t.inst, Instrument::Synth(x)
+                        if matches!(x.preset, Some(Preset::GrandPiano | Preset::SoftPiano)))
+            })
+        };
+        let (mut used, mut all, mut notes, mut high) = (0, 0, 0, 0);
+        let mut worst = (0.0, 0);
+        for seed in 1..=60 {
+            let s = generate_draft(g, seed, &Options::default());
+            let physical = s.tracks.iter().any(|t| t.name == track && is_piano(t));
+            if !physical {
+                all += grand(&s) as u32;
+                assert!(!s.tracks.iter().any(is_piano), "{g:?} {seed}");
+                continue;
+            }
+            (used, all) = (used + 1, all + 1);
+            TIMBRE_FORCE.set(Some((track.into(), old)));
+            let mut a = generate_draft(g, seed, &Options::default());
+            TIMBRE_FORCE.set(None);
+            let ev = stats::expand(&s, track);
+            let up = ev.iter().filter(|e| e.midi > 84).count();
+            (notes, high) = (notes + ev.len(), high + up);
+            let r = up as f64 / ev.len().max(1) as f64;
+            if r > worst.0 {
+                worst = (r, seed);
+            }
+            let mut b = s;
+            // クリップは名前でなく中身で比べる (名前は鍵盤のオートメーションの値で変わる)
+            let mut bodies = vec![];
+            let keys = |n: &str| ["keys", "rkeys", "keys_arp", "arp"].contains(&n);
+            for s in [&mut a, &mut b] {
+                s.tracks.retain(|t| !keys(&t.name));
+                let clips = std::mem::take(&mut s.clips);
+                let placed = s.tracks.iter_mut().flat_map(|t| &mut t.clips);
+                let placed = placed.chain(s.buses.iter_mut().flat_map(|b| &mut b.clips));
+                bodies.push(
+                    placed
+                        .map(|c| clips[&std::mem::take(&mut c.clip)].clone())
+                        .collect::<Vec<_>>(),
+                );
+            }
+            if a != b || bodies[0] != bodies[1] {
+                bad.push(format!("{g:?} {seed}: ほかの所が変わった"));
+            }
+        }
+        let got = used as f64 / all as f64;
+        println!(
+            "{g:?} {track}: {used} / {all} 曲 ({got:.2})、C6 より上 {high} / {notes} 音、最多 {:.2} (seed {})",
+            worst.0, worst.1
+        );
+        if (got - share).abs() > 0.2 {
+            bad.push(format!("{g:?}: 割合 {got:.2} (狙い {share})"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
 /// 曲のドラムのトラック `track` を変種 `var` に替えて 1 発だけソロで描画したステレオ (チェーン・音量込み、145 BPM)
