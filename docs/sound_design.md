@@ -360,7 +360,9 @@ trap・big-room・electro-house・future-house・melodic-dubstep (`SoundDef::las
 
 - この表は uplifting に合いの手 (docs/melody.md 6.26) が入る前の版で測った。合いの手の鍵盤は弱く弾くのでコンプがあまり効かず、返りの 1.5 倍で
   約 1 dB 大きくなった。uplifting の鍵盤の返しの強さを 26 → 22 にして元の大きさに戻した。
-- 検査は `reverb_blooms_in_gaps` (3 曲ずつ)。
+- 検査は `reverb_blooms_in_gaps` (3 曲ずつ)。隙間は主旋律と鍵盤のどちらも鳴らない所で、ビルドのロールが鳴っている所は数えない
+  (旋律の指標用の `expand` はロールを除くので、上の表の隙間にはビルドの頭の 1 か所が混ざっていて、広がりが小さめに出ている。
+  外すと、seed 1〜6 の隙間のある曲はどれも +2.5 dB 以上)。ドロップ直前のギャップも、残響を切って「間」を作る所なので対象外。
 - 出典: 返りのリバーブの後ろに外部サイドチェインのコンプ、4:1・アタック 5〜10 ms・4〜6 dB
   https://www.myloops.net/reverb-and-delay-techniques-for-emotional-trance 、アタック約 5 ms・リリース約 200 ms
   https://www.myloops.net/creating-trance-plucks-that-cut-through-the-mix 。どちらもトランスの記事で、prog-house に入れるのは類推。
