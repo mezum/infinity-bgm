@@ -509,3 +509,9 @@ clap −11.6 → −11.6、snare −13.2 → −13.4、perc −21.0 → −21.0�
   https://www.loopmasters.com/genres/139-Synthwave/products/8712-80-s-Synths-For-Serum 、Cherry Audio「1989」の紹介 (「lush layered strings and digital choirs to
   FM-tinged bells」、modern synthwave 向け) https://cherryaudio.com/videos/pop-sounds-for-dreamsynth-plughugger 。役への当てはめと重みは**類推**。
 - 聴こえ方: サビの前の長い音が、ブラスのほかに声やストリングスになる。ベルの曲はサビの上の重ねが鐘の音になる。
+
+## 23. ベースの歪み (2026-12-30)
+
+ベースに、チューブ風に歪ませた写しを 150 Hz より上だけ並べて足す (仕組み・前後の数・見送ったものは [sound_design.md](../sound_design.md)「ベースと主旋律のアナログ風の歪み」)。
+
+- 聴こえ方: サブの量はそのままで、ベースの刻みのうなりと輪郭が中域に出る。主旋律は元から倍音が多く、足しても高域だけが増えるので掛けない。

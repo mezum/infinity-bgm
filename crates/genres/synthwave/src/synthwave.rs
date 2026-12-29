@@ -425,7 +425,7 @@ const SONG: GenreDef = GenreDef {
         rework: Some(verse_beat),
         arranged: None,
         mixed: Some(mixed),
-        finish: None,
+        finish: Some(finish),
         verse: Some(verse),
         drop: None,
         build: None,
@@ -1112,6 +1112,11 @@ const PATTERNS: &[(&str, &str)] = &[
     // タムの下行のフィル (後半 2 拍。名前の fill_ は 4 小節の格子の検査で飾り扱い)
     ("fill_sw_tom", ".:2 8:16 8 5 5 3 3 1 1@115"),
 ];
+
+/// ベースを軽く歪ませる (`Hooks::finish`)。主旋律は素の音に倍音が多く、歪ませても変わらなかったので掛けない
+fn finish(s: &mut crate::score::Draft, _: &Plan) {
+    crate::compose::sound::saturate::bass(s, 12.0, 0.96);
+}
 
 /// シンセウェーブ: コーラスのパッドとアルペジオ (フィルタを開いていく) を敷く (`Hooks::verse`)
 fn verse(b: &mut Builder, p: &Plan, s: &Sec) {

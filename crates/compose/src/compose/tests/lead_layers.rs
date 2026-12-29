@@ -3,6 +3,7 @@
 use super::common::*;
 use super::sound::{LEAD_PHRASE, LeadFeats, lead_feats, one_score, traits};
 use crate::compose::internals::sound::lead_layers::{Layer, Table, layer_track, lift, norm, sig};
+use crate::compose::internals::sound::saturate::LEAD_TRIM;
 use crate::compose::public::*;
 use crate::score::{Follow, Placement, Pos, Score, Track};
 use std::collections::BTreeMap;
@@ -143,7 +144,13 @@ fn measure_combo(
     attack: Option<&'static Layer>,
 ) -> Combo {
     let layers: Vec<&Layer> = body.iter().copied().chain(attack).collect();
-    let base = t.layer_vol.unwrap_or(lead.volume);
+    // 層は芯の歪み (`sound::saturate`。層を作った後の `Hooks::finish` で芯だけに挿す) を写さず、大きさの基準も歪みの前
+    let mut plain = lead.clone();
+    plain.fx.retain(|f| f.name() != "saturate");
+    if plain.fx.len() < lead.fx.len() {
+        plain.volume /= LEAD_TRIM;
+    }
+    let base = t.layer_vol.unwrap_or(plain.volume);
     // 芯の候補ごとのアタックの層の上げ幅 (`Core::attack_db`) と、その分の芯と重ねる層の下げ
     let db = t
         .cores
@@ -163,7 +170,7 @@ fn measure_combo(
     let mut rel = vec![];
     for l in &layers {
         // 層のソロは芯の元の音量に対する差で測る
-        let tr = layer_track(&lead, l, base);
+        let tr = layer_track(&plain, l, base);
         let x = phrase(&[(tr, l.oct)]);
         let r = if body.iter().any(|b| std::ptr::eq(*b, *l)) {
             rms_db(&x) - ref_rms
@@ -171,7 +178,7 @@ fn measure_combo(
             head_db(&x) - head_db(&ref_solo)
         };
         rel.push((l.track, r, l.db));
-        let mut tr = layer_track(&lead, l, base * n);
+        let mut tr = layer_track(&plain, l, base * n);
         if attack.is_some_and(|a| std::ptr::eq(a, *l)) {
             tr.volume *= up;
         }

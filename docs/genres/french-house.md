@@ -507,3 +507,9 @@ tech-house (10 章)・minimal-techno (10 章) と同じ手順で、制作の解�
 - 根拠: Daft Punk「Homework」の機材の一覧に TR-909・TR-808・TR-707・LinnDrum がある。 https://mixmag.net/read/daft-punk-homework-tech-gear-equipment-news 。Attack Magazine「Raw French House」は 909 のキックに 707 のキックを重ねる。 https://www.attackmagazine.com/technique/beat-dissected/raw-french-house/
   808 の曲でキックを 909 に残したのは判断 (ベースの帯域を変えない)。
 - 聴こえ方: 707 の曲はスネアの胴が丸く太く、クラップが乾いて短い。808 の曲はハットが細く金属的で、スネアは短く軽い。
+
+## 18. ベースと主旋律の歪み (2026-12-30)
+
+ベースに、チューブ風に歪ませた写しを 150 Hz より上だけ並べて足す。主旋律のオルガンにはテープ風の軽い歪みを混ぜる (仕組み・前後の数・見送ったものは [sound_design.md](../sound_design.md)「ベースと主旋律のアナログ風の歪み」)。
+
+- 聴こえ方: ベースが小さいスピーカーでも聞き取りやすくなる。オルガンは縁に軽いざらつきが付き、音の頭が丸くなって密に鳴る。ローパスが閉じる所ではベースの倍音も一緒に閉じる。
