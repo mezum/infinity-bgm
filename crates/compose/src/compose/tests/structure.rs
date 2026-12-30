@@ -185,7 +185,7 @@ fn four_bar_grid() {
                             // future-bass のピアノは、ビルドのロールが 32 分に詰まった拍 (最後の 2 小節の中) でリリースを切る
                             || (g == Genre::FutureBass
                                 && t.name == "keys"
-                                && ["damper", "fx.delay.mix", "send.echo"].contains(&param.as_str())
+                                && ["damper", "bright", "fx.delay.mix", "send.echo"].contains(&param.as_str())
                                 && (1..=8).any(|i| on_grid(at + i as f64)));
                         if !throw && !p.clip.starts_with("gap_") && !on_grid(at) {
                             bad.push(format!("{id}: {} の {param} が {:?}", t.name, p.at));

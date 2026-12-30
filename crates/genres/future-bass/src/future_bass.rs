@@ -980,8 +980,12 @@ fn cut_rolls(b: &mut Builder) {
         b.clips.insert(c.clip.clone(), clip);
     }
     for (from, end) in spans {
-        for (at, damper, mix) in [(from, piano::CUT, 0.0), (end, piano::RING, REST)] {
+        for (at, damper, bright, mix) in [
+            (from, piano::CUT, 0.0, 0.0),
+            (end, piano::RING, piano::BRIGHT, REST),
+        ] {
             b.hold_at("keys", "damper", at, damper);
+            b.hold_at("keys", "bright", at, bright);
             if echo {
                 b.hold_at("keys", "fx.delay.mix", at, mix);
             }

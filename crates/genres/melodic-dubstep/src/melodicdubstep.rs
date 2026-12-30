@@ -1499,7 +1499,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         );
         // ピアノの曲のうち 5 割は物理モデルのピアノ (割合は推測。docs/physical_piano.md 1.2)
         if piano {
-            piano::swap(b, p, "arp", ARP_PIANO, 0.77);
+            piano::swap(b, p, "arp", ARP_PIANO, 0.70);
         }
     }
     // リード: 歌うような saw のリード。付点 8 分 / 4 分のディレイとホール

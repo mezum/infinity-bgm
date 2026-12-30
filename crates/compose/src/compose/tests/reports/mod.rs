@@ -15,6 +15,7 @@ mod melody_hook;
 mod melody_start;
 mod mood;
 mod motion;
+mod piano;
 mod preset_census;
 mod presets;
 mod reroll;

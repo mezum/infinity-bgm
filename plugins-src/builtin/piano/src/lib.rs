@@ -30,6 +30,11 @@ const PARAMS: &[ParamDesc] = &[
         name: "damper",
         default: Param::Num(DAMPER),
     },
+    // 煌びやかさ (0〜1): フェルトを硬くし (整音)、響板の高い音の効率を上げる。大きさは揃える。既定の 0 で前の音のまま
+    ParamDesc {
+        name: "bright",
+        default: Param::Num(0.0),
+    },
 ];
 
 /// ハンマーが当たる位置 (弦の長さに対する割合)。A4 まで一定で、C8 の 0.06 へ下がる
@@ -43,6 +48,12 @@ const DETUNE_CENTS: f32 = 1.0;
 const DETUNE: [f32; 3] = [0.0, -1.0, 1.25];
 /// フェルトの緩和時間 (実測の式) に掛ける割合。1 だと高い音で、強く打っても明るくならない鍵が残る
 const FELT_LAG: f64 = 0.3;
+/// `bright` 1 でのフェルトの硬さの倍率
+const BRIGHT_FELT: f64 = 3.0;
+/// `bright` 1 で響板が `AIR_HZ` より上を余計に放つ量 (dB) と、全体を下げて大きさを揃える量 (dB)
+const BRIGHT_AIR: f32 = 6.0;
+const BRIGHT_TRIM: f32 = 1.5;
+const AIR_HZ: f32 = 2000.0;
 /// ダンパーが触れている弦の減衰 (1/s) の既定
 const DAMPER: f32 = 40.0;
 /// ダンパーの無い高い音 (この番号から上。F#6)
@@ -315,9 +326,11 @@ fn soundboard(sr: f32) -> Bank {
 
 /// 共鳴を解く弦 1 つの部分音の数
 const SYMPATHY: usize = 3;
+/// 共鳴の強さに掛ける割合。1 だと、一方通行のため打った音から余計に引き、踏むと頭が小さくなって後が膨らむ
+const SYMPATHY_GAIN: f32 = 0.2;
 
 /// ペダルを踏んだときに共鳴する弦 (A0〜C8 の低い部分音。鍵ごとに `SYMPATHY` 個ずつ並べる)。
-/// 駒が動いた分だけ弦の力が減る (入力は負)。強さは同じ音の弦の結合と同じ `drain` で、実数の信号で動かすので 2 倍にする。
+/// 駒が動いた分だけ弦の力が減る (入力は負)。強さは同じ音の弦の結合と同じ `drain` ([`SYMPATHY_GAIN`] 倍) で、実数の信号で動かすので 2 倍にする。
 /// ponytail: 弦 → 共鳴の一方通行。双方向にするなら声の側にも同じ力を返す
 fn sympathy(sr: f32) -> Bank {
     let mut modes = vec![];
@@ -325,10 +338,21 @@ fn sympathy(sr: f32) -> Bank {
         let n = Note::new(midi as f32, sr);
         for k in 1..=SYMPATHY {
             let hz = n.partial(k as f32);
-            modes.push((hz, n.sigma(hz) + n.drain, -2.0 * n.drain / sr, [1.0; 2]));
+            modes.push((
+                hz,
+                n.sigma(hz) + n.drain,
+                -2.0 * SYMPATHY_GAIN * n.drain / sr,
+                [1.0; 2],
+            ));
         }
     }
     Bank::new(&modes, sr)
+}
+
+/// `bright` での (全体の倍率, `AIR_HZ` より上に足す割合)
+fn tilt(bright: f32) -> [f32; 2] {
+    let gain = |db: f32| 10f32.powf(bright * db / 20.0);
+    [gain(-BRIGHT_TRIM), gain(BRIGHT_AIR) - 1.0]
 }
 
 pub struct Kind;
@@ -350,6 +374,10 @@ impl InstrumentKind for Kind {
         if damper.is_nan() || damper < 0.0 {
             return Err(format!("damper は 0 以上 ({damper})"));
         }
+        let bright = p.num("bright")?;
+        if !(0.0..=1.0).contains(&bright) {
+            return Err(format!("bright は 0〜1 ({bright})"));
+        }
         Ok(Box::new(Piano {
             sr,
             max: voices as usize,
@@ -357,6 +385,9 @@ impl InstrumentKind for Kind {
             age: 0,
             pedal,
             damper,
+            bright,
+            tilt: tilt(bright),
+            low: 0.0,
             down: pedal >= 0.5,
             board: soundboard(sr),
             strings: sympathy(sr),
@@ -376,6 +407,10 @@ struct Piano {
     down: bool,
     /// ダンパーの減衰 (1/s)
     damper: f32,
+    bright: f32,
+    /// [`tilt`] の値 (`bright` に少しずつ寄せる) と、`AIR_HZ` より下の成分 (1 次の低域通過)
+    tilt: [f32; 2],
+    low: f32,
     board: Bank,
     strings: Bank,
     /// 共鳴の弦の包絡 (0 なら計算しない)
@@ -424,6 +459,7 @@ impl Instrument for Piano {
             }
         };
         let v = &mut self.voices[i];
+        v.note.k = Note::new(midi, self.sr).k * BRIGHT_FELT.powf(self.bright as f64);
         (v.id, v.age, v.held) = (id, self.age, true);
         (v.y, v.squeeze) = (v.strings.strike(), 0.0);
         // ハンマーの速度: ベロシティ 0〜1 で 0.5〜5 m/s
@@ -441,6 +477,7 @@ impl Instrument for Piano {
         match index {
             0 => self.pedal = v,
             2 => self.damper = v.max(0.0),
+            3 => self.bright = v.clamp(0.0, 1.0),
             _ => {}
         }
     }
@@ -454,7 +491,18 @@ impl Instrument for Piano {
             v.strings.prune();
             v.on = v.env > SILENT;
         }
-        self.still = self.board.flush();
+        // オートメーションで変えても段差が出ないよう少しずつ (最後はちょうどの値に揃える)
+        let to = tilt(self.bright);
+        for (x, to) in self.tilt.iter_mut().zip(to) {
+            *x += 0.1 * (to - *x);
+            if (to - *x).abs() < 1e-4 {
+                *x = to;
+            }
+        }
+        if self.low.abs() < 1e-15 {
+            self.low = 0.0;
+        }
+        self.still = self.board.flush() && self.low == 0.0;
         if self.down {
             self.strings.flush();
         }
@@ -474,6 +522,7 @@ impl Instrument for Piano {
             true => off,
             false => 1.0,
         };
+        let (smooth, [level, air]) = (1.0 - (-TAU * AIR_HZ / self.sr).exp(), self.tilt);
         for (l, r) in l.iter_mut().zip(r) {
             let mut x = 0.0;
             for v in self.voices.iter_mut().filter(|v| v.on) {
@@ -492,8 +541,10 @@ impl Instrument for Piano {
                 x += y;
             }
             let b = self.board.step(x, board);
-            *l = (x + b[0]) * GAIN;
-            *r = (x + b[1]) * GAIN;
+            self.low += smooth * (x - self.low);
+            x += air * (x - self.low);
+            *l = (x + b[0]) * level * GAIN;
+            *r = (x + b[1]) * level * GAIN;
         }
     }
 }

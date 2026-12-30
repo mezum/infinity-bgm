@@ -331,6 +331,73 @@ pub fn doubled<'a>(s: &'a Draft, track: &str) -> Vec<(f64, i32, &'a str, &'a str
     out
 }
 
+/// トラックで鳴る音の全部 (ハモリ・ロール・和音の全部の声部も): (拍, 長さ, MIDI)、拍の順。タイはつなぐ
+pub fn sounding(s: &Draft, track: &str) -> Vec<(f64, f64, i32)> {
+    let cx = Ctx::new(s);
+    let mut out: Vec<(f64, f64, i32)> = vec![];
+    let clips = s.tracks.iter().filter(|t| t.name == track);
+    for p in clips.flat_map(|t| &t.clips) {
+        let clip = &s.clips[&p.clip];
+        let Some(seq) = &clip.notes else { continue };
+        let at = cx.bar_start[p.at.bar as usize - 1] + p.at.beat - 1.0;
+        let tf = Transform {
+            transpose: p.transpose,
+            octave: p.octave,
+            follow: p.follow,
+        };
+        for k in 0..p.loops {
+            let mut b = at + k as f64 * clip.body_len() - clip.pickup;
+            // タイでつながる音の、`out` の中の番号
+            let mut tied = 0..0;
+            for tok in &seq.0 {
+                match tok {
+                    Token::Bar => {}
+                    Token::Rest { dur } => (b, tied) = (b + dur, 0..0),
+                    Token::Note {
+                        pitches, dur, tie, ..
+                    } => {
+                        if tied.is_empty() {
+                            tied = out.len()..out.len() + pitches.len();
+                            let (root, scale) = cx.key(b + p.ahead);
+                            let chord = cx.chord(b + p.ahead);
+                            out.extend(
+                                pitches.iter().map(|&pt| {
+                                    (b, *dur, degree_to_midi(pt, root, scale, chord, tf))
+                                }),
+                            );
+                        } else {
+                            out[tied.clone()].iter_mut().for_each(|n| n.1 += dur);
+                        }
+                        b += dur;
+                        if !tie {
+                            tied = 0..0;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out.sort_by(|a, b| a.0.total_cmp(&b.0));
+    out
+}
+
+/// 和音 (構成音の集まり) の変わる拍 (曲頭の和音も)
+pub fn chord_changes(s: &Draft) -> Vec<f64> {
+    let cx = Ctx::new(s);
+    let mut last = None;
+    let mut out = vec![];
+    for (t, c) in &cx.chords {
+        let (root, scale) = cx.key(*t);
+        let croot = root + scale.semis(c.root_step) + c.acc;
+        let tones = c.tones[..c.len].iter();
+        let mask = tones.fold(0u16, |m, &x| m | 1 << (croot + x).rem_euclid(12));
+        if last.replace(mask) != Some(mask) {
+            out.push(*t);
+        }
+    }
+    out
+}
+
 /// 展開する clip の種類 (主旋律・ハモリ・ビルドのロール)
 #[derive(Clone, Copy, PartialEq)]
 enum Sel {

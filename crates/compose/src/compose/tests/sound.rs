@@ -1825,6 +1825,115 @@ fn physical_piano_touches_only_keys() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// 物理モデルのピアノのペダル (`parts::piano::pedal`。docs/physical_piano.md 5.4): 普通に伸びるピアノは静かな区間の音の半分以上を
+/// 踏んで弾き (16 分のアルペジオは踏まない)、和音の変わり目 (先取りの音ならその頭) でいったん上げ、ビルドとドロップでは踏まない。リリースカットの音色は踏まない。
+/// 踏んでいる間に鳴る高さの数が `voices` を超えない (音が途中で切れない)
+#[test]
+fn piano_pedal() {
+    use crate::compose::internals::parts::piano::{fine, rings};
+    use crate::score::SectionKind as K;
+    let mut bad = vec![];
+    for g in GENRES {
+        let mut fines = 0;
+        let (mut songs, mut notes, mut down, mut most) = (0, 0, 0, 0);
+        for seed in 1..=60 {
+            let s = generate_draft(g, seed, &Options::default());
+            for t in s.tracks.iter().filter(|t| is_piano(t)) {
+                let lanes = t
+                    .clips
+                    .iter()
+                    .filter(|c| c.param.as_deref() == Some("pedal"));
+                // (上げ下げの拍, 踏む)
+                let mut at: Vec<(f64, bool)> = lanes
+                    .flat_map(|c| {
+                        let env = &s.clips[&c.clip].env.as_ref().unwrap().0;
+                        let a = (c.at.bar - 1) as f64 * 4.0;
+                        env.iter()
+                            .map(move |x| (a + x.0, x.1 > 0.5))
+                            .collect::<Vec<_>>()
+                    })
+                    .collect();
+                at.sort_by(|a, b| a.0.total_cmp(&b.0));
+                // 変わる所だけ (同じ拍の前後の点は、後の状態)
+                at.dedup_by(|b, a| {
+                    let same = b.0 == a.0;
+                    if same {
+                        a.1 = b.1;
+                    }
+                    same
+                });
+                at.dedup_by_key(|x| x.1);
+                if !rings(t) {
+                    if !at.is_empty() {
+                        bad.push(format!("{g:?} {seed}: {} はリリースカット", t.name));
+                    }
+                    continue;
+                }
+                songs += 1;
+                let on = |b: f64| at.iter().rfind(|x| x.0 <= b + 1e-6).is_some_and(|x| x.1);
+                let ev = stats::sounding(&s, &t.name);
+                let quiet = |b: f64| {
+                    let bar = (b / 4.0) as u32 + 1;
+                    let mut secs = s.sections.iter();
+                    secs.any(|x| {
+                        (x.at..x.at + x.bars).contains(&bar)
+                            && !matches!(x.kind, K::Build | K::Drop)
+                    })
+                };
+                if fine(ev.iter().map(|e| e.0).filter(|b| quiet(*b))) {
+                    fines += 1;
+                    if !at.is_empty() {
+                        bad.push(format!("{g:?} {seed}: 16 分の {} でペダル", t.name));
+                    }
+                    continue;
+                }
+                for e in ev.iter().filter(|e| quiet(e.0)) {
+                    notes += 1;
+                    // 頭で上がっていても、鍵を押さえている間に踏めば伸びる
+                    down += (on(e.0) || on(e.0 + e.1.max(0.3))) as u32;
+                }
+                for x in s
+                    .sections
+                    .iter()
+                    .filter(|x| matches!(x.kind, K::Build | K::Drop))
+                {
+                    let (a, e) = ((x.at - 1) as f64 * 4.0, (x.at + x.bars - 1) as f64 * 4.0);
+                    if on(a) || at.iter().any(|p| p.1 && (a..e).contains(&p.0)) {
+                        bad.push(format!("{g:?} {seed}: {} の {} でペダル", t.name, x.name));
+                    }
+                }
+                // 続けて踏んでいる間に新しい和音へ入らない (変わり目の前の 0.75 拍までの先取りで上げるのは可)
+                let spans = at.windows(2).filter(|w| w[0].1 && !w[1].1);
+                let changes = stats::chord_changes(&s);
+                for w in spans {
+                    let (a, e) = (w[0].0, w[1].0);
+                    if let Some(c) = changes.iter().find(|c| (a + 0.76..e - 0.01).contains(c)) {
+                        bad.push(format!(
+                            "{g:?} {seed}: {} {:.2} 小節目の変わり目を踏んだまま",
+                            t.name,
+                            c / 4.0 + 1.0
+                        ));
+                    }
+                    let live = ev.iter().filter(|n| n.0 < e && n.0 + n.1 > a);
+                    let keys: BTreeSet<i32> = live.map(|n| n.2).collect();
+                    most = most.max(keys.len());
+                }
+            }
+        }
+        if songs == 0 {
+            continue;
+        }
+        let share = down as f64 / notes as f64;
+        println!(
+            "{g:?}: {songs} トラック (16 分で踏まない {fines})、踏んだ音 {share:.2}、同時に鳴る高さ {most}"
+        );
+        if share < 0.5 || most > 16 {
+            bad.push(format!("{g:?}: 踏んだ音 {share:.2}、同時に鳴る高さ {most}"));
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// エレピの曲のブレイクだけを物理モデルのピアノにする差し替え (`parts::piano::move_breaks`): `keys_pno` はブレイク (とそこへ入る
 /// アウフタクト) だけで鳴り、その曲のブレイクに `keys` は残らず、ビルドの刻みは元の音色のまま。割合は狙いの ±1 割。
 /// 短い音しか無い trap には入れない
