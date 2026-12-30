@@ -880,7 +880,10 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
     match p.genre.family {
         Family::Dance => {
             let th = ThemeDef {
-                keep_ends: reply::ends(p).1,
+                keep_ends: match reply::ends(p).1 {
+                    [] => p.genre.theme.keep_ends,
+                    v => v,
+                },
                 ..p.genre.theme
             };
             let st = &th.style.with_motion(&mut mr);
@@ -935,7 +938,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                             } else {
                                 end
                             };
-                            let v = vary_drop(
+                            let mut v = vary_drop(
                                 &mut dv,
                                 st,
                                 h,
@@ -944,6 +947,12 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                                 upto,
                                 th.drop_vary,
                             );
+                            // 3 連の格子では、食った頭とその直前の 16 分の弱起が同じ位置に寄る (grid.rs)
+                            if s.grid == grid::Grid::Triplet {
+                                v.retain(|n| {
+                                    n.role != Role::Pickup || n.end().rem_euclid(BAR) != BAR - S16
+                                });
+                            }
                             shift(&v, -s.t(), 0)
                         } else {
                             hook.clone()

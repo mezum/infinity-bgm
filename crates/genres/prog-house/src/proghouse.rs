@@ -81,6 +81,10 @@ pub const DEF: GenreDef = GenreDef {
             (crate::compose::melody::DropVary::Push, 0.3),
             (crate::compose::melody::DropVary::Answer, 0.5),
         ],
+        // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
+        breath: crate::compose::melody::Breath::MIX,
+        // 12 小節目の終わりは変えない (主旋律が主題ばかりなので、4 小節の頭の弱起が多くなりすぎる)
+        keep_ends: &[11],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

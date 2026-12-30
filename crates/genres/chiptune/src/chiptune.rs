@@ -74,6 +74,8 @@ pub const DEF: GenreDef = GenreDef {
             (crate::compose::melody::Move::FallThirds, 1.2),
             (crate::compose::melody::Move::ClimbThirds, 1.0),
         ],
+        // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
+        breath: crate::compose::melody::Breath::MIX,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
