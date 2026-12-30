@@ -15,4 +15,5 @@ pub mod piano;
 pub mod rawstyle;
 pub mod sync_pluck;
 pub mod talking;
+pub mod timpani;
 pub mod vocal_chop;

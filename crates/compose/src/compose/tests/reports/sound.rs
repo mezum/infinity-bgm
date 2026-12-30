@@ -1706,6 +1706,160 @@ fn orch_fill_report() {
     }
 }
 
+/// オケヒの使われ方 (作曲だけ、全ジャンル × 40 曲): オケヒの鳴る曲の割合・1 曲の打の数・区間ごとの打の数・音源。
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored orch_census --nocapture`
+#[test]
+#[ignore]
+fn orch_census() {
+    for g in heavy_genres() {
+        let (mut songs, mut hits) = (0, 0);
+        let mut secs: BTreeMap<String, usize> = BTreeMap::new();
+        let mut inst: BTreeSet<String> = BTreeSet::new();
+        for seed in 1..=40 {
+            let s = generate(g, seed, &Options::default());
+            let h = stats::chord_hits(&s, "orch");
+            if h.is_empty() {
+                continue;
+            }
+            songs += 1;
+            hits += h.len();
+            inst.extend(synth_name(&s, "orch"));
+            for (b, ..) in h {
+                let bar = (b / 4.0) as u32 + 1;
+                let x = s.sections.iter().rfind(|x| x.at <= bar).unwrap();
+                *secs.entry(format!("{:?}", x.kind)).or_default() += 1;
+            }
+        }
+        if songs > 0 {
+            println!(
+                "{g:?}: {songs}/40 曲・1 曲 {:.1} 打・{secs:?}・{inst:?}",
+                hits as f64 / songs as f64
+            );
+        }
+    }
+}
+
+/// オケヒのティンパニ (`parts::timpani`) の有無の比較 (`IBGM_GENRES` のジャンル × seed 1〜4。オケヒの無い曲は飛ばす)。
+/// 最初の 24 打をまとめて (描くのもそこまで)、マスター前のトラックのまとまりごとの大きさを比べる。
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored orch_timp_report --nocapture`
+#[test]
+#[ignore]
+fn orch_timp_report() {
+    println!(
+        "| genre | seed | オケヒ 80–200 | 200–400 | 頭 30 ms | キック+ベース 80–200 | 200–400 | キックの頭 − ほか 頭 30 ms | <100 | 主旋律 − ほかの上物とオケヒ 250 ms | マスターの増減 打 | RMS | peak |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    let jobs: Vec<(Genre, u64)> = heavy_genres()
+        .into_iter()
+        .flat_map(|g| (1..=4).map(move |s| (g, s)))
+        .collect();
+    let rows: Vec<Option<String>> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| {
+                crate::test_jobs::spawn(sc, move || {
+                    let s = generate(g, seed, &Options::default());
+                    let on: Vec<usize> = stats::chord_hits(&s, "orch")
+                        .iter()
+                        .take(24)
+                        .map(|h| (h.0 * 60.0 / s.tempo[0].bpm * 48_000.0) as usize)
+                        .collect();
+                    if on.is_empty() {
+                        return None;
+                    }
+                    let mut s0 = s.clone();
+                    s0.tracks.retain(|t| t.name != "orch_timp");
+                    let [a, b] = [&s0, &s].map(|s| orch_mix(s, &on));
+                    let cols: Vec<String> = a
+                        .iter()
+                        .zip(&b)
+                        .map(|(a, b)| format!("{a:.1} → {b:.1}"))
+                        .collect();
+                    Some(format!("| {g:?} | {seed} | {} |", cols.join(" | ")))
+                })
+            })
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    for r in rows.into_iter().flatten() {
+        println!("{r}");
+    }
+}
+
+/// [`orch_timp_report`] の 1 曲の値 (打の頭 `on` の窓をまとめる)
+fn orch_mix(s: &Score, on: &[usize]) -> [f64; 11] {
+    // まとまり: 0 オケヒ、1 キック、2 ベース、3 主旋律、4 ほか
+    let kind = |n: &str| match n {
+        _ if n == "orch" || n.starts_with("orch_") => 0,
+        "kick" => 1,
+        "bass" | "sub" => 2,
+        _ if n.starts_with("lead") || n.starts_with("riff") || n.starts_with("vox") => 3,
+        _ => 4,
+    };
+    let group = by_input(
+        s,
+        &s.tracks.iter().map(|t| kind(&t.name)).collect::<Vec<_>>(),
+    );
+    let mut r = crate::render::Renderer::new(s).unwrap();
+    // 最後に数える打の 1 秒後まで
+    let end = on.iter().max().map_or(0, |o| o + 48_000);
+    let total = end.min(r.meta().total_frames as usize);
+    let mut out = vec![0.0; total * 2];
+    let mut st = vec![vec![0.0; 9600]; 5];
+    let mut all = vec![Vec::with_capacity(total * 2); 5];
+    let mut at = 0;
+    while at < total {
+        let k = (total - at).min(4800);
+        let k = r.render_stems(&mut out[at * 2..(at + k) * 2], &group, &mut st);
+        if k == 0 {
+            break;
+        }
+        for (a, x) in all.iter_mut().zip(&st) {
+            a.extend_from_slice(&x[..k * 2]);
+        }
+        at += k;
+    }
+    let mono = |x: &[f32]| -> Vec<f32> { x.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect() };
+    let m: Vec<Vec<f32>> = all.iter().map(|x| mono(x)).collect();
+    let sum = |ks: &[usize]| -> Vec<f32> {
+        (0..m[0].len())
+            .map(|i| ks.iter().map(|&k| m[k][i]).sum())
+            .collect()
+    };
+    let win = |x: &[f32], ms: usize| -> f64 {
+        let e: f64 = on
+            .iter()
+            .flat_map(|&o| &x[o.min(x.len())..(o + ms * 48).min(x.len())])
+            .map(|v| (*v as f64).powi(2))
+            .sum();
+        10.0 * (e / (on.len() * ms * 48) as f64).max(1e-12).log10()
+    };
+    // 帯域の大きさは低域通過の量の差で
+    let band = |x: &[f32], lo: f32, hi: f32| -> f64 {
+        let e = |f: f32| 10f64.powf(win(&lowpass(x, f), 250) / 10.0);
+        10.0 * (e(hi) - e(lo)).max(1e-12).log10()
+    };
+    let low = sum(&[1, 2]);
+    let kick_rest = sum(&[0, 2, 3, 4]);
+    let (o, kick) = (&m[0], &m[1]);
+    let pre = sum(&[0, 1, 2, 3, 4]);
+    let post = mono(&out);
+    let peak = out.iter().fold(0f32, |a, v| a.max(v.abs()));
+    [
+        band(o, 80.0, 200.0),
+        band(o, 200.0, 400.0),
+        win(o, 30),
+        band(&low, 80.0, 200.0),
+        band(&low, 200.0, 400.0),
+        win(kick, 30) - win(&kick_rest, 30),
+        win(&lowpass(kick, 100.0), 30) - win(&lowpass(&kick_rest, 100.0), 30),
+        win(&m[3], 250) - win(&sum(&[0, 4]), 250),
+        win(&post, 250) - win(&pre, 250),
+        rms_db(&out),
+        20.0 * (peak as f64).log10(),
+    ]
+}
+
 /// ユーロビート 10 曲の RMS と peak (dBFS)。`cargo test --release -- --ignored euro_loudness --nocapture`
 #[test]
 #[ignore]

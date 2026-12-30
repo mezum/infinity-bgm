@@ -4,6 +4,7 @@ use super::common::*;
 pub(super) use super::stems::*;
 use crate::compose::internals::sound::REV_SWELL;
 use crate::compose::internals::*;
+use crate::compose::parts::timpani;
 use crate::compose::public::*;
 use crate::score::{
     ChordBars, ChordProg, Clip, Curve, Follow, Instrument, NoteSeq, Placement, Pos, Score, Section,
@@ -809,7 +810,8 @@ fn orch_hit_sound() {
 /// big room・トランス・ニューディスコの 20 曲で、合いの手は変わり目 (セクションの頭か、サビ・リフの途中の 8 小節フレーズの頭) の
 /// 直前の 1 小節に収まり、1 曲 4 か所以下、次の小節の頭に 1 発があり、ロール・ギャップ・チャイム・キメ・既存のオケヒと
 /// 同じ小節に無い (吸い込み系の FX・スネアのフィルと同じ小節の数は表に出す)。出る曲の割合はユーロビート 6 割・他 3 割以上。対象外のジャンルには
-/// orch トラックが無い。`--nocapture` で表 (割合・か所数・形・変わり目・同じ小節の効果) を出す
+/// orch トラックが無い。ティンパニを重ねるジャンル (`parts::timpani`) は、オケヒのどの打にも 1 音ずつ、同じ頭で、オケヒの和音の
+/// 音をティンパニの音域の 1 オクターブで鳴らす。`--nocapture` で表 (割合・か所数・形・変わり目・同じ小節の効果) を出す
 #[test]
 fn orch_fill_places() {
     let mut bad = vec![];
@@ -823,6 +825,7 @@ fn orch_fill_places() {
                 | Genre::Psytrance
                 | Genre::Euphoric
         );
+        let timpani = g == Genre::Eurobeat;
         let (mut songs, mut places) = (0, 0);
         let mut shapes: BTreeMap<String, usize> = BTreeMap::new();
         let mut wheres: BTreeMap<String, usize> = BTreeMap::new();
@@ -835,6 +838,24 @@ fn orch_fill_places() {
             if !target {
                 bad.push(format!("{g:?} {seed}: orch トラックがある"));
                 continue;
+            }
+            let timp = stats::expand(&s, timpani::TRACK);
+            if timpani {
+                let core = stats::expand(&s, "orch");
+                let hits = stats::chord_hits(&s, "orch");
+                let same = timp.len() == core.len()
+                    && timp.iter().zip(&core).all(|(t, c)| {
+                        let tone = |n: &i32| (n - t.midi).rem_euclid(12) == 0;
+                        let chord = hits.iter().find(|h| h.0 == c.beat);
+                        (t.beat - c.beat).abs() < 1e-6
+                            && (timpani::LOW..timpani::LOW + 12).contains(&t.midi)
+                            && chord.map_or(tone(&c.midi), |h| h.2.iter().any(tone))
+                    });
+                if !same {
+                    bad.push(format!("{g:?} {seed}: ティンパニがオケヒの打と違う"));
+                }
+            } else if !timp.is_empty() {
+                bad.push(format!("{g:?} {seed}: ティンパニがある"));
             }
             let p = plan_for(g.def(), seed, &Options::default());
             let sounds = |pl: &crate::score::Placement, x: u32| {

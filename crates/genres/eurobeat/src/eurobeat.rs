@@ -1128,7 +1128,11 @@ fn finish(s: &mut Draft, p: &Plan) {
             t.fx.push(crate::compose::sound::duck("orch", 0.6, 1.0));
         }
     }
+    crate::compose::parts::timpani::add(s, ORCH_TIMP);
 }
+
+/// オケヒに重ねるティンパニの音量 (docs/genres/eurobeat.md 7.8)
+const ORCH_TIMP: f32 = 0.8;
 
 /// サビの芯を 1 オクターブ上げた曲 (docs/genres/eurobeat.md 8.8。高いキーの曲は上げない) は、層を上げる前の高さに残す:
 /// 広がり (`lead_wide`) は芯の 1 オクターブ下、胴 (`lead_sub`) は 2 オクターブ下 (中低域の厚みを保つ)、上の層 (`lead_air`・
