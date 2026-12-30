@@ -20,7 +20,7 @@ lead_oct 8905497983d72970
 lead_pluck 521d57dd3dc0899d
 lead_sub f657e75e1fb64449
 lead_wide f6ac4fe2cc24deed
-master 5716d6bb8d50f0a4
+master 7b78dd82cd20d37c
 ohat 0d31d52f0ee98450
 orch b257a3693702dcaa
 orch_air c3ad5b486d1a0397
@@ -28,6 +28,7 @@ orch_bus 7bcbba1b6cbf3347
 orch_gate e816dcd22108d66b
 orch_hi 02cdaf7bacd88f3e
 orch_low 832b1dd9c8663268
+orch_timp ba991c0adf5ea516
 orch_tp e9c022b806573bdb
 orch_verb f817c3c84e6900a8
 pad 3ec116a48e14b451

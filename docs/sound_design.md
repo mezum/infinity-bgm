@@ -1840,6 +1840,46 @@ house・deep house・techno・dubstep・synthwave・chiptune には orch トラ�
 聴く場所: eurobeat seed 1 の 20 → 21・24 → 25 (シンセリフ 1、8 分 × 4)、44 → 45 (サビ 1)、56 (サビ 1 の最後、頭はリフ 2 の頭の 1 発)、
 100 → 101・104 → 105・108 → 109 (サビ 3。108 は付点)。
 
+### オケヒのティンパニ (`parts::timpani`、2026-12-30)
+
+オケヒの打に、音源 `fm4` で作ったティンパニを 1 音ずつ重ねる (トラック `orch_timp`、末尾)。新しいプラグインは作っていない。
+
+オケヒの鳴る曲 (`orch_census`、全ジャンル × 40 曲)。ほかのジャンルでは鳴らない (prog-house・j-core は音色の定義だけあり、合いの手の確率が 0):
+
+| ジャンル | 曲 | 1 曲の打 | 鳴る区間 | 音色 | ティンパニ |
+|---|---|---|---|---|---|
+| eurobeat | 40 / 40 | 82 | ドロップ (サビ・リフ) が 3/4、残りは主にヴァース | `orch_hit` + 層 | あり |
+| big-room | 26 / 40 | 10.8 | ドロップ | `orch_hit` | まだ |
+| uplifting | 26 / 40 | 11.6 | ドロップ、イントロ、ヴァース | `orch_hit` | まだ |
+| euphoric | 16 / 40 | 13.2 | ドロップ | `orch_hit` | まだ |
+| nu-disco | 28 / 40 | 13.4 | ドロップ、ヴァース、イントロ | ストリングスのヒット | 入れない (ディスコの弦のスタブで、オケヒの音ではない) |
+| psytrance | 26 / 40 | 12.9 | ドロップ、ヴァース、イントロ | ズワップ (`psy_zap`) | 入れない (効果音) |
+
+資料:
+
+- 円い膜のモードのうち、空気の質量の影響で周波数が 1 : 1.50 : 1.98 : 2.44 に寄る (1,1)・(2,1)・(3,1)・(4,1) が音程を作る。大きさは
+  およそ 5 : 4 : 3 : 1。打つ瞬間に倍音の揃わない短い成分がある。FM (DX7) でも作れ、キャリア 1 本に変調を掛けたメーカーの音色は
+  頭の打撃が本物らしい ([Sound On Sound: Practical Percussion Synthesis — Timpani](https://www.soundonsound.com/techniques/practical-percussion-synthesis-timpani))
+- 縁に近い所を打つので (0,1) は鳴りにくく、すぐ消える ([HyperPhysics: Timpani](https://hyperphysics.gsu.edu/hbase/Music/timpani.html))
+- 60 dB 落ちるまでの実測は (1,1) 0.8 秒・(2,1) 1.7 秒・(3,1) 2.7 秒・(4,1) 1.7 秒 (直径 64 cm)
+  ([Acoustics of the orchestral kettledrum](https://www.slideshare.net/slideshow/acoustics-of-the-orchestral-kettledrum/59009243))
+- 標準の 4 台の音域は D2〜A3 ([Wikipedia: Timpani](https://en.wikipedia.org/wiki/Timpani))
+- オケヒの楽器の内訳を書いた出典は見つからなかった ([Wikipedia: Orchestra hit](https://en.wikipedia.org/wiki/Orchestra_hit) は
+  「多くの楽器を同時に」とだけ書く)
+
+作り (資料から):
+- `fm4` の繋ぎ方 7 (1→2、3、4): キャリア 3 本が比 1 : 1.5 : 1.98、大きさ 1 : 0.8 : 0.6。(4,1) はいちばん弱いので省く
+- 頭の打撃: (1,1) に比 2.76 + 帰還の変調を 30 ms だけ掛ける
+
+作り (推測で決めた値):
+- 余韻は (1,1) 0.4・(2,1) 0.65・(3,1) 0.8 秒 (−35 dB まで)。順番は資料の通りだが、オケヒの 1 発に収まるよう上のモードを実物より短くした
+- 高さは G2〜F#3 (98〜185 Hz) の 1 オクターブ。胴の 3 本が 98〜370 Hz に並び、基音が 100 Hz より下のキック・サブベースとぶつからない。
+  80 Hz のハイパスと 5 kHz のローパスを掛ける
+- 和音のいちばん下の音を取る。主旋律とぶつかる根音を抜いた打 (`drop_orch_call_rubs`) は残った音になるので、新しいぶつかりは出ない
+- 変調の比・深さ・長さ、音量
+
+前後の値は docs/genres/eurobeat.md 7.8。
+
 ### 他のジャンルへの提案 (今回は入れていない)
 
 - EDM (ビッグルーム) のドロップ頭: インパクト・サブドロップに重ねて 1 発 (90 年代のレイヴ・ハードコアの語法。2026-12 から合いの手の後だけ入る)
