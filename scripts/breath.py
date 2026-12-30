@@ -101,12 +101,22 @@ if __name__ == '__main__':
     rows = []
     if sys.argv[1] == '--pop909': rows.append(('POP909', measure(pop909(sys.argv[2]))))
     else:
-        g = defaultdict(list)
+        g, pat, wide = defaultdict(list), defaultdict(dict), Counter()
         for l in open(sys.argv[1]):
             x = l.split()
             if len(x) < 5 or x[0] != 'BREATH': continue
             on = sorted({int(y.split(':')[0]) for y in x[4:]})
             g[x[1], x[2]].append((8 if ':A' in x[1] else 16, on))
+            if len(on) >= 16: pat[x[1], x[2]][x[3]] = [not any(b*16-4 <= q < b*16 for q in on) for b in (2, 4, 6)]
+            m = [int(y.split(':')[2]) for y in x[4:]]
+            wide[x[1], x[2]] += any(abs(p-q) > 12 for p, q in zip(m, m[1:]))
         rows = [(' '.join(k), measure(v)) for k, v in sorted(g.items(), key=lambda x: x[0][0])]
     print('|'+'|'.join(HEAD)+'|\n'+'|---'*len(HEAD)+'|')
+    if sys.argv[1] != '--pop909':
+        for (x, k), a in sorted(pat.items()):
+            print(x, k, '1 オクターブを超える跳躍のある曲', wide[x, k], end='')
+            t = pat.get((x[:-2], k), {})
+            both = [s for s in a if s in t]
+            if ':A' in x and both: print(f'、主題と 2・4・6 小節の空き方が同じ {pct(sum(a[s] == t[s] for s in both), len(both))} % ({len(both)} 曲)', end='')
+            print()
     for a, r in rows: print(f'|{a}|'+'|'.join(map(str, r))+'|')

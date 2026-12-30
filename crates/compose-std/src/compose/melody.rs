@@ -2683,7 +2683,7 @@ pub fn vary_tail(
 
 /// 主題 (16 小節): 8 小節のフレーズと、その最後の単位だけ末尾変化させた 8 小節 (docs 2.6 / 4.6)。モチーフの長さは
 /// 選んだ反復の構造の単位の数で決まる ([`ThemeDef`])。`cad` は前半・後半の終止、`qa` は問いと答えの向き
-/// ([`ThemeDef::qa`])。返り値は (主題 (`at` からの相対位置), 原型モチーフ)
+/// ([`ThemeDef::qa`])。返り値は (主題 (`at` からの相対位置), 原型モチーフ, 掛かった息継ぎの置き方)
 pub fn theme(
     rng: &mut Rng,
     st: &Style,
@@ -2691,7 +2691,7 @@ pub fn theme(
     at: i32,
     cad: (&[i32], &[i32]),
     th: &ThemeDef,
-) -> (Vec<Note>, Vec<Note>) {
+) -> (Vec<Note>, Vec<Note>, Breath) {
     // 線の規則は専用の乱数で掛ける (主の乱数の進み方と、主題のリズム・構造は規則の有無で変わらない)
     let mut own = Rng::new(rng.0, "melody-line");
     // 頂点の位置と階段状の反復 (docs/bar_head_contour.md) も専用の乱数で選ぶ
@@ -2742,25 +2742,7 @@ pub fn theme(
         let mut r = Rng::new(rng.0, "melody-grid");
         regrid(&mut r, st, h, &mut line, at, th.grids);
     }
-    // 弱起の役は、頭を抜く処理 (`rest_in`) と動きの型 (`moves`) が動かさない目印にもなるので、最後に外す
-    let mut added = vec![];
-    let filled = if th.breath.is_empty() {
-        vec![]
-    } else {
-        let mut r = Rng::new(rng.0, "melody-breath");
-        let kind = *r.weighted(th.breath);
-        let v = rebreathe(&mut r, st, h, &mut line, at, kind, th);
-        added.clone_from(&v);
-        if kind == Breath::Pickup { vec![] } else { v }
-    };
-    start(rng, st, h, &mut line, at, form, th);
-    for n in line.iter_mut().filter(|n| filled.contains(&n.start)) {
-        n.role = if h.is_ct(n.start, n.step) {
-            Role::Chord
-        } else {
-            Role::Passing
-        };
-    }
+    let (kind, added) = start_breath(rng, st, h, &mut line, at, form, th, th.breath);
     if !th.moves.is_empty() {
         // 予告 (`tease`) に使う原型の 1 小節目も、できた主題の高さにする (頭の音を抜いた主題は後ろから対応させる)
         let head = |n: &&Note| n.role != Role::Pickup && (at..at + BAR).contains(&n.start);
@@ -2788,11 +2770,10 @@ pub fn theme(
             th.chroma,
         );
     }
-    if !added.is_empty() {
-        unjump(h, &mut line, at, &added);
-    }
+    unjump(h, &mut line, at, &added);
     probe(3, (8 / form.len() as i32).max(1), &line);
-    (shift(&line, -at, 0), base)
+    let kind = if added.is_empty() { Breath::Keep } else { kind };
+    (shift(&line, -at, 0), base, kind)
 }
 
 /// 主題の頭の小節のリズムを型 `grids` に置き換える確率 (主題ごと)
@@ -3981,7 +3962,40 @@ impl Breath {
     ];
 }
 
-/// 息継ぎの置き方 `kind` を主題 (`at` からの 16 小節。絶対位置) に掛ける。どの区切りにも同じリズムと入り方を使う (入り方は、大きく跳ぶ区切りだけ替える)。
+/// 息継ぎの置き方を `kinds` から専用の乱数で選んで掛け ([`rebreathe`])、頭の音を決める ([`start`])。選んだ置き方と足した音の位置を
+/// 返す (後の処理のあとに [`unjump`] を掛ける)。主題と A メロで使う
+#[allow(clippy::too_many_arguments)]
+pub fn start_breath(
+    rng: &Rng,
+    st: &Style,
+    h: &Harm,
+    line: &mut Vec<Note>,
+    at: i32,
+    form: &[Op],
+    th: &ThemeDef,
+    kinds: &[(Breath, f64)],
+) -> (Breath, Vec<i32>) {
+    let (mut kind, mut added) = (Breath::Keep, vec![]);
+    if !kinds.is_empty() {
+        let mut r = Rng::new(rng.0, "melody-breath");
+        kind = *r.weighted(kinds);
+        added = rebreathe(&mut r, st, h, line, at, kind, th);
+    }
+    start(rng, st, h, line, at, form, th);
+    // 弱起の役は、頭を抜く処理 (`rest_in`) と動きの型 (`moves`) が動かさない目印にもなるので、最後に外す
+    if matches!(kind, Breath::Land | Breath::Through) {
+        for n in line.iter_mut().filter(|n| added.contains(&n.start)) {
+            n.role = if h.is_ct(n.start, n.step) {
+                Role::Chord
+            } else {
+                Role::Passing
+            };
+        }
+    }
+    (kind, added)
+}
+
+/// 息継ぎの置き方 `kind` を主題 (`at` からの 16 小節。絶対位置) か A メロ (8 小節) に掛ける。どの区切りにも同じリズムと入り方を使う (入り方は、大きく跳ぶ区切りだけ替える)。
 /// 8 小節の終わりの息継ぎは必ず残す。
 /// 仕上げが直す音や跳躍が増える ([`no_worse`])・同じ高さが長く続く区切りは元のまま。置けた区切りが半分に届かなければ何もしない。
 /// 足した音 (役は [`Role::Pickup`]) の位置を返す
@@ -4004,7 +4018,12 @@ fn rebreathe(
         let free = |b: &&i32| {
             !th.keep_ends.contains(&(**b as u32 - 1)) && (th.flourish <= 0.0 || **b % 4 != 0)
         };
-        bars.iter().filter(gap).filter(free).copied().collect()
+        // 線の中の区切りだけ (A メロは 8 小節)
+        let last = line.last().map_or(0, |n| (n.start - at) / BAR);
+        let inside = |b: &&i32| **b <= last;
+        (bars.iter().filter(inside).filter(gap).filter(free))
+            .copied()
+            .collect()
     };
     let bars = match kind {
         Breath::Keep => return vec![],
@@ -4119,7 +4138,7 @@ fn rebreathe(
 
 /// 息継ぎをずらして足した音 (位置 `added`) の前後が、後の処理 (動きの型・テンション) で 1 オクターブを超えて離れた区切りは、
 /// 足した音を外し、前の音を次の句の頭まで伸ばす
-fn unjump(h: &Harm, line: &mut Vec<Note>, at: i32, added: &[i32]) {
+pub fn unjump(h: &Harm, line: &mut Vec<Note>, at: i32, added: &[i32]) {
     for t in (at + 2 * BAR..at + 16 * BAR).step_by(2 * BAR as usize) {
         let own = |n: &Note| (t - BAR..t).contains(&n.start) && added.contains(&n.start);
         let mut v = line.clone();

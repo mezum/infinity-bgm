@@ -35,4 +35,4 @@ uplift 7f93c1c2a7a36f8e
 verb_hall cc60705c3b9849f4
 verb_room cf76ee9e387a8251
 verb_shim dc5c4a541a260cbe
-vox 1c6386dcc1c7bbe5
+vox 5c5bfc88a5bc7893

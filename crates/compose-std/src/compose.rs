@@ -890,7 +890,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             mel.motions.push(st.motion);
             let house = p.genre.arrange.house;
             let drop = first(Drop).unwrap();
-            let (hook, base) = theme(rng, st, h, drop.t(), (th.mid, th.end), &th);
+            let (hook, base, breath) = theme(rng, st, h, drop.t(), (th.mid, th.end), &th);
             // ブレイクなどの拡大した主題は、息継ぎを変えない
             let slow = if th.breath.is_empty() {
                 hook.clone()
@@ -915,7 +915,32 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                     ..*st
                 };
                 limit_runs(&short, h, &mut v);
-                melody::start(&r, st, h, &mut v, s.t(), form, &th);
+                // 息継ぎの置き方は、主題と違うものから選ぶ (A メロとサビの対比。docs/melody.md 6.29)。空く区切りが主題と同じになったら
+                // 選び直す。句末の返しと語尾の飾りは A メロに無い
+                let a_th = ThemeDef {
+                    keep_ends: &[],
+                    flourish: 0.0,
+                    ..th
+                };
+                let gaps = |v: &[Note], at: i32| {
+                    [2, 4, 6].map(|b| {
+                        let t = at + b * BAR;
+                        !v.iter().any(|n| (t - 4 * S16..t).contains(&n.start))
+                    })
+                };
+                let mut kinds: Vec<_> = (th.breath.iter().copied())
+                    .filter(|k| k.0 != breath)
+                    .collect();
+                let v = loop {
+                    let mut w = v.clone();
+                    let (kind, added) =
+                        melody::start_breath(&r, st, h, &mut w, s.t(), form, &a_th, &kinds);
+                    melody::unjump(h, &mut w, s.t(), &added);
+                    if kinds.len() <= 1 || gaps(&w, s.t()) != gaps(&hook, 0) {
+                        break w;
+                    }
+                    kinds.retain(|k| k.0 != kind);
+                };
                 shift(&v, -s.t(), 0)
             });
             // 2 回目以降のドロップの変奏 (docs/melody_issues_plan.md M5)。フェイクドロップは数えず、変えない。
@@ -1166,7 +1191,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             melody::start(rng, &a_st, h, &mut amelo, a_sec.t(), form, &a_th);
             let amelo = shift(&amelo, -a_sec.t(), 0);
             let sabi_sec = first(Drop).unwrap();
-            let (sabi, _) = theme(rng, &sabi_st, h, sabi_sec.t(), (th.mid, th.end), &th);
+            let (sabi, ..) = theme(rng, &sabi_st, h, sabi_sec.t(), (th.mid, th.end), &th);
             // B メロ: A メロ (動きがある) とサビ (フック) の間で落ち着かせてから持ち上げる、音数の少ない上行
             let b_sec = first(BMelo).unwrap();
             let bmelo = pre_chorus(rng, &EURO_B, h, b_sec.t(), 8, first_step(&sabi), false);
@@ -1257,9 +1282,9 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             let chip_b = th.style.with_motion(&mut mr);
             mel.motions.extend([chip_a.motion, chip_b.motion]);
             let a_sec = first(ThemeA).unwrap();
-            let (a, _) = theme(rng, &chip_a, h, a_sec.t(), (th.mid, th.end), &th);
+            let (a, ..) = theme(rng, &chip_a, h, a_sec.t(), (th.mid, th.end), &th);
             let b_sec = first(ThemeB).unwrap();
-            let (b, _) = theme(rng, &chip_b, h, b_sec.t(), (CAD_HALF, CAD_HALF), &th);
+            let (b, ..) = theme(rng, &chip_b, h, b_sec.t(), (CAD_HALF, CAD_HALF), &th);
             for s in &p.secs {
                 // 2 周目は 1 オクターブ上 (docs 5.2 A')。B' も上げて、A' から B' のアウフタクトで
                 // 2 オクターブ近く落ちないようにする。高くなりすぎるキーでは上げない
