@@ -966,7 +966,20 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         }
                     }
                     // 落ちサビ: 主題をそのまま鍵盤で (ハウスはリードがピアノ)
-                    Quiet => mel.add(keys, "hook", &hook, s.t(), s.bars, unit, oct),
+                    Quiet => {
+                        // コードがドロップと違うので、仕上げで同じ高さが続くなら切る
+                        let mut v = shift(&hook, s.t(), 0);
+                        melody::tidy(h, &mut v);
+                        let same =
+                            |w: &[Note]| w.iter().all(|n| (n.step, n.acc) == (w[0].step, w[0].acc));
+                        if !th.breath.is_empty() && v.windows(5).any(same) {
+                            limit_runs(st, h, &mut v);
+                            v = shift(&v, -s.t(), 0);
+                        } else {
+                            v = hook.clone();
+                        }
+                        mel.add(keys, "hook", &v, s.t(), s.bars, unit, oct)
+                    }
                     // ブリッジ (C メロ): ビルドと同じ控えめなロングトーンで次のドロップの最初の音へ上がる
                     Bridge => {
                         let v =

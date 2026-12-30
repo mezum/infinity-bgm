@@ -2743,12 +2743,14 @@ pub fn theme(
         regrid(&mut r, st, h, &mut line, at, th.grids);
     }
     // 弱起の役は、頭を抜く処理 (`rest_in`) と動きの型 (`moves`) が動かさない目印にもなるので、最後に外す
+    let mut added = vec![];
     let filled = if th.breath.is_empty() {
         vec![]
     } else {
         let mut r = Rng::new(rng.0, "melody-breath");
         let kind = *r.weighted(th.breath);
         let v = rebreathe(&mut r, st, h, &mut line, at, kind, th);
+        added.clone_from(&v);
         if kind == Breath::Pickup { vec![] } else { v }
     };
     start(rng, st, h, &mut line, at, form, th);
@@ -2785,6 +2787,9 @@ pub fn theme(
             at,
             th.chroma,
         );
+    }
+    if !added.is_empty() {
+        unjump(h, &mut line, at, &added);
     }
     probe(3, (8 / form.len() as i32).max(1), &line);
     (shift(&line, -at, 0), base)
@@ -3018,8 +3023,18 @@ fn moves(rng: &mut Rng, st: &Style, h: &Harm, line: &mut Vec<Note>, at: i32, th:
         let x = || v.iter().map(|n| n.step);
         x().max().zip(x().min()).map_or(0, |(a, b)| a - b)
     };
-    let good =
-        |v: &[Note]| off(v) <= off(line) && no_worse(h, line, v) && span(v) <= span(line).max(12);
+    // 1 オクターブを超える跳躍 (弱起の前後を含む)。息継ぎをずらすジャンルは増やさない
+    let wide = |v: &[Note]| {
+        (v.windows(2))
+            .filter(|w| !th.breath.is_empty() && (w[1].step - w[0].step).abs() > 7)
+            .count()
+    };
+    let good = |v: &[Note]| {
+        off(v) <= off(line)
+            && no_worse(h, line, v)
+            && span(v) <= span(line).max(12)
+            && wide(v) <= wide(line)
+    };
     // 音階をなぞる音 (5 音以上続く順次) は 6 分の 1 まで
     let scales = scale_run_len(line).max(line.len() / 6);
     // 小節の頭の高さが 8 小節のあいだ上下を繰り返す (docs/bar_head_contour.md)
@@ -3966,7 +3981,7 @@ impl Breath {
     ];
 }
 
-/// 息継ぎの置き方 `kind` を主題 (`at` からの 16 小節。絶対位置) に掛ける。どの区切りにも同じリズムと入り方を使う。
+/// 息継ぎの置き方 `kind` を主題 (`at` からの 16 小節。絶対位置) に掛ける。どの区切りにも同じリズムと入り方を使う (入り方は、大きく跳ぶ区切りだけ替える)。
 /// 8 小節の終わりの息継ぎは必ず残す。
 /// 仕上げが直す音や跳躍が増える ([`no_worse`])・同じ高さが長く続く区切りは元のまま。置けた区切りが半分に届かなければ何もしない。
 /// 足した音 (役は [`Role::Pickup`]) の位置を返す
@@ -4001,10 +4016,13 @@ fn rebreathe(
         },
     };
     // 仕上げの後に同じ高さが続く数
-    let run = |v: &[Note]| {
+    let tidied = |v: &[Note]| {
         let mut v = v.to_vec();
         tidy(h, &mut v);
-        (v.chunk_by(|a, b| (a.step, a.acc) == (b.step, b.acc)))
+        v
+    };
+    let run = |v: &[Note]| {
+        (tidied(v).chunk_by(|a, b| (a.step, a.acc) == (b.step, b.acc)))
             .map(<[Note]>::len)
             .max()
     };
@@ -4034,20 +4052,50 @@ fn rebreathe(
         };
         let (mut v, mut n) = (line.clone(), 0);
         for t in bars.iter().map(|b| at + b * BAR) {
-            let mut w = v.clone();
             let led = |v: &[Note]| {
                 v.iter()
                     .any(|n| n.role == Role::Pickup && (t - 4 * S16..t).contains(&n.start))
             };
-            if led(&w) {
+            if led(&v) {
                 continue;
             }
-            add_pickup(st, h, &mut w, t, &plan);
-            break_scales(h, &mut w);
-            if !led(&w) || (kind == Breath::Land && !hold_head(&mut w, t)) {
-                continue;
-            }
-            if no_worse(h, &v, &w) && run(&w) <= run(&v) {
+            // 足した音の前後の段の差
+            let jumps = |v: &[Note]| -> Vec<i32> {
+                (v.windows(2))
+                    .filter(|w| w.iter().any(|n| n.role == Role::Pickup))
+                    .filter(|w| w[1].start > t - BAR && w[1].start <= t)
+                    .map(|w| w[1].step - w[0].step)
+                    .collect()
+            };
+            // 引いた入り方が 1 オクターブを超えて跳ぶ区切りは、ほかの入り方を試す。長 6 度を超えて落ちる入り方は、ほかに無いときだけ
+            let kinds = [
+                plan.kind,
+                PickKind::StepDown,
+                PickKind::Turn,
+                PickKind::StepUp,
+                PickKind::Arp,
+            ];
+            let fits: Vec<Vec<Note>> = (kinds.into_iter())
+                .filter_map(|k| {
+                    let mut w = v.clone();
+                    let plan = PickupPlan {
+                        kind: k,
+                        ..plan.clone()
+                    };
+                    add_pickup(st, h, &mut w, t, &plan);
+                    break_scales(h, &mut w);
+                    let ok = led(&w)
+                        && (kind != Breath::Land || hold_head(&mut w, t))
+                        && [&w, &tidied(&w)]
+                            .iter()
+                            .all(|w| jumps(w).iter().all(|d| d.abs() <= 7))
+                        && no_worse(h, &v, &w)
+                        && run(&w) <= run(&v);
+                    ok.then_some(w)
+                })
+                .collect();
+            let near = fits.iter().position(|w| jumps(w).iter().all(|&d| d >= -5));
+            if let Some(w) = fits.into_iter().nth(near.unwrap_or(0)) {
                 (v, n) = (w, n + 1);
             }
         }
@@ -4067,6 +4115,25 @@ fn rebreathe(
         .filter(|n| n.role == Role::Pickup && n.start > at && !old.contains(&n.start))
         .map(|n| n.start)
         .collect()
+}
+
+/// 息継ぎをずらして足した音 (位置 `added`) の前後が、後の処理 (動きの型・テンション) で 1 オクターブを超えて離れた区切りは、
+/// 足した音を外し、前の音を次の句の頭まで伸ばす
+fn unjump(h: &Harm, line: &mut Vec<Note>, at: i32, added: &[i32]) {
+    for t in (at + 2 * BAR..at + 16 * BAR).step_by(2 * BAR as usize) {
+        let own = |n: &Note| (t - BAR..t).contains(&n.start) && added.contains(&n.start);
+        let mut v = line.clone();
+        tidy(h, &mut v);
+        if !v.windows(2).any(|w| {
+            (own(&w[0]) || own(&w[1])) && w[1].start <= t && (w[1].step - w[0].step).abs() > 7
+        }) {
+            continue;
+        }
+        line.retain(|n| !own(n));
+        if let Some(p) = line.iter_mut().rev().find(|n| n.start < t) {
+            p.len = t - p.start;
+        }
+    }
 }
 
 /// 小節の頭 `t` の音で句を終える: 2 拍目の裏までの音を消し、頭の音を 1 拍半まで伸ばす。その小節に次の句の音が残らなければ false

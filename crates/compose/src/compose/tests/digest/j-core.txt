@@ -1,10 +1,10 @@
-(head) 598591ff270c0a81
-arp b85ae13075c12c5b
+(head) 435d88546c8863b4
+arp f7aa57aa6dd1a4fa
 bass 1be4f2b70076b08a
 brk aa23d095ea451367
 chime_down 31763aa0f02d7d2e
 chime_up 4c83822ec3e7029d
-chords 3172be9200ce9d51
+chords 3eeb5823d0aa3193
 clap 1fa52ad2bd060859
 crash 5dcc6164000a4043
 downlift 7200b43d434e8a8c
@@ -14,12 +14,12 @@ fall_short 620676d6955a7a07
 gap_snare 35dd0023d048f4d2
 hat 8782553fc7f2b7be
 impact f7b2d8f0d434be97
-keys 8ebabdc9f79212d4
+keys 2b559e4035aac457
 keys_arp 2ec60800a43cabeb
 kick 6b6b96c7d5e14072
-lead 0a561109da3e1d17
-lead2 6e2824aac44ed775
-lead_wide eed81aca0b81a7eb
+lead 03b9adbcb0d2b3f6
+lead2 de4ef01ef7a8f6c4
+lead_wide ed0348b483cb9c93
 master c9b37e369a3fae3a
 ohat 0a9cee4b7ec11aa5
 pad 75215a8f79577128
@@ -28,7 +28,7 @@ perc bc9ca5795be2b2ee
 rev_clap 5c115fa7af6f99b8
 rev_crash 6372b9a92bd3b365
 rev_kick 8fe676a1b16db86d
-ride ba8f096212a98e6e
+ride 1222518c974e8e86
 riser eb121f091bd75c0a
 riser_short 3f3db19710ead9fe
 snare 4f3600ca25ed80c4
@@ -37,4 +37,4 @@ toms 78c4141fdfc6e588
 uplift 16e80bcf551b2b06
 verb_hall 87f52f4b35afa9c2
 verb_room b54987e7ea44adf0
-vox 2207c38e88774ed1
+vox a6ae65fd6c174482

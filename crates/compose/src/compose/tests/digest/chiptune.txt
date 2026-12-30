@@ -1,13 +1,13 @@
-(head) 12ff37c45bde82ea
+(head) 4e5a42186641450d
 arp f478a5d9e6f870ac
 chip_fall d3987b19b930868d
 chip_sweep 7c69d0c3e1defc99
 crash 3ce92551bfa45d0d
 hat 11e8cebcc93f1627
 kick 82fce9efa4b09629
-lead d4a1e2c977fe40dd
-lead_alt c1a9418464c3a6fe
+lead 000152a8013292a8
+lead_alt 06acf3ea6ab9c58f
 master 3f0fa8f046f4afe1
-pulse2 d080eff3280cc90a
+pulse2 9aeabdc1ea54bb12
 snare 93e51863df4326ae
 tri 9c909651e036dd91
