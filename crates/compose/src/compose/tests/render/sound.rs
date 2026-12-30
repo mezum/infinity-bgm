@@ -150,17 +150,15 @@ fn break_build_kick_fade() {
         if d.family == Family::Dance && expect && builds == 0 {
             bad.push(format!("{g:?}: ブレイク明けのビルドが無い"));
         }
-        let sample = sample
-            .map(|seed| (g, seed))
-            .filter(|x| heavy_genres().contains(&x.0));
+        let sample = sample.map(|seed| (g, seed));
         (bad, sample, line)
     };
     let mut bad = vec![];
     let mut samples = vec![];
     std::thread::scope(|sc| {
-        let hs: Vec<_> = GENRES
-            .iter()
-            .map(|&g| crate::test_jobs::spawn(sc, move || check(g)))
+        let hs: Vec<_> = heavy_genres()
+            .into_iter()
+            .map(|g| crate::test_jobs::spawn(sc, move || check(g)))
             .collect();
         for h in hs {
             let (b, sample, line) = h.join().unwrap();
@@ -372,11 +370,9 @@ fn lead_stands_out() {
                         })
                         .map(|x| x.at + x.bars)
                         .unwrap();
-                    let meta = crate::render::Renderer::new(&s).unwrap().meta().clone();
-                    let st = stems(&s, Some(meta.bars[end as usize - 1]));
                     let mut bad = vec![];
                     let mut melodies = 0;
-                    for b in balance(&s, &st) {
+                    for b in balance_until(&s, end) {
                         let id = format!("{g:?} {seed} {} ({}): {b:?}", b.label, b.main);
                         let melody =
                             matches!(b.main.as_str(), "lead" | "riff" | "lead_alt" | "keys");

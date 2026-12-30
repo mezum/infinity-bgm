@@ -225,18 +225,24 @@ expression.rs 2・stereo.rs 2・lead_layers.rs 1・title.rs 1。
 ## 5. 描画の結果の持ち越し (ディスクのキャッシュ)
 
 2026-12-30 に入れた。描画の検査の時間の大半は、曲全体の描画 (`song`)・型を当てた描画 (`chain_types_sane`)・音色の候補のソロ (`timbre_levels_matched`)
-で決まる。この 3 つは、譜面と描画の材料が前に流したときと同じなら、前に測った値で済ませられる。
+で決まる。この 3 つと `lead_stands_out` は、譜面と描画の材料が前に流したときと同じなら、前に測った値で済ませられる。
 
 ### 5.1 使い方
 
-環境変数 `IBGM_SONG_CACHE` に置き場所のフォルダを渡したときだけ効く (既定は効かない)。コンテナでは worktree をまたいで共有できる場所にする:
+環境変数 `IBGM_SONG_CACHE` に置き場所のフォルダを渡したときだけ効く。`scripts/sandbox.sh` は、worktree をまたいで共有できる
+コンテナの `$HOME/w/song-cache` を渡すので、sandbox では普段から効いている (手元の機械で直接流すときは既定で効かない)。
+切るときはコマンドの中で空にする:
 
 ```sh
-scripts/sandbox.sh 'IBGM_SONG_CACHE=$HOME/w/song-cache IBGM_TEST_JOBS=8 cargo test --release -p ibgm-compose -- --test-threads=8 tests::render' > out.txt 2>&1
+scripts/sandbox.sh 'IBGM_SONG_CACHE= IBGM_TEST_JOBS=8 cargo test --release -p ibgm-compose -- --test-threads=8 tests::render' > out.txt 2>&1
 ```
 
+全部を描き直すのは次の時点:
+
+- リリース前 (`scripts/check.sh` は `IBGM_SONG_CACHE` を空にして流すので、いつも全部を描く)
+- 持ち越した値と描き直した値が違って検査が落ちたとき (5.3。空にして流し直し、鍵に足りない材料を探して足す)
+
 - 残すのは測った値だけ (1 件 1 ファイルの小さな YAML)。PCM は残さない。枝が違っても、鍵が中身で決まるので混ざらない
-- 全部を描き直すときは付けない。`scripts/check.sh` (リリース前) は付けていないので、いつも全部を描く
 - Linux 以外では効かない (数学関数の中身と CPU を確かめられないため)
 
 ### 5.2 鍵 (`crates/compose/src/compose/tests/song.rs` の `carry`・`carried`)
@@ -246,8 +252,9 @@ scripts/sandbox.sh 'IBGM_SONG_CACHE=$HOME/w/song-cache IBGM_TEST_JOBS=8 cargo te
 - 譜面の中身 (配線に下ろす前の YAML 全体) と、測る値の種類・区間
 - 描画の材料: `crates/core` と、その Cargo.toml から辿ったワークスペースの依存 (`dsp`・`limiter`・`sdk`)、`osc`・`xover`、`plugins/` (組み込みの wasm)、
   `Cargo.toml`・`Cargo.lock`・`rust-toolchain.toml`・`.cargo/config.toml`
-- 指標の計算: `tests/song.rs` 自身と `crates/compose/src/lib.rs` (検査の `render`)。**持ち越す値の計算はこのファイルに置く** (外の補助を呼ぶなら
-  `MATERIALS` に足す)
+- 指標の計算: `tests/song.rs`・`tests/stems.rs` (`lead_stands_out` の主役と伴奏のバランス) と `crates/compose/src/lib.rs` (検査の
+  `render`)。**持ち越す値の計算はこの 2 つのファイルに置く** (外の補助を呼ぶなら `MATERIALS` に足す)。`stems.rs` が使う共通の処理の
+  定数 (主役の候補の並び・共有の空間のバス名と返りの値) は、値そのものを鍵に入れる
 - `rustc -vV`、デバッグビルドか、組み込みを静的につなぐ構成 (`static-builtin`) か、libm の中身、CPU の種類、環境変数 (`IBGM_*` のうち対象の絞り込みと並列の数を除くもの・`CARGO_PROFILE_*`・`*RUSTFLAGS`)
 
 ### 5.3 古い値を使わないための抑え
@@ -259,7 +266,7 @@ scripts/sandbox.sh 'IBGM_SONG_CACHE=$HOME/w/song-cache IBGM_TEST_JOBS=8 cargo te
 
 ### 5.4 乗せていないもの
 
-`lead_stands_out`・`tape_stop`・`gap_keeps_tail_and_fills`・`bass_note_length`・低域の検査 (`low_overlap`) など。指標の計算がよく変わるファイル
+`tape_stop`・`gap_keeps_tail_and_fills`・`bass_note_length`・低域の検査 (`low_overlap`) など。指標の計算がよく変わるファイル
 (`tests/sound.rs` など) にあり、鍵にそのファイルを入れるとすぐ無効になる。乗せるなら計算を `song.rs` のような小さなファイルに分けてから。
 
 ### 5.5 曲の一部だけを描いて音量を見積もる案 (入れていない)

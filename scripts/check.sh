@@ -10,6 +10,8 @@
 set -eu
 cd "$(dirname "$0")/.."
 export IBGM_TEST_JOBS="${IBGM_TEST_JOBS:-8}"
+# 描画の結果の持ち越し (docs/compose_parallel.md 5 章) は使わず、全部を描く
+export IBGM_SONG_CACHE=
 
 cargo fmt --check
 cargo clippy --release --workspace --all-targets --features ibgm-compose/reports -- -D warnings

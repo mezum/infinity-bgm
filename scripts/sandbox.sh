@@ -8,6 +8,8 @@
 #   scripts/sandbox.sh 'IBGM_GENRES=rawstyle IBGM_TEST_JOBS=8 cargo test --release -p ibgm-compose -- --test-threads=8 tests::render' > out.txt 2>&1
 #
 # 1 本の並列は 8 まで (メモリ。コンテナは 15 GB で、8 並列の描画 1 本が約 3 GB)。再生エンジン・アプリのテストも流せる (node は無いので Web 版の check.mjs だけ Mac)。
+# 描画の結果の持ち越し (docs/compose_parallel.md 5 章) は普段から使う (IBGM_SONG_CACHE=$HOME/w/song-cache を渡す)。
+# 全部を描き直すときはコマンドの中で IBGM_SONG_CACHE= (空) を付ける。
 # ビルドの置き場は作業場所ごと (共有すると、別の作業場所の古いバイナリでテストが走ることがあった)。
 # 送るのはコミット前の内容も含む作業場所そのまま。結果のファイルは戻らない。例外は譜面のダイジェストで、コマンドに IBGM_BLESS があり、
 # 成功したときだけ Mac に写す。
@@ -24,7 +26,7 @@ rsync -rlpD -c --delete --rsync-path="mkdir -p w/$name && rsync" --exclude .git 
 job=w/.jobs/$name-$$-$(date +%s)
 on() { ssh -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=4 sandbox "$@"; }
 # 空いている札を順に試し (99 = 取れなかった)、どれも埋まっていたら 5 秒おきに試し直す (1 枚に決めて待つと、ほかが空いても移れない)。
-printf '%s\n' "cd ~/w/$name" "export RUSTC_WRAPPER=sccache CARGO_TARGET_DIR=\$HOME/w/target-$name" "$1" | on "mkdir -p w/.jobs && cat > $job.sh
+printf '%s\n' "cd ~/w/$name" "export RUSTC_WRAPPER=sccache CARGO_TARGET_DIR=\$HOME/w/target-$name IBGM_SONG_CACHE=\$HOME/w/song-cache" "$1" | on "mkdir -p w/.jobs && cat > $job.sh
 setsid bash -c 'while :; do for i in 1 2 3; do flock -n -E 99 ~/heavy.lock.\$i bash -l $job.sh; r=\$?; [ \$r -ne 99 ] && { echo \$r > $job.rc; exit; }; done; sleep 5; done' > $job.log 2>&1 < /dev/null &
 echo \$! > $job.pid"
 out=$(mktemp)

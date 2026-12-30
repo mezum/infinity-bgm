@@ -31,6 +31,7 @@ mod reroll;
 mod song;
 mod sound;
 mod space_fx;
+mod stems;
 mod stereo;
 mod structure;
 mod title;
