@@ -165,7 +165,16 @@ pub(super) fn lift_last_drop(p: &Plan, h: &Harm, mel: &mut Mel) {
     }
     let mt = mel.tracks.get_mut(name).unwrap();
     let n = mt.notes[i];
+    // 息継ぎをずらす弱起から 1 オクターブを超えて跳ばない (docs/melody.md 6.29)
+    let led = (mt.notes.iter())
+        .filter(|x| x.start < n.start)
+        .max_by_key(|x| x.start)
+        .filter(|x| !p.genre.theme.breath.is_empty() && x.role == melody::Role::Pickup)
+        .map(|x| x.step);
     for c in n.step + 1..=n.step + 3 {
+        if led.is_some_and(|s| c - s > 7) {
+            break;
+        }
         let mut m = n;
         (m.step, m.acc) = (c, h.alt(n.start, c));
         let v = mel_pitch(p, mt, &m);

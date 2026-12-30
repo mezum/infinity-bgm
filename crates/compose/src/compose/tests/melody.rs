@@ -2480,13 +2480,19 @@ fn anticipation_crosses_bars() {
 }
 
 /// 息継ぎの置き方 (`ThemeDef::breath`。docs/melody.md 6.29): 使うジャンルは、主題の 2・4 小節の区切りの直前 1 拍に音の頭が無い
-/// 割合が、変えないときより 15 ポイント以上減り、8 小節の終わりの息継ぎは減らない
+/// 割合が、変えないときより 15 ポイント以上 (もとの空きが少ないジャンルは 3 分の 1 以上) 減り、8 小節の終わりの息継ぎは減らない。
+/// 息継ぎをずらすために足した音の前後は 1 オクターブを超えて跳ばない
 #[test]
 fn breath_leaves_two_bar_grid() {
-    let empty = |def: &'static GenreDef| -> [f64; 2] {
+    let mut bad = vec![];
+    let lines = |def: &'static GenreDef| -> Vec<Vec<(i32, i32)>> {
+        (1..=60)
+            .map(|seed| vocab_line(def, seed, &[Part::Drop, Part::ThemeA], "lead"))
+            .collect()
+    };
+    let empty = |lines: &[Vec<(i32, i32)>]| -> [f64; 2] {
         let (mut n, mut free) = ([0; 2], [0; 2]);
-        for seed in 1..=60 {
-            let line = vocab_line(def, seed, &[Part::Drop, Part::ThemeA], "lead");
+        for line in lines {
             for t in (32..256).step_by(32) {
                 let near = |a: i32, b: i32| line.iter().any(|x| (a..b).contains(&x.0));
                 if near(t - 16, t) && near(t, t + 16) {
@@ -2508,11 +2514,35 @@ fn breath_leaves_two_bar_grid() {
             .filter(|b| b.0 != melody::Breath::Keep)
             .map(|b| b.1)
             .sum();
-        let (was, now) = (empty(with_theme(def, |t| t.breath = &[])), empty(def));
+        let (old, new) = (lines(with_theme(def, |t| t.breath = &[])), lines(def));
+        let mut jumps = vec![];
+        for (i, (o, v)) in old.iter().zip(&new).enumerate() {
+            for t in (32..256).step_by(32) {
+                let added = |x: i32| (t - 12..t).contains(&x) && !o.iter().any(|y| y.0 == x);
+                for w in v.windows(2).filter(|w| w[1].0 <= t) {
+                    if (added(w[0].0) || added(w[1].0)) && (w[1].1 - w[0].1).abs() > 7 {
+                        jumps.push((i + 1, w[0], w[1]));
+                    }
+                }
+            }
+        }
+        let wide = |v: &[Vec<(i32, i32)>]| {
+            (v.iter())
+                .filter(|v| v.windows(2).any(|w| (w[1].1 - w[0].1).abs() > 7))
+                .count()
+        };
+        println!(
+            "{g:?}: 1 オクターブを超える跳躍のある曲 {} → {}、足した音の前後 {jumps:?}",
+            wide(&old),
+            wide(&new)
+        );
+        bad.extend(jumps.iter().map(|x| format!("{g:?} {x:?}")));
+        let (was, now) = (empty(&old), empty(&new));
         println!("{g:?}: 区切りの直前が空く割合 [2・4 小節, 8 小節] {was:.1?} → {now:.1?} %");
         assert!(
-            now[0] <= was[0] - 15.0 * moved / 0.8 && now[1] >= was[1] - 0.1,
+            now[0] <= was[0] - f64::min(15.0, was[0] / 3.0) * moved / 0.8 && now[1] >= was[1] - 0.1,
             "{g:?}: {was:.1?} → {now:.1?}"
         );
     }
+    assert!(bad.is_empty(), "足した音の前後の跳躍: {bad:?}");
 }

@@ -57,6 +57,8 @@ pub const DEF: GenreDef = GenreDef {
         ],
         // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
         breath: crate::compose::melody::Breath::MIX,
+        // 12 小節目の終わりは変えない (4 小節の頭の弱起が多くなりすぎないように)
+        keep_ends: &[11],
         ..BASE.theme
     },
     sound: SoundDef {
