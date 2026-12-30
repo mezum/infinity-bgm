@@ -851,7 +851,11 @@ fn finish(s: &mut Draft, _: &Plan) {
     if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "sub") {
         t.volume *= SUB_GAIN;
     }
+    crate::compose::parts::timpani::add(s, ORCH_TIMP);
 }
+
+/// オケヒに重ねるティンパニの音量 (docs/sound_design.md「オケヒのティンパニ」)
+const ORCH_TIMP: f32 = 0.45;
 
 /// 音色の型 (`SoundDef::classic`)
 const CLASSIC: ClassicSound = ClassicSound {

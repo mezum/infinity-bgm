@@ -19,9 +19,10 @@ lead2 d9a077a372e944da
 lead_oct e17c9650cedc576d
 lead_pluck c95ecd76bcf5ca61
 lead_wide 27e65e2f54a8389b
-master f3c3b2de69b41d35
+master d1fa124865aaeb41
 ohat 8dd41b767930bbe4
 orch 62c696d285866412
+orch_timp 11882a66f3f3f2b9
 pad 2a672b7438514e2b
 pad2 ba70e690f76a5126
 perc 687a29c9bb3389a4

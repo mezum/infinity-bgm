@@ -23,9 +23,10 @@ lead_5th 04b85e5894d33837
 lead_click 75351b23fc50c26e
 lead_oct 94c826396d0dead0
 lead_pluck f9ea0838c1e394d9
-master aa854970f02c0a8e
+master d3ff5a53485c0a0e
 ohat 8453db28c718ee2b
 orch 24888a32f98e7c35
+orch_timp c85701ac2842bc2a
 pad 21b35f25853095a5
 pad2 dcd904b16a4fb891
 perc b563c6585c1f5193

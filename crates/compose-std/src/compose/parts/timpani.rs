@@ -1,5 +1,5 @@
 //! オーケストラヒットに重ねるティンパニ (docs/sound_design.md「オケヒのティンパニ」)。
-//! 使うジャンル: eurobeat。ここを変えると使っているジャンルの曲が変わる。
+//! 使うジャンル: eurobeat・big-room・uplifting・euphoric (音量は各ジャンルの `ORCH_TIMP`)。ここを変えると使っているジャンルの曲が変わる。
 //! 資料は Sound On Sound「Practical Percussion Synthesis: Timpani」: 胴はモード (1,1)・(2,1)・(3,1)・(4,1) の
 //! 1 : 1.50 : 1.98 : 2.44、大きさ 5 : 4 : 3 : 1、減衰の長さの比 45 : 73 : 91 : 84、頭に倍音の揃わない短い成分
 

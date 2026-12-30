@@ -22,9 +22,10 @@ lead_click cb07aab77d9d07b6
 lead_oct 85f92a023f0841e2
 lead_pluck 084c47fe53cff051
 lead_wide 9d9da314c2ced3c8
-master 805dc529e2f16e74
+master 9c0d1013060977c0
 ohat 98aa3368a9211410
 orch 160aaa09885a8d1a
+orch_timp 2ff78e8513f5e8dc
 pad 543b6aeedaac0978
 pad2 8563d91711eae7eb
 perc fb1d4ba09817caed

@@ -1739,7 +1739,7 @@ fn orch_census() {
     }
 }
 
-/// オケヒのティンパニ (`parts::timpani`) の有無の比較 (`IBGM_GENRES` のジャンル × seed 1〜4。オケヒの無い曲は飛ばす)。
+/// オケヒのティンパニ (`parts::timpani`) の有無の比較 (`IBGM_GENRES` のジャンル × オケヒのある曲を seed 1 から 4 曲)。
 /// 最初の 24 打をまとめて (描くのもそこまで)、マスター前のトラックのまとまりごとの大きさを比べる。
 /// `cargo test --release -p ibgm-compose --features reports -- --ignored orch_timp_report --nocapture`
 #[test]
@@ -1751,7 +1751,13 @@ fn orch_timp_report() {
     println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|");
     let jobs: Vec<(Genre, u64)> = heavy_genres()
         .into_iter()
-        .flat_map(|g| (1..=4).map(move |s| (g, s)))
+        .flat_map(|g| {
+            let hit = move |s: &u64| {
+                let s = generate(g, *s, &Options::default());
+                s.tracks.iter().any(|t| t.name == "orch")
+            };
+            (1..=12).filter(hit).take(4).map(move |s| (g, s))
+        })
         .collect();
     let rows: Vec<Option<String>> = std::thread::scope(|sc| {
         let hs: Vec<_> = jobs
@@ -1806,7 +1812,7 @@ fn orch_mix(s: &Score, on: &[usize]) -> [f64; 11] {
     let total = end.min(r.meta().total_frames as usize);
     let mut out = vec![0.0; total * 2];
     let mut st = vec![vec![0.0; 9600]; 5];
-    let mut all = vec![Vec::with_capacity(total * 2); 5];
+    let mut all = vec![vec![]; 5];
     let mut at = 0;
     while at < total {
         let k = (total - at).min(4800);
