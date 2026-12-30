@@ -1812,7 +1812,7 @@ fn orch_mix(s: &Score, on: &[usize]) -> [f64; 11] {
     let total = end.min(r.meta().total_frames as usize);
     let mut out = vec![0.0; total * 2];
     let mut st = vec![vec![0.0; 9600]; 5];
-    let mut all = vec![Vec::with_capacity(total * 2); 5];
+    let mut all = vec![vec![]; 5];
     let mut at = 0;
     while at < total {
         let k = (total - at).min(4800);
