@@ -29,7 +29,8 @@ use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Follow, Instrument, NoteSeq, Pos, Token};
 use crate::synth::{
-    DrumKind, DrumKit, EnvParams, FilterMode, ModDst, ModRoute, ModSrc, Preset, SynthParams,
+    DrumKind, DrumKit, EnvParams, FilterMode, LfoParams, LfoWave, ModDst, ModRoute, ModSrc, Preset,
+    SynthParams, Wave,
 };
 
 pub const DEF: GenreDef = GenreDef {
@@ -1609,6 +1610,94 @@ const LEAD_MARIMBA_VOL: f32 = 0.12;
 const COIN_VOL: f32 = 0.07;
 const HOP_VOL: f32 = 0.16;
 
+/// 差し込む音 (コイン・キュッ・跳ねる音) の 16 分の歯抜けの刻み。曲ごとに主な型を 1 つ選び、入らない所だけほかの型にする
+/// (ユーザーの依頼 2026-12-30。docs/genres/future-bass.md 31.1)
+const STUTTERS: [&str; 5] = ["x.xx.x.x", "xx.x..x", "x..xx.x", "x.xx..x", "xx..x.x"];
+/// 差し込みを刻みにする割合と、刻みの弱い粒・強い粒 (コインとキュッは最後、跳ねる音は頭) の強さ
+const STUTTER: f64 = 0.55;
+const STUTTER_VEL: (u8, u8) = (72, 100);
+
+/// キュッの入る曲の割合 (kawaii 型の中で)
+const SQUEAK: f64 = 0.6;
+
+/// おもちゃを握ったような「キュッ」の 3 種: (音色, 音程の跳ね上がる幅 (半音), 音量)。0 = ゴムのこすれ、1 = 笛入りの人形、2 = 電子音
+fn squeak(kind: usize) -> (Instrument, i32, f32) {
+    let (osc, up, rise, vol) = [
+        (Wave::Saw, 12, 0.08, 0.147),
+        (Wave::Pulse, 8, 0.05, 0.095),
+        (Wave::Fm, 10, 0.06, 0.078),
+    ][kind];
+    let route = |src, dst, depth| ModRoute { src, dst, depth };
+    let inst = synth(None, |s| {
+        (s.osc, s.voices) = (osc, 1);
+        // 握る間に音程が跳ね上がり、潰れ切って止まる
+        adsr(s, 0.006, 0.16, 0.35, 0.012);
+        s.env2 = EnvParams {
+            attack: rise,
+            decay: 0.1,
+            sustain: 0.6,
+            release: 0.02,
+        };
+        s.mods = vec![route(ModSrc::Env2, ModDst::Pitch, up as f32)];
+        match kind {
+            // のこぎり波に細かい震え (くっついては滑る動き) を足し、共鳴も音程と一緒に上げる
+            0 => {
+                (s.filter.mode, s.filter.cutoff, s.filter.reso) = (FilterMode::Bp, 1800.0, 0.6);
+                s.lfo1 = LfoParams {
+                    rate: 70.0,
+                    wave: LfoWave::Triangle,
+                    ..Default::default()
+                };
+                s.mods.extend([
+                    route(ModSrc::Lfo1, ModDst::Pitch, 0.5),
+                    route(ModSrc::Lfo1, ModDst::Amp, 0.35),
+                    route(ModSrc::Env2, ModDst::Cutoff, 1.0),
+                ]);
+            }
+            // 細いパルスと息のノイズを、ゴムの胴の共鳴に通す
+            1 => {
+                (s.duty, s.noise, s.noise_decay, s.noise_floor) = (0.3, 0.15, 0.05, 0.3);
+                (s.filter.mode, s.filter.cutoff, s.filter.reso) = (FilterMode::Bp, 3000.0, 0.45);
+            }
+            // 比 2 の変調を、音程と一緒に深くする
+            _ => {
+                (s.fm_ratio, s.fm_index) = (2.0, 0.6);
+                s.mods.push(route(ModSrc::Env2, ModDst::Fm, 1.8));
+            }
+        }
+    });
+    (inst, up, vol)
+}
+
+/// 差し込む 1 音: (拍, 長さ, 高さ, 強さ)
+type Hit = (f64, f64, crate::score::Pitch, Option<u8>);
+
+/// `at` 小節目から 4 小節の clip に `hits` を並べて置く
+fn put_hits(b: &mut Builder, track: &str, at: u32, hits: Vec<Hit>) {
+    let from = (at - 1) as f64 * 4.0;
+    let (mut toks, mut now) = (vec![], from);
+    for (t, dur, pitch, vel) in hits {
+        if t > now + 1e-6 {
+            toks.push(Token::Rest { dur: t - now });
+        }
+        toks.push(Token::Note {
+            pitches: vec![pitch],
+            dur,
+            vel,
+            tie: false,
+        });
+        now = t + dur;
+    }
+    if from + 16.0 > now + 1e-6 {
+        toks.push(Token::Rest {
+            dur: from + 16.0 - now,
+        });
+    }
+    let c = b.notes(&format!("fb_{track}{at}"), ".:1");
+    b.clips.get_mut(&c).unwrap().notes = Some(NoteSeq(toks));
+    b.put(track, &c, at, 4);
+}
+
 /// オルゴール: 片持ちの櫛歯の第 2 部分音 (基音の約 6.3 倍) を頭だけに付けた、細い FM のベル
 fn orgel() -> Instrument {
     fm("algo: 5, voices: 6, key_scale: 0.6, \
@@ -1642,7 +1731,7 @@ fn revoice(b: &mut Builder, track: &str, inst: Instrument, gain: f32) {
 }
 
 /// 明るい曲を kawaii 型にする (`mixed` の最後): 主旋律を丸い矩形波 (木琴の重ねは [`lead_marimba`])、アルペジオを木琴か矩形波、
-/// きらきらをオルゴールに替え、コインと跳ねる音を足す。ドロップの前のテープストップは `SoundDef::tape_on`。打点・切り方・鍵盤は
+/// きらきらをオルゴールに替え、コイン・キュッ・跳ねる音を足す。ドロップの前のテープストップは `SoundDef::tape_on`。打点・切り方・鍵盤は
 /// 変えない。足すトラックは末尾 (ほかの音源の乱数の種を動かさない)。明るさは主旋律と和声だけで決まるので、足した音では動かない
 fn kawaii(b: &mut Builder, p: &Plan) {
     let mut d = b.clone().finish(p);
@@ -1709,6 +1798,45 @@ fn kawaii(b: &mut Builder, p: &Plan) {
         small(400.0),
         (Follow::None, 0),
     );
+    let mut rng = Rng::new(p.seed, "kawaii:future-bass:squeak");
+    let squeaks = rng.chance(SQUEAK).then(|| squeak(rng.below(3)));
+    if let Some((inst, _, vol)) = &squeaks {
+        b.track(
+            "squeak",
+            inst.clone(),
+            *vol,
+            0.25,
+            vec![fx!(Eq { hp: 200.0 })],
+            (Follow::None, 0),
+        );
+    }
+    // 刻み: 曲の主な型から順に、粒が主旋律の打点と 3 拍目のスネアに重ならない所 (`starts` は小節の中の 16 分) を探す。主旋律の
+    // 打点をまたがない所、8 分の頭から入る所、後ろの順に選ぶ
+    let mut rng = Rng::new(p.seed, "kawaii:future-bass:stutter");
+    let mut pats = STUTTERS;
+    pats.rotate_left(rng.below(STUTTERS.len()));
+    let busy = |t: f64| lead.iter().any(|e| (e.beat - t).abs() < 0.25 - 1e-6);
+    let stutter = |bar: u32, starts: std::ops::Range<usize>, tail: bool| -> Option<Vec<f64>> {
+        let at = |q: usize| (bar - 1) as f64 * 4.0 + q as f64 / 4.0;
+        pats.iter().find_map(|pat| {
+            let fits = starts.clone().filter_map(|q| {
+                let hits: Vec<usize> = pat.match_indices('x').map(|(i, _)| q + i).collect();
+                let (a, z) = (hits[0], hits[hits.len() - 1]);
+                let free = z < 16 && hits.iter().all(|&h| h != 8 && !busy(at(h)));
+                (free && !(tail && busy(at(z + 1)))).then(|| {
+                    let over = (a..z).filter(|&h| busy(at(h))).count();
+                    ((over, q % 2, 16 - q), hits.iter().map(|&h| at(h)).collect())
+                })
+            });
+            fits.min_by_key(|x: &(_, Vec<f64>)| x.0).map(|x| x.1)
+        })
+    };
+    let chords = stats::chord_seq(&d);
+    let deg = |deg: i32| crate::score::Pitch::Degree {
+        deg,
+        acc: 0,
+        oct: 0,
+    };
     for s in p.secs.iter().filter(|s| s.part == Part::Drop) {
         for at in (s.at..s.end()).step_by(4) {
             if at + 4 > s.end() || p.kime.is_some_and(|k| (at..at + 4).contains(&k)) {
@@ -1722,52 +1850,77 @@ fn kawaii(b: &mut Builder, p: &Plan) {
                 let near = |e: &stats::Ev| e.beat > t - 0.25 - 1e-6 && e.beat < t + 0.5 - 1e-6;
                 !lead.iter().any(near)
             };
-            if let Some(q) = [12, 10, 6, 2].into_iter().find(|&q| hit(q))
+            let one = || {
+                let q = [12, 10, 6, 2].into_iter().find(|&q| hit(q))?;
+                Some(vec![last + q as f64 / 4.0])
+            };
+            let many = rng.chance(STUTTER).then(|| stutter(at + 3, 0..16, true));
+            if let Some(ts) = many.flatten().or_else(one)
                 && free(at + 3)
             {
-                let c = b.notes(
-                    &format!("fb_coin{q}"),
-                    &format!(
-                        ".:1 .:1 .:1 .:{}b 5:0.125b 8:0.5b .:{}b",
-                        q as f64 / 4.0,
-                        4.0 - q as f64 / 4.0 - 0.625
-                    ),
-                );
-                b.put("coin", &c, at, 4);
+                let (end, n) = (ts[ts.len() - 1], ts.len());
+                let vel = |t: f64| match t == end {
+                    _ if n == 1 => None,
+                    true => Some(STUTTER_VEL.1),
+                    false => Some(STUTTER_VEL.0),
+                };
+                // キュッの曲は、8 小節の句の終わりをコインの代わりにキュッにする
+                match &squeaks {
+                    Some((_, up, _)) if (at - s.at) % 8 == 4 => {
+                        // 跳ね上がった先が和音の根音 (最後の 1 つの前は 4 度下) に届く高さから始める
+                        let bar: Vec<_> = chords.iter().filter(|c| c.0 == at + 3).collect();
+                        let root = bar[((end - last) / 4.0 * bar.len() as f64) as usize].1;
+                        let top = p.root + 30 + (root - 6).rem_euclid(12) - up;
+                        let note = |&t: &f64| {
+                            let low = if t == end { 0 } else { 5 };
+                            let dur = if n == 1 { 0.375 } else { CUT };
+                            (t, dur, degree(top - low, p.root, p.scale), vel(t))
+                        };
+                        put_hits(b, "squeak", at, ts.iter().map(note).collect());
+                    }
+                    // 刻みは 5 度を繰り返し、最後の 1 つで根音へ上がる
+                    _ => {
+                        let mut hits: Vec<Hit> =
+                            ts.iter().map(|&t| (t, 0.125, deg(5), vel(t))).collect();
+                        let to = (at + 3) as f64 * 4.0;
+                        hits.push((end + 0.125, 0.5f64.min(to - end - 0.125), deg(8), vel(end)));
+                        put_hits(b, "coin", at, hits);
+                    }
+                }
             }
             // 跳ねる音: 句の前半 (きらきらの無い 4 小節) の 2・3 小節目で、1 拍以上空く主旋律の音を 8 分遅れて
-            // 1 オクターブ上で追いかける
+            // 1 オクターブ上で追いかける。刻む句では、最初に型の入る 1 音を同じ高さで刻む (だんだん弱く)
             if (at - s.at) % 8 != 0 || !free(at + 1) || !free(at + 2) {
                 continue;
             }
             let (from, to) = (at as f64 * 4.0, (at + 2) as f64 * 4.0);
-            let mut toks = vec![];
-            let mut now = from - 4.0;
+            let mut many = rng.chance(STUTTER);
+            let mut hits: Vec<Hit> = vec![];
             for (i, e) in lead.iter().enumerate() {
                 let next = lead.get(i + 1).map_or(f64::MAX, |n| n.beat);
                 if e.beat < from - 1e-6 || e.beat > to - 1.0 + 1e-6 || next - e.beat < 1.0 - 1e-6 {
                     continue;
                 }
                 let t = e.beat + 0.5;
+                if hits.last().is_some_and(|h| h.0 > t - 1.0 + 1e-6) {
+                    continue;
+                }
+                let q = (t.rem_euclid(4.0) * 4.0).round() as usize;
+                let ts = many.then(|| stutter(bar_of(t), q..q + 1, false)).flatten();
+                many &= ts.is_none();
                 let up = if e.midi + 12 > HOP_TOP { 0 } else { 12 };
-                toks.push(Token::Rest { dur: t - now });
-                toks.push(Token::Note {
-                    pitches: vec![degree(e.midi + up, p.root, p.scale)],
-                    dur: CUT,
-                    vel: None,
-                    tie: false,
-                });
-                now = t + CUT;
+                let pitch = degree(e.midi + up, p.root, p.scale);
+                match ts {
+                    Some(ts) => hits.extend(ts.iter().enumerate().map(|(k, &t)| {
+                        let vel = STUTTER_VEL.1.saturating_sub(8 * k as u8);
+                        (t, CUT, pitch, Some(vel))
+                    })),
+                    None => hits.push((t, CUT, pitch, None)),
+                }
             }
-            if toks.is_empty() {
-                continue;
+            if !hits.is_empty() {
+                put_hits(b, "hop", at, hits);
             }
-            toks.push(Token::Rest {
-                dur: to + 4.0 - now,
-            });
-            let c = b.notes(&format!("fb_hop{at}"), ".:1 .:1 .:1 .:1");
-            b.clips.get_mut(&c).unwrap().notes = Some(NoteSeq(toks));
-            b.put("hop", &c, at, 4);
         }
     }
 }
@@ -1811,7 +1964,7 @@ const SUBS: &[Bass] = &[
     // 三角波: 奇数倍音が薄く乗る
     (Preset::SubBass, 0.2, 0.269, |s| {
         adsr(s, 0.004, 0.3, 0.85, 0.08);
-        (s.osc, s.filter.cutoff) = (crate::synth::Wave::Triangle, 400.0);
+        (s.osc, s.filter.cutoff) = (Wave::Triangle, 400.0);
     }),
     // 頭の打撃: 出だしの 30 ms だけ 1 オクターブ上から落ちる
     (Preset::SubBass, 0.2, 0.22, |s| {
@@ -1842,7 +1995,7 @@ const BASS_HIS: &[Bass] = &[
     (Preset::SynthBass, 0.25, 0.032, |s| {
         adsr(s, 0.003, 0.25, 0.6, 0.06);
         (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 1100.0);
-        s.osc = crate::synth::Wave::Square;
+        s.osc = Wave::Square;
     }),
     // プラック: フィルタで弾いてすぐ引く
     (Preset::UpliftPluckBass, 0.2, 0.207, |s| s.sub = 0.0),
@@ -1875,7 +2028,7 @@ fn hall(mix: f32) -> FxSpec {
 /// サイン波を頭で 1 オクターブ下から跳ね上げる短い音
 fn blip() -> Instrument {
     synth(None, |s| {
-        s.osc = crate::synth::Wave::Sine;
+        s.osc = Wave::Sine;
         adsr(s, 0.001, 0.07, 0.0, 0.04);
         s.env2 = EnvParams {
             attack: 0.001,
