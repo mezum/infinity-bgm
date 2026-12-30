@@ -18,6 +18,17 @@ fn play(hits: &[Hit], secs: f64, pedal: bool, block: usize) -> [Vec<f32>; 2] {
 }
 
 fn play_with(p: ParamMap, hits: &[Hit], secs: f64, block: usize) -> [Vec<f32>; 2] {
+    play_auto(p, hits, &[], secs, block)
+}
+
+/// sets はオートメーション (秒, パラメータの番号, 値)
+fn play_auto(
+    p: ParamMap,
+    hits: &[Hit],
+    sets: &[(f64, u32, f32)],
+    secs: f64,
+    block: usize,
+) -> [Vec<f32>; 2] {
     let mut inst = Kind.create(&p, SR as f32, 1).unwrap();
     let n = (secs * SR) as usize;
     let mut out = [vec![0f32; n], vec![0f32; n]];
@@ -28,6 +39,10 @@ fn play_with(p: ParamMap, hits: &[Hit], secs: f64, block: usize) -> [Vec<f32>; 2
         let mut ev = vec![];
         for k in (0..l.len()).step_by(CTRL) {
             let frame = (from + k) as u64;
+            let now = sets
+                .iter()
+                .filter(|x| (from + k..from + k + CTRL).contains(&at(x.0)));
+            ev.extend(now.map(|x| (k as u32, BlockEvent::Set(x.1, x.2))));
             ev.push((
                 k as u32,
                 BlockEvent::Control(Ctx {
@@ -221,6 +236,26 @@ fn levels_and_decay() {
         let [a, b] = [false, true]
             .map(|p| rms(&mono(&play(&[(0.0, 2.0, m, 0.8)], 1.0, p, MAX_BLOCK))[..48_000]));
         assert!(db(b / a).abs() < 4.0, "{m}: ペダルで {} dB", db(b / a));
+    }
+}
+
+/// ペダルの踏み直し (0.12 秒上げる): 離した和音は、踏み直した直後に −25 dB 以下、その 0.25 秒後に −40 dB 以下
+/// (響板の低い余韻が少し残る)。押さえている音は続く
+#[test]
+fn pedal_change_clears() {
+    let sets = [(0.12, 0, 1.0), (1.0, 0, 0.0), (1.12, 0, 1.0)];
+    for chord in [[48.0, 52.0, 55.0, 60.0], [60.0, 64.0, 67.0, 72.0]] {
+        let run = |end: f64| {
+            let h = chord.map(|m| (0.0, end, m, 0.7));
+            let p = ParamMap::defaults(Kind.params());
+            let x = mono(&play_auto(p, &h, &sets, 1.5, MAX_BLOCK));
+            let lv = |t: f64| db(rms(&x[(t * SR) as usize..][..4800]));
+            [lv(1.15) - lv(0.9), lv(1.4) - lv(0.9)]
+        };
+        let (gone, held) = (run(0.9), run(9.0));
+        println!("{chord:?}: 離した {gone:.1?}、押さえた {held:.1?} dB");
+        assert!(gone[0] < -25.0 && gone[1] < -40.0, "{chord:?}: {gone:?}");
+        assert!(held[0] > -12.0, "{chord:?}: {held:?}");
     }
 }
 
@@ -598,5 +633,76 @@ fn report() {
                 "<-- 逆転"
             }
         );
+    }
+}
+
+/// `bright` 0 と 1 の、音域別の明るさと大きさ、弾いてすぐ離した和音の余韻 (ペダル無し・あり)
+#[test]
+#[ignore = "比べの表 (docs/physical_piano.md)"]
+fn report_bright() {
+    let run = |bright: f32, pedal: f32, hits: &[Hit], secs: f64| {
+        let mut p = ParamMap::defaults(Kind.params());
+        p.0[0].1 = Value::Num(pedal);
+        p.0[3].1 = Value::Num(bright);
+        mono(&play_with(p, hits, secs, MAX_BLOCK))
+    };
+    let share = |x: &[f64], lo: f64, hi: f64| {
+        let p = power(&x[..16384]);
+        let k = |f: f64| (f * 16384.0 / SR) as usize;
+        let v: f64 = p[k(lo)..k(hi)].iter().sum();
+        10.0 * (v / p.iter().sum::<f64>().max(1e-20)).log10()
+    };
+    println!(
+        "## 音域別 (0.8、頭の 0.34 秒): 2〜8 kHz・8 kHz より上の割合 (dB)、重心 Hz (0.4 / 0.8)、大きさ (dB)"
+    );
+    for bright in [0.0, 1.0] {
+        for m in [36.0, 48.0, 60.0, 72.0, 84.0, 96.0] {
+            let [soft, x] = [0.4, 0.8].map(|v| run(bright, 0.0, &[(0.0, 9.0, m, v)], 0.5));
+            println!(
+                "bright {bright} C{}: {:.1} {:.1}  {:.0} {:.0}  {:.1}",
+                m / 12.0 - 1.0,
+                share(&x, 2000.0, 8000.0),
+                share(&x, 8000.0, 24000.0),
+                centroid(&soft, m),
+                centroid(&x, m),
+                db(rms(&x))
+            );
+        }
+    }
+    println!("## 0.4 秒で離した和音: 0 / 0.6 / 1.5 / 3 秒からの (大きさ dB, 2〜8 kHz の割合 dB)");
+    for c in [[48.0, 52.0, 55.0, 60.0], [72.0, 76.0, 79.0, 84.0]] {
+        for (pedal, bright) in [(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)] {
+            let x = run(bright, pedal, &c.map(|m| (0.0, 0.4, m, 0.7)), 4.0);
+            let v = [0.0, 0.6, 1.5, 3.0].map(|t| {
+                let x = &x[(t * SR) as usize..];
+                (db(rms(&x[..16384])), share(x, 2000.0, 8000.0))
+            });
+            println!(
+                "MIDI {} から、ペダル {pedal}、bright {bright}: {v:.1?}",
+                c[0]
+            );
+        }
+    }
+}
+
+/// `bright`: どの音域でも 2 kHz より上が増え、C2〜C7 の大きさは ±3 dB 以内。強いほど明るいのは変わらない
+#[test]
+fn bright_opens_highs() {
+    let high = |x: &[f64]| {
+        let p = power(&x[..16384]);
+        p[683..].iter().sum::<f64>() / p.iter().sum::<f64>()
+    };
+    for m in [36.0, 48.0, 60.0, 72.0, 84.0] {
+        let run = |bright: f32, vel: f32| {
+            let mut p = ParamMap::defaults(Kind.params());
+            p.0[3].1 = Value::Num(bright);
+            mono(&play_with(p, &[(0.0, 9.0, m, vel)], 0.5, MAX_BLOCK))
+        };
+        let (a, b) = (run(0.0, 0.8), run(1.0, 0.8));
+        let up = 10.0 * (high(&b) / high(&a)).log10();
+        assert!((3.0..9.0).contains(&up), "{m}: 高域 {up:+.1} dB");
+        let d = db(rms(&b) / rms(&a));
+        assert!(d.abs() < 3.0, "{m}: 大きさ {d:+.1} dB");
+        assert!(centroid(&run(1.0, 0.3), m) < centroid(&b, m), "{m}");
     }
 }

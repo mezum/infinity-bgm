@@ -448,7 +448,7 @@ pub const KEYS: &[Cand] = &[
     (piano_house, 0.5, 0.566),
     (piano_bright, 0.45, 0.84),
     // `piano_bright` を引いた曲の [`PHYSICAL`] がこれになる (専用の乱数。`pick_fm`)
-    (physical_piano, 0.0, 0.89),
+    (physical_piano, 0.0, 0.775),
     (fm_epiano_bright, 0.05, 1.0),
 ];
 

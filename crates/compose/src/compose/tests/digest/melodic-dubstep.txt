@@ -1,5 +1,5 @@
 (head) c151179f0c78afd9
-arp b90233d3f62e1045
+arp 3ef9b61111207d7a
 bass c5b9a77f5ef0c429
 bass2 f46a1f7b8cdd5a72
 bongo 7b46a53c30cfb967
@@ -17,7 +17,7 @@ gap_vox 8e1afbbcc666e9ad
 hat 4da2efab709516c2
 impact 92d8488fe9e2c728
 keys c89b732d6fd4a56b
-keys_pno e6c79eb417faa744
+keys_pno 854018779accee59
 kick ac770d1176dbdf41
 lead d2f8692d8be2531c
 lead2 81876100f463eed2

@@ -399,6 +399,8 @@ pub fn generate_draft(genre: impl Into<&'static GenreDef>, seed: u64, opts: &Opt
     backing::turn_arps(&mut score, seed);
     scale_safe_arps(&mut score);
     quiet_pulse2_rubs(&mut score);
+    // 物理モデルのピアノのペダル (音が決まってから)
+    parts::piano::pedal(&mut score);
     score.mood = Some(crate::score::MoodInfo {
         setting: opts.mood,
         brightness: (brightness(&score).score * 100.0).round() / 100.0,
@@ -1293,7 +1295,7 @@ pub mod internals {
         plan_for,
     };
     pub use super::{
-        backing, chord_turn, ending, fingerprint, form, grid, harmony, melody, rhythm, sound,
-        stats, title, transition,
+        backing, chord_turn, ending, fingerprint, form, grid, harmony, melody, parts, rhythm,
+        sound, stats, title, transition,
     };
 }

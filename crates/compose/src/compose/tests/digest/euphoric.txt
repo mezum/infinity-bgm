@@ -12,7 +12,7 @@ gap_kick 03b525f13834c149
 gap_snare 5f43d14fa28865ef
 hat 83ce04645bb5fe94
 impact 175becf0c0bb0db9
-keys b3648ef6f50dd297
+keys 021e7a5c404726ba
 kick 35c3a57136526db8
 lead 9c9f73ea6e56c7a6
 lead2 d9a077a372e944da
