@@ -28,7 +28,7 @@ perc bc9ca5795be2b2ee
 rev_clap 5c115fa7af6f99b8
 rev_crash 6372b9a92bd3b365
 rev_kick 8fe676a1b16db86d
-ride 1222518c974e8e86
+ride f45d4909749f3e26
 riser eb121f091bd75c0a
 riser_short 3f3db19710ead9fe
 snare 4f3600ca25ed80c4
@@ -37,4 +37,4 @@ toms 78c4141fdfc6e588
 uplift 16e80bcf551b2b06
 verb_hall 87f52f4b35afa9c2
 verb_room b54987e7ea44adf0
-vox a6ae65fd6c174482
+vox 8a4ffba521ad59d9

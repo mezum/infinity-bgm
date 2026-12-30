@@ -62,7 +62,7 @@ fn breath_dump() {
                     for seed in 1..=n {
                         let hook = line(def, seed, &[Part::Drop, Part::ThemeA], "lead", 16);
                         out += &format!("BREATH {} {name} {seed} {hook}\n", g.def().id);
-                        if name == "keep" {
+                        if ["keep", "mix"].contains(&name) {
                             let a = line(def, seed, &[Part::Verse, Part::AMelo], "vox", 8);
                             out += &format!("BREATH {}:A {name} {seed} {a}\n", g.def().id);
                         }
