@@ -2,7 +2,6 @@
 
 use super::super::common::*;
 use super::super::sound::*;
-use super::super::stereo::*;
 use crate::compose::*;
 use std::collections::BTreeSet;
 

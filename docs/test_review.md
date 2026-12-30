@@ -371,8 +371,8 @@ D (ジャンルを絞る)・G / H (seed を減らす)・I は入れていない 
   - `euro_melody_report`: `noise_in_secs` が、表の前半で描いた `stems(&s, None)` と同じものをもう一度描く。`stems` を渡せば 1 曲 1 回減る。
     seed ごとのループは 1 本で回しているので、seed ごとに並列にすれば短くなる。
   - `euro_sabi_vs_riff`: `track_pcm(&q, …)` を同じトラックの組で何度も描く (`low` の 2 回と `fill_db`)。組ごとに 1 回にできる。
-- 描画の検査: `break_build_kick_fade` のキックだけの描画、`jcore_low_end`・`happy_hardcore_low_end` (`low_overlap`) の描画は、見る区間
-  (ビルドの後・最後のドロップ) までで足りる。`low_overlap` は seed を 1 本で順に回している。どれも描画全体の中では小さい。
+- 描画の検査で見る区間より後ろを描いていた所 (`break_build_kick_fade` のキックだけの描画・`low_overlap`・`tape_stop`・`future_bass_edges` など) は
+  2026-12-30 に `song::render_until` で必要な小節までにした。曲全体の描画の持ち越しは docs/compose_parallel.md 5 章。
 - ジャンル専用の検査 (`tests::genre::`) を `IBGM_GENRES` で絞る: 絞った 1 回の時間が大きく減るが、隣のジャンルと比べる検査の扱いを
   決める必要がある (14 章の扱いを変えることになる)。今は 14 章の `--skip tests::genre::` の手順を使う。
 - 曲数を減らす: 根拠 (前に捕まえた失敗を今も捕まえられること) を示せないので減らしていない。

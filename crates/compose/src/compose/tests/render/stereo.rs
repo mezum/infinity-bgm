@@ -15,7 +15,7 @@ fn stereo_width_and_mono() {
     let jobs: Vec<(Genre, u64)> = gs.iter().map(|&g| (g, 2)).collect();
     for (g, x) in gs.into_iter().zip(songs(&jobs)) {
         let s = generate(g, 2, &Options::default());
-        let x = x.stereo.unwrap();
+        let x = x.stereo.clone().unwrap();
         let id = format!("{g:?}");
         for t in &s.tracks {
             let wide = t.fx.iter().any(|f| {

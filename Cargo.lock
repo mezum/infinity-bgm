@@ -1486,6 +1486,7 @@ dependencies = [
  "ibgm-core",
  "serde",
  "serde-saphyr",
+ "xtask",
 ]
 
 [[package]]

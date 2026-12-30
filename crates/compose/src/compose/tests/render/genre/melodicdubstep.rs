@@ -114,6 +114,10 @@ fn melodicdubstep_growl() {
                         }
                         let bar = meta.bar_at(pos + N as u64 / 2);
                         pos += k as u64;
+                        // 最後のドロップの後は見ない
+                        if bar > last_drop_end(&s) {
+                            break;
+                        }
                         if !in_drop(bar) {
                             continue;
                         }
@@ -267,7 +271,13 @@ fn melodicdubstep_talking_bass() {
         let mut out = vec![0.0; N * 2];
         let mut st = vec![vec![0.0; N * 2]];
         let mut x: Vec<f64> = vec![];
-        loop {
+        // 最後の `talk` の音 (の次の小節) までを描く
+        let last = stats::expand(s, "talk")
+            .iter()
+            .map(|e| ((e.beat + e.dur) / 4.0) as usize + 2)
+            .max();
+        let end = last.and_then(|b| meta.bars.get(b)).copied();
+        while x.len() < end.unwrap_or(meta.total_frames) as usize {
             st[0].fill(0.0);
             let k = r.render_stems(&mut out, &group, &mut st);
             if k == 0 {

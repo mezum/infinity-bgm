@@ -2,7 +2,6 @@
 //! そのトラックだけを実際の譜面・チェーンで描いて、先頭の候補 (基準) と同じラウドネスになる倍率を出す
 
 use super::super::common::*;
-use super::super::sound::*;
 use crate::compose::internals::sound::{TIMBRE_FORCE, TIMBRE_SEEN};
 use crate::compose::public::*;
 use crate::score::{Instrument, Score};
@@ -115,16 +114,21 @@ fn solo(g: Genre, seed: u64, track: &str, k: usize) -> Option<(Score, Vec<f32>)>
     s.prune_buses();
     s.master.fx.clear();
     s.master.clips.clear();
-    // マスターのリミッタ (天井 −1 dB) に触れると倍率が効かないので、下げて描く (`render_head` が戻す)
+    // マスターのリミッタ (天井 −1 dB) に触れると倍率が効かないので、下げて描く (`levels` が戻す)
     s.master.volume = HEAD;
+    // 使わない clip (ほかのトラックのフレーズ) を除く。ほかのトラックだけが変わったときに持ち越し (`song::carried`) が効くように
+    let used: std::collections::BTreeSet<String> = (s.tracks.iter().flat_map(|t| &t.clips))
+        .chain(s.buses.iter().flat_map(|b| &b.clips))
+        .map(|c| c.clip.clone())
+        .collect();
+    s.clips.retain(|k, _| used.contains(k));
     Some((s, gains))
 }
 
-/// 曲頭から、`track` が鳴る最初のドロップ (drop / sabi / theme A。[`sec_label`]) の終わりまでの PCM。無ければ曲の全部
-fn render_head(s: &Score, track: &str) -> Vec<f32> {
+/// 描いて測る範囲の終わりの小節: `track` が鳴る最初のドロップ (drop / sabi / theme A。[`sec_label`]) の終わり。無ければ曲の終わり
+fn head_end(s: &Score, track: &str) -> u32 {
     let t = s.tracks.iter().find(|t| t.name == track).unwrap();
-    let end = s
-        .sections
+    s.sections
         .iter()
         .filter(|x| matches!(sec_label(&x.name).as_str(), "drop" | "sabi" | "theme A"))
         .find(|x| {
@@ -132,17 +136,7 @@ fn render_head(s: &Score, track: &str) -> Vec<f32> {
                 .iter()
                 .any(|c| c.param.is_none() && (x.at..x.at + x.bars).contains(&c.at.bar))
         })
-        .map(|x| (x.at + x.bars) as usize - 1);
-    let mut r = crate::render::Renderer::new(s).unwrap();
-    let m = r.meta();
-    let n = end
-        .and_then(|b| m.bars.get(b).map(|&f| f as usize))
-        .unwrap_or(m.total_frames as usize);
-    let mut pcm = vec![0.0; n * 2];
-    r.render_block(&mut pcm);
-    // マスターの音量を戻す
-    pcm.iter_mut().for_each(|x| *x /= HEAD);
-    pcm
+        .map_or(s.bars, |x| x.at + x.bars - 1)
 }
 
 /// `track` の候補の表を、`seeds` 曲 (そのトラックが鳴り、候補で音が変わる曲) で測る。先頭の行が基準。同じ音の候補 (重みの重複) は
@@ -194,15 +188,14 @@ pub(in super::super) fn rows(g: Genre, track: &str, seeds: usize) -> Vec<Row> {
                     .iter()
                     .map(|v| {
                         crate::test_jobs::spawn(sc, move || {
-                            let pcm = render_head(&v[k], track);
-                            let (m, loud) = (measure(&pcm), loudness(&pcm));
-                            let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs())) as f64;
+                            // マスターの音量を戻して測る
+                            let m = levels(&v[k], head_end(&v[k], track), HEAD);
                             (
                                 name_of(&v[k], track, k),
                                 gains[k],
-                                pcm.iter().all(|x| x.is_finite()) && loud > -70.0,
-                                loud,
-                                20.0 * peak.max(1e-10).log10(),
+                                m.finite && m.loud > -70.0,
+                                m.loud,
+                                20.0 * m.peak.max(1e-10).log10(),
                                 m.bands.map(|b| b + m.rms_db + m.mono_db),
                                 m.bands,
                             )
