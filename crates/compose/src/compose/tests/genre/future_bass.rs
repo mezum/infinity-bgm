@@ -766,7 +766,7 @@ fn future_bass_kawaii() {
         let sp = bars_of("sparkle");
         let drip = bars_of("drip");
         let ups: Vec<BTreeSet<u32>> = [
-            "arp", "sparkle", "lead2", "pad2", "keys", "coin", "hop", "squeak",
+            "arp", "sparkle", "lead2", "pad2", "keys", "coin", "hop", "squeak", "chop",
         ]
         .iter()
         .map(|t| bars_of(t))
@@ -835,8 +835,9 @@ fn future_bass_kawaii() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
-/// kawaii 型 (docs/genres/future-bass.md 31 章。seed 1〜100): 明るさ 0 未満は無し、0 で 2 割、+2 で 10 割の直線。対象外の曲には足した
-/// トラックも替えた音色もテープストップも無い。対象の曲は 4 つの音が揃い、コインと跳ねる音はスケールの音だけで、鍵盤はピアノのまま。
+/// kawaii 型 (docs/genres/future-bass.md 31 章。seed 1〜100): 明るさ 0 未満は無し、0 で 2 割、+2 で 10 割の直線。対象外の曲には
+/// 替えた音色もコインもテープストップも無く、一部にだけ跳ねる音と、`chop` かキュッ (明るい曲だけ) のどちらか 1 つが 8 小節の句の終わりに入る
+/// (31.2。kawaii 型と合わせて 8〜9 割の曲)。対象の曲は 4 つの音が揃い、コインと跳ねる音はスケールの音だけで、鍵盤はピアノのまま。
 /// 同時の数は `future_bass_kawaii` が見る。半分強の曲に「キュッ」が 3 種のどれかで入る。差し込む音 (コイン・キュッ・跳ねる音) の
 /// 4〜6 割は 16 分の歯抜けの刻みで、粒は主旋律の打点と 3 拍目のスネアを避け、間隔が均等でない (31.1)
 #[test]
@@ -854,7 +855,10 @@ fn future_bass_kawaii_songs() {
     }
     let mut bad = vec![];
     let (mut n, mut taped, mut want) = (0, 0, 0.0);
-    let (mut squeaks, mut cuts, mut puts) = (std::collections::BTreeMap::new(), 0, 0);
+    let mut squeaks = std::collections::BTreeMap::new();
+    // [kawaii 型, ほかの曲]
+    let (mut cuts, mut puts, mut chopped) = ([0; 2], [0; 2], 0);
+    let mut chops = std::collections::BTreeSet::new();
     for seed in 1..=100 {
         let s = generate(Genre::FutureBass, seed, &Options::default());
         let bright = s.mood.as_ref().unwrap().brightness;
@@ -862,10 +866,64 @@ fn future_bass_kawaii_songs() {
         let square = synth_name(&s, "lead").is_some_and(|x| x == "ChipSquare");
         let has = |t: &str| !expand(&s, t).is_empty();
         let tape = (s.tracks.iter().flat_map(|t| &t.clips)).any(|c| c.clip.starts_with("tape_"));
-        if !square {
-            if tape || ["lead_pluck", "coin", "hop", "squeak"].into_iter().any(has) {
-                bad.push(format!("{seed}: 対象外の曲に kawaii の音"));
+        let (root, scale) = (s.key[0].root.midi, s.key[0].scale);
+        // 切った和音は、和音の構成音なのでスケールの外の音もある
+        let stab = synth_name(&s, "chop").is_some_and(|x| x == "Supersaw");
+        let single = ["coin", "hop", if stab { "coin" } else { "chop" }];
+        for e in single.iter().flat_map(|t| expand(&s, t)) {
+            if !(0..7).any(|d| (root + scale.semis(d) - e.midi).rem_euclid(12) == 0) {
+                bad.push(format!("{seed}: スケールの外 {}", e.midi));
             }
+        }
+        let lead = expand(&s, "lead");
+        let grid = |x: f64| (x * 4.0).round() as i64;
+        for t in s.tracks.iter() {
+            if !["coin", "hop", "squeak", "chop"].contains(&t.name.as_str()) {
+                continue;
+            }
+            let ev = expand(&s, &t.name);
+            for c in t.clips.iter().filter(|c| c.param.is_none()) {
+                let from = (c.at.bar - 1) as f64 * 4.0;
+                let sec = sec_of(&s, c.at.bar).unwrap();
+                if !square && t.name != "hop" && (c.at.bar - sec.at) % 8 != 4 {
+                    bad.push(format!("{seed}: 句の終わりでない {}", t.name));
+                }
+                let mut on: Vec<f64> = (ev.iter().map(|e| e.beat))
+                    .filter(|b| (from..from + 16.0).contains(b))
+                    .collect();
+                // コインの 2 音目 (32 分あと) は 1 つ目と合わせて 1 粒
+                on.dedup_by(|b, a| *b - *a < 0.2);
+                // 1 発ずつは 1 拍以上あく。粒の間が 1 拍未満の所が刻み
+                let runs: Vec<_> = (on.chunk_by(|a, b| b - a < 1.0 - 1e-6))
+                    .filter(|r| r.len() > 1)
+                    .collect();
+                puts[!square as usize] += 1;
+                cuts[!square as usize] += !runs.is_empty() as usize;
+                for r in runs {
+                    let even = r
+                        .windows(3)
+                        .all(|w| (w[2] - 2.0 * w[1] + w[0]).abs() < 1e-6);
+                    let hit = |b: &f64| {
+                        grid(*b) % 16 == 8 || lead.iter().any(|e| grid(e.beat) == grid(*b))
+                    };
+                    if even || r.iter().any(hit) {
+                        bad.push(format!("{seed}: {} の刻み {r:?}", t.name));
+                    }
+                }
+            }
+        }
+        if !square {
+            let end = has("chop") as usize + has("squeak") as usize;
+            if tape || has("lead_pluck") || has("coin") || end > 1 || (end == 1) != has("hop") {
+                bad.push(format!("{seed}: 対象外の曲の音"));
+            }
+            if has("squeak") && bright < 0.0 {
+                bad.push(format!("{seed}: 暗い曲 ({bright}) にキュッ"));
+            }
+            if has("chop") {
+                chops.insert(synth_name(&s, "chop"));
+            }
+            chopped += has("hop") as usize;
             continue;
         }
         n += 1;
@@ -883,12 +941,6 @@ fn future_bass_kawaii_songs() {
         if !plugin("arp") && synth_name(&s, "arp").is_none_or(|x| x != "ChipSquare") {
             bad.push(format!("{seed}: アルペジオ"));
         }
-        let (root, scale) = (s.key[0].root.midi, s.key[0].scale);
-        for e in ["coin", "hop"].iter().flat_map(|t| expand(&s, t)) {
-            if !(0..7).any(|d| (root + scale.semis(d) - e.midi).rem_euclid(12) == 0) {
-                bad.push(format!("{seed}: スケールの外 {}", e.midi));
-            }
-        }
         if has("squeak") {
             let osc = s.tracks.iter().find(|t| t.name == "squeak");
             let osc = osc.map(|t| match &t.inst {
@@ -897,49 +949,19 @@ fn future_bass_kawaii_songs() {
             });
             *squeaks.entry(osc).or_insert(0) += 1;
         }
-        let lead = expand(&s, "lead");
-        let grid = |x: f64| (x * 4.0).round() as i64;
-        for t in s.tracks.iter() {
-            if !["coin", "hop", "squeak"].contains(&t.name.as_str()) {
-                continue;
-            }
-            let ev = expand(&s, &t.name);
-            for c in t.clips.iter().filter(|c| c.param.is_none()) {
-                let from = (c.at.bar - 1) as f64 * 4.0;
-                let mut on: Vec<f64> = (ev.iter().map(|e| e.beat))
-                    .filter(|b| (from..from + 16.0).contains(b))
-                    .collect();
-                // コインの 2 音目 (32 分あと) は 1 つ目と合わせて 1 粒
-                on.dedup_by(|b, a| *b - *a < 0.2);
-                // 1 発ずつは 1 拍以上あく。粒の間が 1 拍未満の所が刻み
-                let runs: Vec<_> = (on.chunk_by(|a, b| b - a < 1.0 - 1e-6))
-                    .filter(|r| r.len() > 1)
-                    .collect();
-                puts += 1;
-                cuts += !runs.is_empty() as usize;
-                for r in runs {
-                    let even = r
-                        .windows(3)
-                        .all(|w| (w[2] - 2.0 * w[1] + w[0]).abs() < 1e-6);
-                    let hit = |b: &f64| {
-                        grid(*b) % 16 == 8 || lead.iter().any(|e| grid(e.beat) == grid(*b))
-                    };
-                    if even || r.iter().any(hit) {
-                        bad.push(format!("{seed}: {} の刻み {r:?}", t.name));
-                    }
-                }
-            }
-        }
     }
     println!(
-        "kawaii {n} / 100 曲 (期待 {want:.1})、テープストップ {taped} 曲、キュッ {squeaks:?}、刻み {cuts} / {puts}"
+        "kawaii {n} / 100 曲 (期待 {want:.1})、テープストップ {taped} 曲、キュッ {squeaks:?}、刻み {cuts:?} / {puts:?}\nほかの曲の差し込み {chopped} 曲 {chops:?}"
     );
     let squeaked: usize = squeaks.values().sum();
     if squeaks.len() != 3 || !(n / 2..n * 3 / 4).contains(&squeaked) {
         bad.push("キュッの割合".into());
     }
-    if !(0.4..0.6).contains(&(cuts as f64 / puts as f64)) {
+    if (0..2).any(|k| !(0.4..0.6).contains(&(cuts[k] as f64 / puts[k] as f64))) {
         bad.push("刻みの割合".into());
+    }
+    if !(80..=93).contains(&(n + chopped)) || chops.len() != 3 {
+        bad.push("ほかの曲の差し込みの割合・種類".into());
     }
     if (n as f64 - want).abs() > 12.0 || !(n / 5..n).contains(&taped) {
         bad.push("割合".into());
