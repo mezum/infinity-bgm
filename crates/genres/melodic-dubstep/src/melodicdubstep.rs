@@ -79,6 +79,8 @@ pub const DEF: GenreDef = GenreDef {
         ],
         // 強拍・長い音の 9 度・6 度・sus4 → 3 度 (docs/melody_issues_plan.md M6-2)
         color: 0.3,
+        // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
+        breath: crate::compose::melody::Breath::MIX,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

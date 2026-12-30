@@ -35,15 +35,25 @@ pub struct Reply {
     low: i32,
 }
 
+/// 返す句末 (16 小節の中の小節の番号) の組を曲ごとに引く (返さない曲は空)。返す楽器が無いジャンルでも同じように引く。続きの乱数も返す
+pub fn ends(p: &Plan) -> (Rng, &'static [u32]) {
+    let mut rng = Rng::new(mixed_seed(p.genre, p.seed), "melody-reply");
+    let p = p.genre.theme.reply;
+    let at = if p > 0.0 && rng.chance(p) {
+        *rng.weighted(WHERE)
+    } else {
+        &[]
+    };
+    (rng, at)
+}
+
 /// 返す句末 (4 小節ごと) を決める。3 拍目以降に主旋律の音の頭がある句末 (アウフタクトを含む)・セクションの最後の小節・
 /// キメ・転調の前・ギャップは選ばない
 pub fn pick(p: &Plan, mel: &Mel) -> Vec<Reply> {
-    let th = &p.genre.theme;
-    let mut rng = Rng::new(mixed_seed(p.genre, p.seed), "melody-reply");
-    if th.reply <= 0.0 || !rng.chance(th.reply) {
+    let (mut rng, at) = ends(p);
+    if at.is_empty() || p.genre.theme.reply_by.is_empty() {
         return vec![];
     }
-    let at = *rng.weighted(WHERE);
     let mut out = vec![];
     for s in p.secs.iter().filter(|s| s.part == Drop) {
         for b in (3..s.bars).step_by(4) {

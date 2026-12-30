@@ -879,12 +879,21 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
     let mut mr = Rng::new(mixed_seed(p.genre, p.seed), "melody-motion");
     match p.genre.family {
         Family::Dance => {
-            let th = p.genre.theme;
+            let th = ThemeDef {
+                keep_ends: reply::ends(p).1,
+                ..p.genre.theme
+            };
             let st = &th.style.with_motion(&mut mr);
             mel.motions.push(st.motion);
             let house = p.genre.arrange.house;
             let drop = first(Drop).unwrap();
             let (hook, base) = theme(rng, st, h, drop.t(), (th.mid, th.end), &th);
+            // ブレイクなどの拡大した主題は、息継ぎを変えない
+            let slow = if th.breath.is_empty() {
+                hook.clone()
+            } else {
+                unbreathe(&hook)
+            };
             let unit = st.bars * BAR;
             // 鍵盤 (ピアノ / pluck) の音: ハウスはリードがピアノなので lead に入れる
             let keys = if house { "lead" } else { "keys" };
@@ -965,7 +974,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                     }
                     // ブレイク: 主題を倍の音価で (リズム拡大, docs 2.6-8)
                     Break => {
-                        let mut v = augment(&hook, 2, 0, s.t(), s.bars as i32 * BAR);
+                        let mut v = augment(&slow, 2, 0, s.t(), s.bars as i32 * BAR);
                         refit_line(rng, st, h, &mut v);
                         if let Some(pl) = plan_pickup(rng, st, false) {
                             pickups(st, h, &mut v, s.t(), s.bars as i32, &pl);
@@ -982,7 +991,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                     }
                     // big room のヴァースはハーフタイムで主題を予告 (docs 3.6)
                     Verse if p.genre.arrange.verse_tease == Tease::HalfTime => {
-                        let mut v = augment(&hook, 2, 0, s.t(), s.bars as i32 * BAR);
+                        let mut v = augment(&slow, 2, 0, s.t(), s.bars as i32 * BAR);
                         refit_line(rng, st, h, &mut v);
                         if let Some(pl) = plan_pickup(rng, st, false) {
                             pickups(st, h, &mut v, s.t(), s.bars as i32, &pl);

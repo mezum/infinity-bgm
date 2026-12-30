@@ -378,6 +378,10 @@ pub struct ThemeDef {
     pub reply: f64,
     /// 返す楽器 (トラック名)・重み・強さ (velocity。主旋律は 100)。曲ごとに 1 つ選ぶ
     pub reply_by: &'static [(&'static str, f64, u8)],
+    /// 2 小節の区切りの息継ぎの置き方 ([`Breath`]) の重み (主題ごとに 1 つ選ぶ。系列 `melody-breath`)。空なら変えない
+    pub breath: &'static [(Breath, f64)],
+    /// 息継ぎを変えない小節 (16 小節の中の番号。別の楽器が返す句末 [`super::reply::ends`]。作曲の途中で使う。定義では空)
+    pub keep_ends: &'static [u32],
 }
 
 impl ThemeDef {
@@ -412,6 +416,8 @@ impl ThemeDef {
         take: 0,
         reply: 0.0,
         reply_by: &[],
+        breath: &[],
+        keep_ends: &[],
     };
 }
 
@@ -2736,7 +2742,23 @@ pub fn theme(
         let mut r = Rng::new(rng.0, "melody-grid");
         regrid(&mut r, st, h, &mut line, at, th.grids);
     }
+    // 弱起の役は、頭を抜く処理 (`rest_in`) と動きの型 (`moves`) が動かさない目印にもなるので、最後に外す
+    let filled = if th.breath.is_empty() {
+        vec![]
+    } else {
+        let mut r = Rng::new(rng.0, "melody-breath");
+        let kind = *r.weighted(th.breath);
+        let v = rebreathe(&mut r, st, h, &mut line, at, kind, th);
+        if kind == Breath::Pickup { vec![] } else { v }
+    };
     start(rng, st, h, &mut line, at, form, th);
+    for n in line.iter_mut().filter(|n| filled.contains(&n.start)) {
+        n.role = if h.is_ct(n.start, n.step) {
+            Role::Chord
+        } else {
+            Role::Passing
+        };
+    }
     if !th.moves.is_empty() {
         // 予告 (`tease`) に使う原型の 1 小節目も、できた主題の高さにする (頭の音を抜いた主題は後ろから対応させる)
         let head = |n: &&Note| n.role != Role::Pickup && (at..at + BAR).contains(&n.start);
@@ -3909,6 +3931,167 @@ fn breathe(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64, long:
             !gone.contains(&(k - 1))
         });
     }
+}
+
+/// 2 小節の区切りの息継ぎの置き方 ([`ThemeDef::breath`])。リズムの型は 2 小節の最後を長い音で止めるので
+/// ([`Style::tails`])、そのままだと息継ぎがいつも 2 小節の区切りの直前に来る
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Breath {
+    /// 変えない
+    Keep,
+    /// 弱起: 次の句を区切りの 1 拍半ほど前から始める (息継ぎは区切りの前の小節の中)
+    Pickup,
+    /// 着地: 句を伸ばして次の小節の 1 拍目で終え、そのあとで息を継ぐ (4 小節の途中の区切り。無ければ 8 小節の途中)
+    Land,
+    /// 通す: 着地と同じ区切りを音で埋め、息を継がずに次の句へ続ける
+    Through,
+}
+
+impl Breath {
+    /// 4 つを混ぜる重み (2026-12-31 の決定)。1 つの型に寄せると、曲どうしの息継ぎの位置がまた揃う
+    pub const MIX: &'static [(Breath, f64)] = &[
+        (Breath::Keep, 0.2),
+        (Breath::Pickup, 0.4),
+        (Breath::Land, 0.2),
+        (Breath::Through, 0.2),
+    ];
+}
+
+/// 息継ぎの置き方 `kind` を主題 (`at` からの 16 小節。絶対位置) に掛ける。どの区切りにも同じリズムと入り方を使う。
+/// 8 小節の終わりの息継ぎは必ず残す。
+/// 仕上げが直す音や跳躍が増える ([`no_worse`])・同じ高さが長く続く区切りは元のまま。置けた区切りが半分に届かなければ何もしない。
+/// 足した音 (役は [`Role::Pickup`]) の位置を返す
+fn rebreathe(
+    rng: &mut Rng,
+    st: &Style,
+    h: &Harm,
+    line: &mut Vec<Note>,
+    at: i32,
+    kind: Breath,
+    th: &ThemeDef,
+) -> Vec<i32> {
+    // 直前の 1 拍余りに音の頭が無い区切り (息継ぎのある所) だけを変える。それより狭いと、弱起の前に息継ぎが残らない
+    let open = |bars: &[i32]| -> Vec<i32> {
+        let gap = |b: &&i32| {
+            let t = at + **b * BAR;
+            !(line.iter()).any(|n| (t - 5 * S16..t).contains(&n.start))
+        };
+        // 別の楽器が返す句末と、語尾の飾りを付ける句末 (4 小節ごと) は変えない
+        let free = |b: &&i32| {
+            !th.keep_ends.contains(&(**b as u32 - 1)) && (th.flourish <= 0.0 || **b % 4 != 0)
+        };
+        bars.iter().filter(gap).filter(free).copied().collect()
+    };
+    let bars = match kind {
+        Breath::Keep => return vec![],
+        Breath::Pickup => open(&[2, 4, 6, 10, 12, 14]),
+        // 4 小節の途中。モチーフが 4 小節で途中に息継ぎが無い主題は、8 小節の途中
+        Breath::Land | Breath::Through => match open(&[2, 6, 10, 14]) {
+            v if v.len() >= 2 => v,
+            _ => open(&[4, 12]),
+        },
+    };
+    // 仕上げの後に同じ高さが続く数
+    let run = |v: &[Note]| {
+        let mut v = v.to_vec();
+        tidy(h, &mut v);
+        (v.chunk_by(|a, b| (a.step, a.acc) == (b.step, b.acc)))
+            .map(<[Note]>::len)
+            .max()
+    };
+    let mut best: (usize, Vec<Note>) = (0, vec![]);
+    for _ in 0..TRIES {
+        let rhythms: &[&[i32]] = match (kind, st.pickup_unit) {
+            (Breath::Pickup, 1) => &[&[2, 2], &[2, 1, 1], &[1, 1, 2], &[2, 2, 2], &[2, 1, 1, 2]],
+            (Breath::Pickup, _) => &[&[2, 2], &[4, 2], &[2, 2, 2]],
+            (_, 1) => &[
+                &[2, 2, 2, 2],
+                &[2, 1, 1, 2, 2],
+                &[2, 2, 2, 1, 1],
+                &[3, 3, 2],
+            ],
+            _ => &[&[2, 2, 2, 2], &[4, 2, 2], &[3, 3, 2]],
+        };
+        let plan = PickupPlan {
+            rhythm: rng.pick(rhythms).iter().map(|d| d * S16).collect(),
+            kind: *rng.pick(&[
+                PickKind::StepUp,
+                PickKind::StepUp,
+                PickKind::StepDown,
+                PickKind::Arp,
+                PickKind::Turn,
+            ]),
+            mid: false,
+        };
+        let (mut v, mut n) = (line.clone(), 0);
+        for t in bars.iter().map(|b| at + b * BAR) {
+            let mut w = v.clone();
+            let led = |v: &[Note]| {
+                v.iter()
+                    .any(|n| n.role == Role::Pickup && (t - 4 * S16..t).contains(&n.start))
+            };
+            if led(&w) {
+                continue;
+            }
+            add_pickup(st, h, &mut w, t, &plan);
+            break_scales(h, &mut w);
+            if !led(&w) || (kind == Breath::Land && !hold_head(&mut w, t)) {
+                continue;
+            }
+            if no_worse(h, &v, &w) && run(&w) <= run(&v) {
+                (v, n) = (w, n + 1);
+            }
+        }
+        if n > best.0 {
+            best = (n, v);
+        }
+        if n == bars.len() {
+            break;
+        }
+    }
+    if best.0 == 0 || best.0 * 2 < bars.len() {
+        return vec![];
+    }
+    let old: Vec<i32> = line.iter().map(|n| n.start).collect();
+    *line = best.1;
+    (line.iter())
+        .filter(|n| n.role == Role::Pickup && n.start > at && !old.contains(&n.start))
+        .map(|n| n.start)
+        .collect()
+}
+
+/// 小節の頭 `t` の音で句を終える: 2 拍目の裏までの音を消し、頭の音を 1 拍半まで伸ばす。その小節に次の句の音が残らなければ false
+fn hold_head(line: &mut Vec<Note>, t: i32) -> bool {
+    let rest = t + 6 * S16;
+    line.retain(|n| n.start <= t || n.start >= rest);
+    let next = line.iter().find(|n| n.start > t).map(|n| n.start);
+    let head = line.iter_mut().find(|n| n.start == t);
+    match (head, next) {
+        (Some(n), Some(next)) if next < t + BAR => {
+            n.len = (next - t - 2 * S16).min(6 * S16);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// 句の途中に足した弱起を外し、前の音を元のように次の句の頭まで伸ばす (主題を拡大するブレイク用。拡大は弱起を落とす)
+pub fn unbreathe(line: &[Note]) -> Vec<Note> {
+    let mut v: Vec<Note> = vec![];
+    let mut cut = false;
+    for n in line {
+        // 9 小節目の頭の弱起は、元からある (`Style::pickup_mid`) かもしれないので残す (拡大が落とす)
+        if n.role == Role::Pickup && n.start >= 0 && n.start / BAR != 7 {
+            cut = true;
+            continue;
+        }
+        if let Some(p) = v.last_mut().filter(|_| cut) {
+            p.len = n.start - p.start;
+        }
+        cut = false;
+        v.push(*n);
+    }
+    v
 }
 
 /// 線の規則 (docs/melody.md 6.20) を主題 (`at` からの 16 小節。絶対位置) に掛ける

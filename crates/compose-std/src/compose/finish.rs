@@ -615,7 +615,14 @@ pub(super) fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                 let mut d = prefs[0];
                 // 8 分以上の音の数と、そのうち和音にできた数
                 let (mut long, mut hit) = (0, 0);
-                for &&m in &ns {
+                // 息継ぎをずらす弱起 (句の途中) も和音にする
+                let head = |t: i32| t >= s.t() + (s.bars as i32 - 1) * BAR;
+                let all = lead.notes.iter().filter(|n| {
+                    (a..e).contains(&n.start)
+                        && (n.role != melody::Role::Pickup
+                            || !p.genre.theme.breath.is_empty() && !head(n.start))
+                });
+                for &m in all {
                     let len = m.end().min(chord_end(m.start)) - m.start;
                     if len < S16 || !in_beats(m.start) {
                         continue;
