@@ -1,5 +1,6 @@
 //! fm4 (4 オペレータ FM の音源プラグイン) の音色。j-core から上げた部品 (2026-12、docs/sound_issues_plan.md の P2)。
 //! 使うジャンル: j-core (`fm_epiano`〜`fm_square_lead` の 12 個。値は j-core にあった時のまま)。
+//! future-bass の kawaii 型の曲 (`fm_marimba_cut` = 余韻を短くした `fm_marimba`)。
 //! 後ろの 5 個 (`fm_donk_bass` など、issue #30 の 4 番) はまだどのジャンルにも割り当てていない (「残りの音源」の段で使う)。
 //! 値の根拠は docs/sound_issues_plan.md 8 章の P2。ここを変えると使っているジャンルの曲が変わる
 
@@ -119,6 +120,17 @@ pub fn fm_marimba() -> Instrument {
         op2_ratio: 1, op2_level: 1, op2_attack: 0.001, op2_decay: 0.7, op2_sustain: 0, op2_release: 0.3, \
         op3_ratio: 1, op3_level: 0, \
         op4_ratio: 4, op4_level: 0.18, op4_attack: 0.001, op4_decay: 0.08, op4_sustain: 0, op4_release: 0.05")
+}
+
+/// [`fm_marimba`] の余韻を、離したらすぐ切れるように短くしたもの (future-bass の kawaii 型)
+pub fn fm_marimba_cut() -> Instrument {
+    let mut i = fm_marimba();
+    if let Instrument::Plugin(x) = &mut i {
+        for v in x.params.0.iter_mut().filter(|v| v.0 == "op2_release") {
+            v.1 = ibgm_sdk::Value::Num(0.05);
+        }
+    }
+    i
 }
 
 /// 明るい FM エレピ (DX のエレピのティンを強く長く): `fm_epiano` の比 14 の変調を深く長く、胴の倍音を少し足す
