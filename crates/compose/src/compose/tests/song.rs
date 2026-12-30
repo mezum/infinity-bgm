@@ -477,6 +477,7 @@ const MATERIALS: &[&str] = &[
     "crates/xover",
     "crates/compose/src/lib.rs",
     "crates/compose/src/compose/tests/song.rs",
+    "crates/compose/src/compose/tests/stems.rs",
     "plugins",
     "Cargo.toml",
     "Cargo.lock",
@@ -588,7 +589,7 @@ fn fnv(b: &[u8]) -> u64 {
 
 /// 譜面 `s` を描いて測る `f` の結果を、前に同じ材料・同じ譜面で測っていればそれで済ませる (`IBGM_SONG_CACHE` のときだけ)。
 /// `tag` は測る値の種類
-fn carried<T: Serialize + DeserializeOwned + PartialEq>(
+pub(super) fn carried<T: Serialize + DeserializeOwned + PartialEq>(
     tag: &str,
     s: &Score,
     f: impl FnOnce() -> T,

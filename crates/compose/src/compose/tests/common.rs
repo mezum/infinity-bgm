@@ -6,6 +6,7 @@ use crate::score::{Score, SectionKind};
 use std::collections::BTreeSet;
 
 pub(super) use super::song::*;
+pub(super) use super::stems::inline_space;
 
 pub(super) const SEEDS: [u64; 5] = [1, 2, 3, 42, 20261210];
 
@@ -382,57 +383,6 @@ pub(super) fn skip_genre(g: Genre) -> bool {
         println!("{g:?}: IBGM_GENRES の外なので飛ばした");
     }
     skip
-}
-
-/// 共有の空間 (docs/node_graph.md 段 7) のバス (部屋・ホール・ディレイ) を、送っていたトラックのインサート (送る量 × 返りの音量 = mix、
-/// 元の音は残す) に戻した譜面。リバーブ・ディレイは入力に対して線形なので、トラックごとの残響を足すとバスの出力と同じ
-/// (バスのオートメーション (ギャップの尾) と返りのダッキング (`ShareDef::pump`・`bloom`) は外れる)。トラックの寄与・単体の音を残響込みで今までと同じ形で測るとき
-pub(super) fn inline_space(s: &crate::score::Score) -> crate::score::Score {
-    use crate::compose::internals::sound::space::{BLOOM, BLOOM_RET, ECHO, HALL, ROOM, SHIMMER};
-    use crate::fx::FxSpec;
-    let mut x = s.clone();
-    let (shared, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut x.buses)
-        .into_iter()
-        .partition(|b| [ROOM, HALL, BLOOM, ECHO, SHIMMER].contains(&b.name.as_str()));
-    x.buses = rest;
-    for mut b in shared {
-        // 返りのコンプはインサートで表せず外すので、隙間のための上乗せも外す (鳴っている間の実際の返りはこれより 0.5〜5 dB 小さい)
-        if b.name == BLOOM {
-            b.volume /= BLOOM_RET;
-        }
-        for snd in &b.sends {
-            let Some(t) = x.tracks.iter_mut().find(|t| t.name == snd.track) else {
-                continue;
-            };
-            for f in &b.fx {
-                let mut f = f.clone();
-                match &mut f {
-                    FxSpec::Reverb(r) => (r.mix, r.dry) = (snd.amount * b.volume, 1.0),
-                    FxSpec::Delay(d) => (d.mix, d.dry) = (snd.amount * b.volume, 1.0),
-                    _ => continue,
-                }
-                let at = t.fx.len();
-                t.fx.push(f);
-                let send = format!("send.{}", b.name);
-                for c in &mut t.clips {
-                    if c.param.as_deref() == Some(send.as_str()) {
-                        c.param = Some(format!("fx.{at}.mix"));
-                        // 返りの音量を掛けた clip に
-                        let name = format!("{}*{}", c.clip, b.volume);
-                        let mut clip = x.clips[&c.clip].clone();
-                        if let Some(e) = &mut clip.env {
-                            for p in &mut e.0 {
-                                p.1 *= b.volume;
-                            }
-                        }
-                        x.clips.insert(name.clone(), clip);
-                        c.clip = name;
-                    }
-                }
-            }
-        }
-    }
-    x
 }
 
 /// [`inline_space`] のトラック `name`
