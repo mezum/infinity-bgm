@@ -1,7 +1,7 @@
 (head) dff18a434f0359ca
 bass 15db77351b2b841d
 chime_down b141dbc24592294c
-chords 311ec82e730ee9c4
+chords 4e1002e8294aaa60
 clap d32ffe5b7b873263
 crash f3ce450e7a0cdd08
 downlift 9d50003f1a42de90
@@ -9,11 +9,11 @@ echo 21b6b4affd35f3c2
 ep c326cf7dfba69841
 hat 4e41192ae4b0bcfc
 impact 3ca3204844248335
-keys 21940e0f160904f7
+keys 1923fd657856c677
 kick 90a7f0aa5915eab5
-lead ce22146709a6c374
+lead ab74601b0e448eea
 lead2 f5b96b1b929f85fb
-lead_alt bf677c19d1a68ebf
+lead_alt 8e7c3fc01019c27a
 lead_click e4fbf45fbce7c2ef
 lead_dbl acf8bd17000247ba
 lead_oct 01ba01d8f77e19ff
@@ -23,7 +23,7 @@ ohat 5b914c1a2ca4f5ec
 pad f902f2b2267e7f64
 pad2 546d390b1b641642
 perc 235455b26051f484
-pno 9511c2e8f3381a6d
+pno 05274f3d9b4aed7f
 rev_clap b245ed12ba4c34f8
 rev_crash 0421de2e2c450b4d
 rev_kick e63d6bdcb8ddc8f5
@@ -31,7 +31,7 @@ riser 0f67910a47371cbb
 riser_short 2605161b00d6a899
 shaker ab98c4e190a952eb
 snare 70bcc4012b4c3bca
-stab_loop f911cf7351541504
+stab_loop 8cc3c5d2b109527f
 str 908e589f6b76cf5f
 sub 98ce84ac696324c2
 subdrop eeb5823dd9e23732

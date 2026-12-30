@@ -1,6 +1,7 @@
 //! piano-house の曲全体の音量 (描画する)
 
 use super::super::super::common::*;
+use super::super::super::song::{loudness as loudness_of, render_until};
 use super::uplifting::{LOUD, Loud, loudness};
 use crate::compose::*;
 
@@ -18,4 +19,32 @@ fn pianohouse_loudness() {
             ..LOUD
         },
     );
+}
+
+/// ピアノ・ブレイクが、最初のドロップより 1.5 dB 以上小さく聞こえる (docs/genres/piano-house.md 19 章)。
+/// seed 11 は主旋律の替えが伸びるオルガンで、直す前はブレイクの方が 1.2 dB 大きかった曲 (20 曲で一番外れていた)
+#[test]
+fn pianohouse_breaks() {
+    if skip_genre(Genre::PianoHouse) {
+        return;
+    }
+    let s = generate(Genre::PianoHouse, 11, &Options::default());
+    let sec = |k| s.sections.iter().find(|x| x.kind == k).unwrap();
+    let (brk, drop) = (
+        sec(crate::score::SectionKind::Break),
+        sec(crate::score::SectionKind::Drop),
+    );
+    let pcm = render_until(&s, drop.at + drop.bars - 1);
+    let bars = crate::render::Renderer::new(&s)
+        .unwrap()
+        .meta()
+        .bars
+        .clone();
+    let of = |x: &crate::score::Section| {
+        let at = |bar: u32| 2 * bars[bar as usize - 1] as usize;
+        loudness_of(&pcm[at(x.at)..at(x.at + x.bars)])
+    };
+    let d = of(brk) - of(drop);
+    println!("ブレイク − 最初のドロップ {d:+.1} dB");
+    assert!(d < -1.5, "{d:+.1} dB");
 }
