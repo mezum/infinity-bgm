@@ -543,6 +543,16 @@ impl Spec {
                 || matches!(&t.inst, Instrument::Plugin(x) if x.kind.name() == "piano")
         });
         let karp = bars_of("keys_arp");
+        // アルペジオは鍵盤と同じ音色で、鍵盤より小さい (0.75 倍。鍵盤にエフェクトが足されて
+        // 0.9 倍になる曲は 0.83 倍)。音色どうしの大きさは `timbre_levels_matched` が揃える
+        if let (Some(k), Some(a)) = (track("keys"), track("keys_arp")) {
+            assert!(
+                a.volume <= 0.85 * k.volume,
+                "keys_arp の音量 {} / keys {}",
+                a.volume,
+                k.volume
+            );
+        }
         for (i, x) in s.sections.iter().enumerate() {
             let h = x.at + x.bars / 2;
             if x.kind != K::Break || x.bars < 8 || !(x.at..h).any(|b| keys.contains(&b)) {
