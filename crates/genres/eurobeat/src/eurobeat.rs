@@ -1097,6 +1097,7 @@ fn bass_slide() -> Instrument {
 /// (トゥルーピークを天井 −1 dBTP の下に。どの遅れも描画で揃える)
 fn finish(s: &mut Draft, p: &Plan) {
     sabi_heights(s, p);
+    crate::compose::parts::orch_chop::vary_calls(s, p, ORCH_CHOP_CALL);
     crate::compose::transition::drop_orch_call_rubs(s);
     crate::compose::parts::orch_chop::vary(s, p, ORCH_CHOP);
     orch_layers(s, p.seed);
@@ -1138,6 +1139,8 @@ const ORCH_TIMP: f32 = 0.8;
 
 /// 変わり目の合いの手のオケヒのうち、刻めるもの (`parts::orch_chop`) を刻む割合
 const ORCH_CHOP: f64 = 0.7;
+/// サビ・リフの 4 小節ごとの合いの手を刻む割合 (続けては刻まない。docs/genres/eurobeat.md 7.10)
+const ORCH_CHOP_CALL: f64 = 0.7;
 
 /// サビの芯を 1 オクターブ上げた曲 (docs/genres/eurobeat.md 8.8。高いキーの曲は上げない) は、層を上げる前の高さに残す:
 /// 広がり (`lead_wide`) は芯の 1 オクターブ下、胴 (`lead_sub`) は 2 オクターブ下 (中低域の厚みを保つ)、上の層 (`lead_air`・
@@ -1397,6 +1400,8 @@ const ORCH_GLUE: (f32, f32) = (3.0, 0.2);
 const ORCH_VERB: (&str, f32) = ("orch_verb", 0.18);
 /// 残響を切るまでの拍 (打の頭から)。無音のトラック `orch_gate` をこれだけ遅らせて置き、残響のバスの duck を掛ける
 const ORCH_GATE: f64 = 0.75;
+/// 16 分の刻みの打で残響を切るまでの拍
+const ORCH_GATE_CHOP: f64 = 0.25;
 
 /// ギャップで閉じた入力が、次の小節の頭より早く開く拍 (`form` のギャップ)。これより早い音は頭が欠ける
 const GAP_OPEN: f64 = 0.02;
@@ -1542,10 +1547,22 @@ fn orch_layers(s: &mut Draft, seed: u64) {
     };
     for mut pl in orch.clips.iter().filter(|p| p.param.is_none()).cloned() {
         // 16 分の刻みは打ごとにすぐ切る (休みを残響で埋めない)
-        let chop = pl
-            .clip
-            .starts_with(crate::compose::parts::orch_chop::PREFIX);
-        pl.at.beat += if chop { 0.25 } else { ORCH_GATE };
+        let chop = crate::compose::parts::orch_chop::is_chop(&pl.clip);
+        pl.at.beat += if chop { ORCH_GATE_CHOP } else { ORCH_GATE };
+        // 刻みに続く次の小節の頭の 1 発は、ふつうの長さで切る
+        if chop && s.clips[&pl.clip].body_len() > 4.0 {
+            let name = format!("{}_gate", pl.clip);
+            let mut c = s.clips[&pl.clip].clone();
+            let q = &mut c.notes.as_mut().expect("オケヒの clip はノート列").0;
+            let bar = q.iter().position(|t| matches!(t, Token::Bar));
+            let bar = bar.expect("2 小節の clip");
+            if let Token::Rest { dur } = &mut q[bar - 1] {
+                *dur += ORCH_GATE - ORCH_GATE_CHOP;
+            }
+            q.remove(bar);
+            s.clips.insert(name.clone(), c);
+            pl.clip = name;
+        }
         if pl.at.beat >= 5.0 {
             (pl.at.bar, pl.at.beat) = (pl.at.bar + 1, pl.at.beat - 4.0);
         }

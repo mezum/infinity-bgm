@@ -327,7 +327,7 @@ const ORCH_CALLS: &[(&str, &str, f64)] = &[
 /// サビ・リフの 4 小節ごとの合いの手の clip 名の接頭辞 (頭の 1 発込みの 1 つの clip。変わり目の合いの手 `fx_orch_fill*` とは別に数える)
 pub const ORCH_CALL_PREFIX: &str = "fx_orch_call";
 /// 合いの手の音のベロシティ (既定 100 よりやや控えめ。4 小節ごとに鳴るので、変わり目の合いの手より一歩引く)
-const ORCH_CALL_VEL: u8 = 88;
+pub const ORCH_CALL_VEL: u8 = 88;
 
 /// 合いの手の形の `H` を和音 (ベロシティ [`ORCH_CALL_VEL`]) にする
 fn call_text(text: &str) -> String {

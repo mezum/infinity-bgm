@@ -1707,7 +1707,7 @@ fn orch_fill_report() {
 }
 
 /// オケヒの使われ方 (作曲だけ、全ジャンル × 40 曲): オケヒの鳴る曲の割合・1 曲の打の数・区間ごとの打の数・音源と、
-/// clip の打の型 (16 分の升。`x` が打) ごとの数、変わり目の合いの手の小節で同時に鳴るもの (スネアのフィル・返し・キックのリズム変化)。
+/// clip の打の型 (16 分の升。`x` が打) ごとの数、合いの手の小節で同時に鳴るもの (スネアのフィル・返し・キックのリズム変化)。
 /// `cargo test --release -p ibgm-compose --features reports -- --ignored orch_census --nocapture`
 #[test]
 #[ignore]
@@ -1743,7 +1743,8 @@ fn orch_census() {
                 let name = pl.clip.split("_q").next().unwrap();
                 let grid = String::from_utf8(grid).unwrap();
                 *grids.entry(format!("{name} {grid}")).or_default() += 1;
-                if name.starts_with("fx_orch_fill") {
+                let call = name.starts_with(transition::ORCH_CALL_PREFIX);
+                if name.starts_with("fx_orch_fill") || call {
                     let on = |f: &dyn Fn(&str, &str) -> bool| {
                         s.tracks.iter().any(|t| {
                             t.clips.iter().any(|c| {
@@ -1764,6 +1765,7 @@ fn orch_census() {
                     .map(|x| x.0)
                     .collect::<Vec<_>>()
                     .join("+");
+                    let k = if call { format!("4 小節 {k}") } else { k };
                     *with.entry(k).or_default() += 1;
                 }
             }
@@ -1843,7 +1845,7 @@ fn orch_timp_report() {
     }
 }
 
-/// 変わり目の合いの手の小節の値 (`IBGM_GENRES` のジャンル × 合いの手のある曲を seed 1 から 4 曲。曲全体を描く)。刻みの前後は、
+/// 変わり目とサビ・リフの 4 小節ごとの合いの手の小節の値 (`IBGM_GENRES` のジャンル × 合いの手のある曲を seed 1 から 4 曲。曲全体を描く)。刻みの前後は、
 /// `ORCH_CHOP` を 0 にした版の出力と同じ小節の行を並べて見る。
 /// `cargo test --release -p ibgm-compose --features reports -- --ignored orch_fill_bars_report --nocapture`
 #[test]
@@ -1898,7 +1900,9 @@ fn fill_bars(g: Genre, seed: u64) -> Vec<String> {
     let t = s.tracks.iter().find(|t| t.name == "orch").unwrap();
     t.clips
         .iter()
-        .filter(|c| c.clip.starts_with("fx_orch_fill"))
+        .filter(|c| {
+            c.clip.starts_with("fx_orch_fill") || c.clip.starts_with(transition::ORCH_CALL_PREFIX)
+        })
         .map(|c| {
             let b0 = beat_of(c.at);
             let on: Vec<f64> = hits

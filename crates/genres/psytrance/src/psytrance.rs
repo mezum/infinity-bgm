@@ -340,7 +340,7 @@ pub const DEF: GenreDef = GenreDef {
         rework: None,
         arranged: None,
         mixed: Some(mixed),
-        finish: None,
+        finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
         build: None,
@@ -985,6 +985,15 @@ const PATTERNS: &[(&str, &str)] = &[
     ("fx_psy_zap", ".:2. 8:8 ."),
     // パーカッション (perc_psy・perc_psy2) はテクノも使うので compose/arrange.rs の共通の表に
 ];
+
+/// 譜面にした後 (`Hooks::finish`): 変わり目の合いの手の一部を 16 分の歯抜けで刻む (docs/sound_design.md「合いの手の刻み」)
+fn finish(s: &mut crate::score::Draft, p: &Plan) {
+    crate::compose::parts::orch_chop::vary(s, p, ORCH_CHOP);
+    crate::compose::parts::orch_chop::choke(s);
+}
+
+/// 変わり目の合いの手のうち、刻めるもの (`parts::orch_chop`) を刻む割合
+const ORCH_CHOP: f64 = 0.5;
 
 /// 合いの手の音 (`Hooks::orch`)
 fn orch(b: &mut Builder) {
