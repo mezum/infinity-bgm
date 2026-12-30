@@ -1098,6 +1098,7 @@ fn bass_slide() -> Instrument {
 fn finish(s: &mut Draft, p: &Plan) {
     sabi_heights(s, p);
     crate::compose::transition::drop_orch_call_rubs(s);
+    crate::compose::parts::orch_chop::vary(s, p, ORCH_CHOP);
     orch_layers(s, p.seed);
     crate::compose::sound::oversample_leads(s);
     for t in s.tracks.iter_mut().filter(|t| t.name == "lead_air") {
@@ -1129,10 +1130,14 @@ fn finish(s: &mut Draft, p: &Plan) {
         }
     }
     crate::compose::parts::timpani::add(s, ORCH_TIMP);
+    crate::compose::parts::orch_chop::choke(s);
 }
 
 /// オケヒに重ねるティンパニの音量 (docs/genres/eurobeat.md 7.8)
 const ORCH_TIMP: f32 = 0.8;
+
+/// 変わり目の合いの手のオケヒのうち、刻めるもの (`parts::orch_chop`) を刻む割合
+const ORCH_CHOP: f64 = 0.7;
 
 /// サビの芯を 1 オクターブ上げた曲 (docs/genres/eurobeat.md 8.8。高いキーの曲は上げない) は、層を上げる前の高さに残す:
 /// 広がり (`lead_wide`) は芯の 1 オクターブ下、胴 (`lead_sub`) は 2 オクターブ下 (中低域の厚みを保つ)、上の層 (`lead_air`・
@@ -1536,7 +1541,11 @@ fn orch_layers(s: &mut Draft, seed: u64) {
         clips: vec![],
     };
     for mut pl in orch.clips.iter().filter(|p| p.param.is_none()).cloned() {
-        pl.at.beat += ORCH_GATE;
+        // 16 分の刻みは打ごとにすぐ切る (休みを残響で埋めない)
+        let chop = pl
+            .clip
+            .starts_with(crate::compose::parts::orch_chop::PREFIX);
+        pl.at.beat += if chop { 0.25 } else { ORCH_GATE };
         if pl.at.beat >= 5.0 {
             (pl.at.bar, pl.at.beat) = (pl.at.bar + 1, pl.at.beat - 4.0);
         }

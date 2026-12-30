@@ -847,15 +847,20 @@ const SUB_GAIN: f32 = 0.5;
 /// 分けたサブベースを 6 dB 下げる (`Hooks::finish`)。サブのサイン (音量 0.24) はミッドのベースより 7 dB ほど大きく、ミッドの
 /// ベースは 110 Hz の hp でもほとんど小さくならないので、サブのある曲だけ曲全体の RMS が 1.2〜1.3 dB 大きかった
 /// (曲ごとのばらつきのいちばん大きな原因。docs/loudness_sweep.md)
-fn finish(s: &mut Draft, _: &Plan) {
+fn finish(s: &mut Draft, p: &Plan) {
     if let Some(t) = s.tracks.iter_mut().find(|t| t.name == "sub") {
         t.volume *= SUB_GAIN;
     }
+    crate::compose::parts::orch_chop::vary(s, p, ORCH_CHOP);
     crate::compose::parts::timpani::add(s, ORCH_TIMP);
+    crate::compose::parts::orch_chop::choke(s);
 }
 
 /// オケヒに重ねるティンパニの音量 (docs/sound_design.md「オケヒのティンパニ」)
 const ORCH_TIMP: f32 = 0.45;
+
+/// 変わり目の合いの手のオケヒのうち、刻めるもの (`parts::orch_chop`) を刻む割合
+const ORCH_CHOP: f64 = 0.6;
 
 /// 音色の型 (`SoundDef::classic`)
 const CLASSIC: ClassicSound = ClassicSound {
