@@ -46,6 +46,8 @@ ibgm-compose-std = { workspace = true, features = ["probe"] }
 # test_jobs と render_stems
 ibgm-core = { workspace = true, features = ["test-util"] }
 serde.workspace = true
+# 描画の材料のハッシュ (tests/song.rs の持ち越しの鍵)
+xtask = { path = "../xtask" }
 serde-saphyr.workspace = true
 
 [features]

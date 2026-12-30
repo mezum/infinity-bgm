@@ -5,6 +5,8 @@ use crate::compose::public::*;
 use crate::score::{Score, SectionKind};
 use std::collections::BTreeSet;
 
+pub(super) use super::song::*;
+
 pub(super) const SEEDS: [u64; 5] = [1, 2, 3, 42, 20261210];
 
 /// 主旋律 (lead) の無いドロップで終わる曲を作るジャンル (rawstyle のクライマックスなし・前半型。docs/genres/rawstyle.md 11.6。
@@ -187,72 +189,6 @@ pub(super) fn anti_end(g: Genre, s: &crate::score::Score) -> bool {
     ANTI_END.contains(&g) && lead_drops(s).last() == Some(&false)
 }
 
-/// ミックスの計測値 (帯域ごとのエネルギー比、L/R 相関、モノラル化での低下)
-pub(super) struct Mix {
-    pub(super) rms_db: f64,
-    /// <120 / 120–500 / 500–2k / 2k–8k / >8k Hz の割合 (dB、全体比)
-    pub(super) bands: [f64; 5],
-    /// L/R の相関係数
-    pub(super) corr: f64,
-    /// (L+R)/2 の RMS とステレオ RMS の差 (dB、0 に近いほどモノラル互換)
-    pub(super) mono_db: f64,
-}
-
-pub(super) const BAND_EDGES: [f32; 4] = [120.0, 500.0, 2000.0, 8000.0];
-
-/// 2 段の Butterworth ローパス (24 dB/oct、48 kHz のモノ信号)
-pub(super) fn lowpass(x: &[f32], fc: f32) -> Vec<f32> {
-    let w = std::f32::consts::TAU * fc / 48_000.0;
-    let (s, c) = w.sin_cos();
-    let al = s / std::f32::consts::SQRT_2;
-    let a0 = 1.0 + al;
-    let (b0, b1, a1, a2) = (
-        (1.0 - c) / 2.0 / a0,
-        (1.0 - c) / a0,
-        -2.0 * c / a0,
-        (1.0 - al) / a0,
-    );
-    let mut y = x.to_vec();
-    for _ in 0..2 {
-        let (mut x1, mut x2, mut y1, mut y2) = (0f32, 0f32, 0f32, 0f32);
-        for v in y.iter_mut() {
-            let out = b0 * *v + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
-            (x2, x1, y2, y1) = (x1, *v, y1, out);
-            *v = out;
-        }
-    }
-    y
-}
-
-/// 2 段の Butterworth ローパス (24 dB/oct) を通したエネルギーの差で帯域ごとのエネルギーを近似する
-pub(super) fn measure(pcm: &[f32]) -> Mix {
-    let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
-    let energy = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
-    let total = energy(&mono).max(1e-12);
-    let below: Vec<f64> = BAND_EDGES
-        .iter()
-        .map(|&f| energy(&lowpass(&mono, f)))
-        .collect();
-    let mut bands = [0.0; 5];
-    let mut prev = 0.0;
-    for (i, b) in below.iter().chain([total].iter()).enumerate() {
-        bands[i] = 10.0 * ((b - prev).max(1e-12) / total).log10();
-        prev = *b;
-    }
-    let (mut ll, mut rr, mut lr) = (0f64, 0f64, 0f64);
-    for f in pcm.chunks(2) {
-        let (l, r) = (f[0] as f64, f[1] as f64);
-        (ll, rr, lr) = (ll + l * l, rr + r * r, lr + l * r);
-    }
-    let n = pcm.len() as f64;
-    Mix {
-        rms_db: 10.0 * (energy(pcm) / n).log10(),
-        bands,
-        corr: lr / (ll * rr).sqrt().max(1e-12),
-        mono_db: 10.0 * (total / (n / 2.0) / (energy(pcm) / n)).log10(),
-    }
-}
-
 /// 基数 2 の FFT (その場で。長さは 2 の冪)。窓を掛けたパワースペクトルの計測用
 pub(super) fn fft(re: &mut [f64], im: &mut [f64]) {
     let n = re.len();
@@ -311,79 +247,10 @@ master: {{volume: 1.0}}
     crate::render(&s).unwrap()
 }
 
-/// 曲全体 (`generate(g, seed, 既定)` を `crate::render`) の指標。PCM は持たない (1 曲 4 分で約 90 MB)
-pub(super) struct Song {
-    pub(super) rms_db: f64,
-    /// peak (dBFS)
-    pub(super) peak_db: f64,
-    /// NaN・無限大のサンプルの数
-    pub(super) nan: usize,
-    /// `measure` の `mono_db` と同じ値
-    pub(super) mono_db: f64,
-    /// `master_bands` (seed 1〜3 だけ。`master_highs` の曲)
-    pub(super) bands: Option<([f64; 9], f64)>,
-    /// `stereo_of` (seed 2 だけ。`stereo_width_and_mono` の曲)
-    pub(super) stereo: Option<super::stereo::Stereo>,
-}
-
-type SongCell = std::sync::Arc<std::sync::OnceLock<std::sync::Arc<Song>>>;
-static SONGS: std::sync::Mutex<Vec<((Genre, u64), SongCell)>> = std::sync::Mutex::new(vec![]);
-
-/// 曲全体の指標を、プロセスの中で (ジャンル, seed) ごとに 1 回だけ描画して共有する (`*_loudness`・`master_highs`・
-/// `stereo_width_and_mono`・`break_build_kick_fade`)。同じ曲を描画中なら終わるまで待つ。描画は `test_jobs` の枠の中で
-/// するので、呼ぶ側は枠を取らずに (`test_jobs::spawn` ではなく `sc.spawn` で) 呼ぶこと (枠を持ったまま待つと詰まる)
-pub(super) fn song(g: Genre, seed: u64) -> std::sync::Arc<Song> {
-    let cell = {
-        let mut v = SONGS.lock().unwrap_or_else(|e| e.into_inner());
-        match v.iter().find(|x| x.0 == (g, seed)) {
-            Some(x) => x.1.clone(),
-            None => {
-                v.push(((g, seed), SongCell::default()));
-                v.last().unwrap().1.clone()
-            }
-        }
-    };
-    cell.get_or_init(|| {
-        crate::test_jobs::with_slot(|| {
-            let r = crate::render(&generate(g, seed, &Options::default())).unwrap();
-            let pcm = &r.pcm;
-            let energy = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
-            let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
-            let n = pcm.len() as f64;
-            std::sync::Arc::new(Song {
-                rms_db: rms_db(pcm),
-                peak_db: 20.0 * (pcm.iter().fold(0f32, |m, x| m.max(x.abs())) as f64).log10(),
-                nan: pcm.iter().filter(|x| !x.is_finite()).count(),
-                mono_db: 10.0 * (energy(&mono).max(1e-12) / (n / 2.0) / (energy(pcm) / n)).log10(),
-                bands: (seed <= 3).then(|| super::sound::master_bands(pcm)),
-                stereo: (seed == 2).then(|| super::stereo::stereo_of(&r)),
-            })
-        })
-    })
-    .clone()
-}
-
-/// `song` を並列に (結果は `jobs` の順)
-pub(super) fn songs(jobs: &[(Genre, u64)]) -> Vec<std::sync::Arc<Song>> {
-    std::thread::scope(|sc| {
-        let hs: Vec<_> = jobs
-            .iter()
-            .map(|&(g, seed)| sc.spawn(move || song(g, seed)))
-            .collect();
-        hs.into_iter().map(|h| h.join().unwrap()).collect()
-    })
-}
-
 /// 曲全体の RMS の下限 (dBFS)。セットアップを続く行に合わせ、導入・アウトロのドラムやベースを抜いたジャンル (`setup_follow`。
 /// issue #5〜#9・#15) は静かな区間が長いので 1 dB 下げる (ドロップの音量は変えていない。`section_levels_report`)
 pub(super) fn rms_floor(g: Genre) -> f64 {
     if g.def().setup_follow { -18.0 } else { -17.0 }
-}
-
-pub(super) fn rms_db(x: &[f32]) -> f64 {
-    10.0 * (x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / x.len().max(1) as f64)
-        .max(1e-20)
-        .log10()
 }
 
 /// 1 曲の「暗さ・奇抜さ」の指標 (docs/metrics.md)。`mood_report` と `mood_limits` で使う

@@ -88,10 +88,8 @@ fn future_bass_vocal_chop() {
                 .collect(),
             _ => unreachable!(),
         };
-        let mut r = crate::render::Renderer::new(&solo).unwrap();
-        let meta = r.meta().clone();
-        let mut buf = vec![0f32; meta.total_frames as usize * 2];
-        r.render_block(&mut buf);
+        // 見るのはドロップの音だけ (窓の分の 1 小節を足す)
+        let buf = render_until(&solo, last_drop_end(&s) + 1);
         let hann: Vec<f64> = (0..N)
             .map(|i| 0.5 - 0.5 * (std::f64::consts::TAU * i as f64 / N as f64).cos())
             .collect();
@@ -198,7 +196,7 @@ fn future_bass_edges() {
             .meta()
             .bars
             .clone();
-        let pcm = crate::render(&x).unwrap().pcm;
+        let pcm = render_until(&x, last_drop_end(s));
         let at = |b: f64| {
             let i = (b / 4.0 + 1e-9).floor() as usize;
             (bars[i] as f64 + (b / 4.0 - i as f64) * (bars[i + 1] - bars[i]) as f64) as usize

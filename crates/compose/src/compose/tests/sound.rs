@@ -2998,83 +2998,6 @@ pub(super) const DRUMS: &[&str] = &[
     "kick", "clap", "snare", "hat", "ohat", "perc", "shaker", "crash", "ride",
 ];
 
-/// 2 次の IIR (転置直接形 II)
-#[derive(Clone, Copy)]
-pub(super) struct Bq([f64; 5], f64, f64);
-
-impl Bq {
-    pub(super) fn run(&mut self, x: f64) -> f64 {
-        let [b0, b1, b2, a1, a2] = self.0;
-        let y = b0 * x + self.1;
-        self.1 = b1 * x - a1 * y + self.2;
-        self.2 = b2 * x - a2 * y;
-        y
-    }
-    /// Butterworth のローパス (Q = 1/√2、48 kHz)
-    pub(super) fn lp(fc: f64) -> Bq {
-        let w = std::f64::consts::TAU * fc / 48_000.0;
-        let (s, c) = w.sin_cos();
-        let al = s / std::f64::consts::SQRT_2;
-        let a0 = 1.0 + al;
-        let b = (1.0 - c) / 2.0 / a0;
-        Bq([b, 2.0 * b, b, -2.0 * c / a0, (1.0 - al) / a0], 0.0, 0.0)
-    }
-}
-
-/// ITU-R BS.1770 の K 特性 (48 kHz の係数): 高域のシェルフ (+4 dB) + 38 Hz のハイパス
-pub(super) fn k_weight() -> [Bq; 2] {
-    [
-        Bq(
-            [
-                1.535_124_859_586_97,
-                -2.691_696_189_406_38,
-                1.198_392_810_852_85,
-                -1.690_659_293_182_41,
-                0.732_480_774_215_85,
-            ],
-            0.0,
-            0.0,
-        ),
-        Bq(
-            [1.0, -2.0, 1.0, -1.990_047_454_833_98, 0.990_072_250_366_21],
-            0.0,
-            0.0,
-        ),
-    ]
-}
-
-/// 100 ms ごとの K 特性の平均二乗 (L + R) から統合ラウドネス (LUFS): 400 ms の窓を 100 ms ずつ、絶対 −70 と相対 −10 LU のゲート
-pub(super) fn lufs(blk: &[f64]) -> f64 {
-    let z: Vec<f64> = blk
-        .windows(4)
-        .map(|w| w.iter().sum::<f64>() / 4.0)
-        .collect();
-    let l = |x: f64| -0.691 + 10.0 * x.max(1e-20).log10();
-    let gate = |th: f64| -> Vec<f64> { z.iter().cloned().filter(|&x| l(x) > th).collect() };
-    let mean = |v: &[f64]| v.iter().sum::<f64>() / v.len().max(1) as f64;
-    let rel = l(mean(&gate(-70.0))) - 10.0;
-    l(mean(&gate(rel.max(-70.0))))
-}
-
-/// ステレオ PCM の統合ラウドネス (LUFS)
-pub(super) fn loudness(pcm: &[f32]) -> f64 {
-    let mut k = [k_weight(), k_weight()];
-    let blk: Vec<f64> = pcm
-        .as_chunks::<9600>()
-        .0
-        .iter()
-        .map(|b| {
-            let e: f64 = b
-                .iter()
-                .enumerate()
-                .map(|(i, &x)| k[i % 2].iter_mut().fold(x as f64, |y, q| q.run(y)).powi(2))
-                .sum();
-            e / 4800.0
-        })
-        .collect();
-    lufs(&blk)
-}
-
 /// 1 系統の解析: 10 ms ごとに [<200, <500, <1k, <5k を通したエネルギー, 全体, K 特性, Side] (Mid = (L+R)/2)
 #[derive(Clone)]
 struct Chan {
@@ -3239,10 +3162,6 @@ pub(super) fn track_hf(s: &Score, names: &[&str]) -> (Vec<usize>, Vec<Hf>) {
     (idx, hf)
 }
 
-/// マスターの帯域の境目 (Hz): <120 / 120–500 / 500–2k / 2–4k / 4–8k / 8–12k / >12k
-pub(super) const MASTER_EDGES: [f64; 8] =
-    [20.0, 120.0, 500.0, 2000.0, 4000.0, 8000.0, 12000.0, 22000.0];
-
 /// `MASTER_EDGES` の帯の名前 (<20 / 20–120 / … / 12–22k / >22k)。上の境目を 22 kHz にしたのは、解析のローパスの肩 (20 kHz で −12 dB) で 16〜20 kHz の音が「超音波」に数えられないようにするため (18 kHz の漏れ 4 %)
 pub(super) const MASTER_BANDS: [&str; 9] = [
     "<20",
@@ -3255,60 +3174,6 @@ pub(super) const MASTER_BANDS: [&str; 9] = [
     "12–20k",
     ">20k",
 ];
-
-/// マスター (ステレオの PCM) の帯域ごとのエネルギーの全体比 (dB、`MASTER_BANDS` の 9 帯) と、355 Hz〜11.4 kHz の
-/// 1 オクターブ帯 (6 帯) のエネルギーの傾き (dB/oct、最小二乗。ピンクノイズで 0)。ローパスは 48 dB/oct の Butterworth の
-/// 4 段 (20 Hz の極は f32 だと丸めが効くので f64)
-pub(super) fn master_bands(pcm: &[f32]) -> ([f64; 9], f64) {
-    let mono: Vec<f64> = pcm
-        .chunks(2)
-        .map(|f| 0.5 * (f[0] as f64 + f[1] as f64))
-        .collect();
-    let lp = |fc: f64| -> f64 {
-        let w = std::f64::consts::TAU * fc / 48_000.0;
-        let (s, c) = w.sin_cos();
-        let al = s * std::f64::consts::FRAC_1_SQRT_2;
-        let a0 = 1.0 + al;
-        let (b0, b1, a1, a2) = (
-            (1.0 - c) / 2.0 / a0,
-            (1.0 - c) / a0,
-            -2.0 * c / a0,
-            (1.0 - al) / a0,
-        );
-        let mut y = mono.clone();
-        for _ in 0..4 {
-            let (mut x1, mut x2, mut y1, mut y2) = (0.0, 0.0, 0.0, 0.0);
-            for v in y.iter_mut() {
-                let out = b0 * *v + b1 * x1 + b0 * x2 - a1 * y1 - a2 * y2;
-                (x2, x1, y2, y1) = (x1, *v, y1, out);
-                *v = out;
-            }
-        }
-        y.iter().map(|v| v * v).sum()
-    };
-    let total = mono.iter().map(|v| v * v).sum::<f64>().max(1e-12);
-    let bands = |edges: &[f64]| -> Vec<f64> {
-        let mut prev = 0.0;
-        let mut v = vec![];
-        for &f in edges {
-            let b = lp(f);
-            v.push(10.0 * ((b - prev).max(1e-12) / total).log10());
-            prev = b;
-        }
-        v.push(10.0 * ((total - prev).max(1e-12) / total).log10());
-        v
-    };
-    let b = bands(&MASTER_EDGES);
-    let o = bands(&[177.0, 355.0, 710.0, 1420.0, 2840.0, 5680.0, 11360.0]);
-    let ys = &o[1..7];
-    let mx = (ys.len() as f64 - 1.0) / 2.0;
-    let my = ys.iter().sum::<f64>() / ys.len() as f64;
-    let (num, den) = ys.iter().enumerate().fold((0.0, 0.0), |a, (i, y)| {
-        let dx = i as f64 - mx;
-        (a.0 + dx * (y - my), a.1 + dx * dx)
-    });
-    (std::array::from_fn(|i| b[i]), num / den)
-}
 
 /// 4〜22 kHz (聞こえる高域。帯域制限で 20 kHz から上はほぼ無い) のエネルギーの全体比 (dB)
 pub(super) fn audible_highs(b: &[f64; 9]) -> f64 {
@@ -3528,15 +3393,6 @@ pub(super) fn note_bars(s: &Score, track: &str) -> BTreeSet<u32> {
         bars.extend(a..a + n.max(1));
     }
     bars
-}
-
-/// セクションの種類の名前 (セクション名の数字の前まで: "drop"・"synth riff"・"sabi"・"theme A" など)
-pub(super) fn sec_label(name: &str) -> String {
-    name.split(|c: char| c.is_ascii_digit() || c == '(')
-        .next()
-        .unwrap_or("")
-        .trim()
-        .to_string()
 }
 
 /// 1 セクションの主役と伴奏のバランス

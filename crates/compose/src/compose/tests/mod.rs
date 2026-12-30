@@ -28,6 +28,7 @@ mod render;
 #[cfg(feature = "reports")]
 mod reports;
 mod reroll;
+mod song;
 mod sound;
 mod space_fx;
 mod stereo;

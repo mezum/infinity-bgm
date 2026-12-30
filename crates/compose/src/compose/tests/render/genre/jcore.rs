@@ -46,7 +46,8 @@ pub(in super::super) fn low_overlap(s: &crate::score::Score) -> (f64, f64) {
                 t.clips.retain(|c| c.param.as_deref() != Some("volume"));
             }
         }
-        let pcm = crate::render(&x).unwrap().pcm;
+        // ドロップの中だけを見るので、最後のドロップの終わりまで描く
+        let pcm = render_until(&x, last_drop_end(s));
         let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
         super::super::super::common::lowpass(&mono, 120.0)
     };

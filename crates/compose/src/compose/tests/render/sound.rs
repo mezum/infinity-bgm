@@ -14,42 +14,35 @@ use crate::synth::ModSrc;
 #[test]
 fn chain_types_sane() {
     use crate::compose::internals::sound::chains::{KINDS, force};
-    let jobs: Vec<(Genre, Option<usize>)> = heavy_genres()
+    let gs: Vec<Genre> = heavy_genres()
         .into_iter()
         .filter(|&g| g != Genre::Chiptune)
-        .flat_map(|g| {
-            std::iter::once(None)
-                .chain((0..KINDS).map(Some))
-                .map(move |k| (g, k))
-        })
         .collect();
-    let rows: Vec<(Genre, Option<usize>, f64, f64, bool)> = std::thread::scope(|sc| {
+    let jobs: Vec<(Genre, usize)> = gs
+        .iter()
+        .flat_map(|&g| (0..KINDS).map(move |k| (g, k)))
+        .collect();
+    let mut rows: Vec<(Genre, Option<usize>, f64, f64, bool)> = std::thread::scope(|sc| {
         let hs: Vec<_> = jobs
             .iter()
             .map(|&(g, k)| {
                 crate::test_jobs::spawn(sc, move || {
                     let mut s = generate(g, 1, &Options::default());
-                    if let Some(k) = k {
-                        force(&mut s.tracks, k);
-                    }
-                    let end = s
-                        .sections
-                        .iter()
-                        .find(|x| {
-                            matches!(sec_label(&x.name).as_str(), "drop" | "sabi" | "theme A")
-                        })
-                        .map(|x| x.at + x.bars)
-                        .unwrap();
-                    let mut r = crate::render::Renderer::new(&s).unwrap();
-                    let mut pcm = vec![0.0; r.meta().bars[end as usize - 1] as usize * 2];
-                    r.render_block(&mut pcm);
-                    let m = measure(&pcm);
-                    (g, k, m.rms_db, m.mono_db, pcm.iter().all(|x| x.is_finite()))
+                    force(&mut s.tracks, k);
+                    let m = levels(&s, first_drop_end(&s), 1.0);
+                    (g, Some(k), m.rms_db, m.mono_db, m.finite)
                 })
             })
             .collect();
         hs.into_iter().map(|h| h.join().unwrap()).collect()
     });
+    // 元の曲は共有の描画 (`song`) の先頭から取る
+    let base: Vec<(Genre, u64)> = gs.iter().map(|&g| (g, 1)).collect();
+    for (g, x) in gs.into_iter().zip(songs(&base)) {
+        let (rms, mono, finite) = x.head.unwrap();
+        rows.push((g, None, rms, mono, finite));
+    }
+    rows.sort_by_key(|r| (GENRES.iter().position(|g| *g == r.0), r.1));
     let mut bad = vec![];
     for &(g, k, rms, mono, finite) in &rows {
         let base = rows.iter().find(|r| r.0 == g && r.1.is_none()).unwrap().2;
@@ -190,7 +183,6 @@ fn break_build_kick_fade() {
                     let mut k = s.clone();
                     k.tracks.retain(|t| t.name == "kick");
                     k.prune_buses();
-                    let r = crate::test_jobs::with_slot(|| crate::render(&k).unwrap());
                     let w = s
                         .sections
                         .windows(2)
@@ -200,11 +192,16 @@ fn break_build_kick_fade() {
                                 && auto_at(&s, "kick", "fx.eq.hp", w[1].at).is_some()
                         })
                         .unwrap();
-                    let bar_rms = |bar: u32| {
-                        let (a, b) = (r.meta.bars[bar as usize - 1], r.meta.bars[bar as usize]);
-                        rms_db(&r.pcm[a as usize * 2..b as usize * 2])
-                    };
                     let (a, e) = (w[1].at, w[1].at + w[1].bars);
+                    // 見るのはドロップの頭の小節まで
+                    let (bars, pcm) = crate::test_jobs::with_slot(|| {
+                        let r = crate::render::Renderer::new(&k).unwrap();
+                        (r.meta().bars.clone(), render_until(&k, e))
+                    });
+                    let bar_rms = |bar: u32| {
+                        let (a, b) = (bars[bar as usize - 1], bars[bar as usize]);
+                        rms_db(&pcm[a as usize * 2..b as usize * 2])
+                    };
                     let (rms, peak) = (x.rms_db, x.peak_db);
                     println!(
                         "  {g:?} seed {seed} {} ({a}〜{} 小節): キックの RMS 1 小節目 {:.1} / {} 小節目 {:.1} / 最後の 1 つ前 {:.1} / ドロップ頭 {:.1} dB、曲 RMS {rms:.1} dBFS・peak {peak:.1} dBFS",
@@ -793,8 +790,10 @@ fn tape_stop() {
                     crate::test_jobs::spawn(sc, move || {
                         let mut out = vec![];
                         let fpb = SR * 60.0 / new.tempo[0].bpm;
+                        // 見るのは止めた 1 小節後から 2 小節まで
+                        let end = spots.iter().map(|x| x.1 + x.2 + 12.0).fold(0.0, f64::max);
                         let mono = |s: &Score| -> Vec<f32> {
-                            let pcm = crate::render(s).unwrap().pcm;
+                            let pcm = render_until(s, (end / 4.0) as u32 + 2);
                             let f = pcm.as_chunks::<2>().0;
                             f.iter().map(|c| 0.5 * (c[0] + c[1])).collect()
                         };

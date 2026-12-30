@@ -45,7 +45,7 @@ pub fn wasm_files(root: &Path) -> std::io::Result<Vec<(String, String, Vec<Strin
 }
 
 /// Cargo.toml の `[dependencies]` のうち、ワークスペースの path の依存 (`ibgm-sdk = { path = "crates/sdk" }`) を辿って src に足す
-fn deps(root: &Path, ws: &str, toml: &str, src: &mut Vec<String>) -> std::io::Result<()> {
+pub fn deps(root: &Path, ws: &str, toml: &str, src: &mut Vec<String>) -> std::io::Result<()> {
     let mut sec = "";
     for l in toml.lines().map(str::trim) {
         if l.starts_with('[') {
