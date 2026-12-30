@@ -511,7 +511,11 @@ fn finish(s: &mut Draft, p: &Plan) {
     if s.tracks.iter().any(fm) {
         crate::compose::parts::piano::move_breaks(s, p, 0.4, 1.24);
     }
+    crate::compose::parts::timpani::add(s, ORCH_TIMP);
 }
+
+/// オケヒに重ねるティンパニの音量 (docs/sound_design.md「オケヒのティンパニ」)
+const ORCH_TIMP: f32 = 0.4;
 
 /// 音色の型 (`SoundDef::classic`)
 const CLASSIC: ClassicSound = ClassicSound {

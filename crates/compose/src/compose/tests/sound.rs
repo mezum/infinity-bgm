@@ -825,7 +825,7 @@ fn orch_fill_places() {
                 | Genre::Psytrance
                 | Genre::Euphoric
         );
-        let timpani = g == Genre::Eurobeat;
+        let timpani = target && !matches!(g, Genre::NuDisco | Genre::Psytrance);
         let (mut songs, mut places) = (0, 0);
         let mut shapes: BTreeMap<String, usize> = BTreeMap::new();
         let mut wheres: BTreeMap<String, usize> = BTreeMap::new();
