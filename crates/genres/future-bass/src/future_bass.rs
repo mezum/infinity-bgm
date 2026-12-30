@@ -1620,6 +1620,17 @@ const STUTTER_VEL: (u8, u8) = (72, 100);
 /// キュッの入る曲の割合 (kawaii 型の中で)
 const SQUEAK: f64 = 0.6;
 
+/// kawaii 型でない曲のうち差し込みを入れる割合と、そのうち明るい曲でキュッにする割合 (ユーザーの依頼 2026-12-31。値は推測。
+/// docs/genres/future-bass.md 31.2)
+const CHOP: f64 = 0.65;
+const CHOP_SQUEAK: f64 = 0.3;
+/// kawaii 型でない曲の差し込み (`chop`) の音量: 丸いコイン・切った和音・声の切れ端
+const SOFT_COIN_VOL: f32 = 0.09;
+const STAB_VOL: f32 = 0.13;
+const VOICE_CUT_VOL: f32 = 0.1;
+/// キュッは、kawaii 型の曲より控えめにする倍率
+const CHOP_SQUEAK_GAIN: f32 = 0.7;
+
 /// おもちゃを握ったような「キュッ」の 3 種: (音色, 音程の跳ね上がる幅 (半音), 音量)。0 = ゴムのこすれ、1 = 笛入りの人形、2 = 電子音
 fn squeak(kind: usize) -> (Instrument, i32, f32) {
     let (osc, up, rise, vol) = [
@@ -1670,18 +1681,18 @@ fn squeak(kind: usize) -> (Instrument, i32, f32) {
 }
 
 /// 差し込む 1 音: (拍, 長さ, 高さ, 強さ)
-type Hit = (f64, f64, crate::score::Pitch, Option<u8>);
+type Hit = (f64, f64, Vec<crate::score::Pitch>, Option<u8>);
 
 /// `at` 小節目から 4 小節の clip に `hits` を並べて置く
 fn put_hits(b: &mut Builder, track: &str, at: u32, hits: Vec<Hit>) {
     let from = (at - 1) as f64 * 4.0;
     let (mut toks, mut now) = (vec![], from);
-    for (t, dur, pitch, vel) in hits {
+    for (t, dur, pitches, vel) in hits {
         if t > now + 1e-6 {
             toks.push(Token::Rest { dur: t - now });
         }
         toks.push(Token::Note {
-            pitches: vec![pitch],
+            pitches,
             dur,
             vel,
             tie: false,
@@ -1730,22 +1741,8 @@ fn revoice(b: &mut Builder, track: &str, inst: Instrument, gain: f32) {
     }
 }
 
-/// 明るい曲を kawaii 型にする (`mixed` の最後): 主旋律を丸い矩形波 (木琴の重ねは [`lead_marimba`])、アルペジオを木琴か矩形波、
-/// きらきらをオルゴールに替え、コイン・キュッ・跳ねる音を足す。ドロップの前のテープストップは `SoundDef::tape_on`。打点・切り方・鍵盤は
-/// 変えない。足すトラックは末尾 (ほかの音源の乱数の種を動かさない)。明るさは主旋律と和声だけで決まるので、足した音では動かない
-fn kawaii(b: &mut Builder, p: &Plan) {
-    let mut d = b.clone().finish(p);
-    let lead = stats::expand(&d, "lead");
-    // 上物の鳴る小節 (`future_bass_kawaii` と同じ数え方)
-    let ups = ["arp", "sparkle", "lead2", "pad2", "keys"].map(|t| {
-        let bars = stats::expand(&d, t).into_iter().map(|e| bar_of(e.beat));
-        bars.collect::<std::collections::BTreeSet<u32>>()
-    });
-    cut_16th(&mut d);
-    let share = kawaii_share(stats::brightness(&d).score);
-    if !Rng::new(p.seed, "kawaii:future-bass").chance(share) {
-        return;
-    }
+/// kawaii 型の主旋律・アルペジオ・きらきらの音色 ([`kawaii`])
+fn toy_voices(b: &mut Builder, p: &Plan) {
     let Some(t) = b.tracks.iter_mut().find(|t| t.name == "lead") else {
         return;
     };
@@ -1766,12 +1763,30 @@ fn kawaii(b: &mut Builder, p: &Plan) {
         revoice(b, "arp", arp_inst(Preset::ChipSquare), 1.0);
     }
     revoice(b, "sparkle", orgel(), ORGEL_GAIN);
+}
 
-    // コイン: 細くない矩形波の短い 2 音 (和音の 5 度 → 根音の 4 度上がり)
-    let coin = synth(Some(Preset::ChipSquare), |s| {
-        adsr(s, 0.001, 0.22, 0.0, 0.05);
-        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 5000.0);
+/// 明るい曲を kawaii 型にする (`mixed` の最後): 主旋律を丸い矩形波 (木琴の重ねは [`lead_marimba`])、アルペジオを木琴か矩形波、
+/// きらきらをオルゴールに替え、コイン・キュッ・跳ねる音を足す。ドロップの前のテープストップは `SoundDef::tape_on`。打点・切り方・鍵盤は
+/// 変えない。足すトラックは末尾 (ほかの音源の乱数の種を動かさない)。明るさは主旋律と和声だけで決まるので、足した音では動かない。
+/// ほかの曲の一部にも、曲に合わせた音 1 つ (`chop` かキュッ) と跳ねる音を、同じ置き方で少なめに差し込む (31.2)
+fn kawaii(b: &mut Builder, p: &Plan) {
+    let mut d = b.clone().finish(p);
+    let lead = stats::expand(&d, "lead");
+    // 上物の鳴る小節 (`future_bass_kawaii` と同じ数え方)
+    let ups = ["arp", "sparkle", "lead2", "pad2", "keys"].map(|t| {
+        let bars = stats::expand(&d, t).into_iter().map(|e| bar_of(e.beat));
+        bars.collect::<std::collections::BTreeSet<u32>>()
     });
+    cut_16th(&mut d);
+    let bright = stats::brightness(&d).score;
+    let cute = Rng::new(p.seed, "kawaii:future-bass").chance(kawaii_share(bright));
+    let mut pick = Rng::new(p.seed, "chops:future-bass");
+    if cute {
+        toy_voices(b, p);
+    } else if !pick.chance(CHOP) {
+        return;
+    }
+
     // 残響の代わりに薄いエコー (トラックごとのリバーブを増やさない)
     let small = |hp: f32| {
         let echo = fx!(Delay {
@@ -1782,14 +1797,64 @@ fn kawaii(b: &mut Builder, p: &Plan) {
         });
         vec![fx!(Eq { hp: hp }), echo]
     };
-    b.track(
-        "coin",
-        coin,
-        COIN_VOL,
-        0.4,
-        small(600.0),
-        (Follow::ChordScale, 1),
-    );
+    let squeaks = if cute {
+        let mut rng = Rng::new(p.seed, "kawaii:future-bass:squeak");
+        rng.chance(SQUEAK).then(|| squeak(rng.below(3)))
+    } else {
+        // キュッは明るい曲だけ
+        (bright >= 0.0 && pick.chance(CHOP_SQUEAK)).then(|| squeak(pick.below(3)))
+    };
+    let deg = |deg: i32| crate::score::Pitch::Degree {
+        deg,
+        acc: 0,
+        oct: 0,
+    };
+    // 句の終わりの音の、繰り返す高さと最後に上がる高さ (和音の度数)
+    let (mut low, mut high) = (vec![deg(5)], vec![deg(8)]);
+    // コイン: 細くない矩形波の短い 2 音 (和音の 5 度 → 根音の 4 度上がり)
+    let coin = |cutoff: f32| {
+        synth(Some(Preset::ChipSquare), |s| {
+            adsr(s, 0.001, 0.22, 0.0, 0.05);
+            (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, cutoff);
+        })
+    };
+    let tail = if cute { "coin" } else { "chop" };
+    // 最後の粒が 2 音 (コイン) か
+    let mut pair = true;
+    if cute {
+        let follow = (Follow::ChordScale, 1);
+        b.track(tail, coin(5000.0), COIN_VOL, 0.4, small(600.0), follow);
+    } else if squeaks.is_none() {
+        // どちらも `tracks` が必ず足す
+        let inst = |b: &Builder, name: &str| {
+            let t = b.tracks.iter().find(|t| t.name == name);
+            t.unwrap().inst.clone()
+        };
+        let mut voice = inst(b, "lead");
+        let sung = matches!(&voice, Instrument::Synth(s) if s.filter.mode == FilterMode::Formant);
+        let (inst, vol, follow) = if sung {
+            // 声の主旋律の曲は、同じ声の短い切れ端
+            pair = false;
+            if let Instrument::Synth(s) = &mut voice {
+                adsr(s, 0.004, 0.12, 0.3, 0.04);
+            }
+            (voice, VOICE_CUT_VOL, (Follow::ChordScale, 0))
+        } else if pick.chance(0.5) {
+            // ドロップの和音の音色を短く切り、最後だけ転回を上げる
+            pair = false;
+            (low, high) = ([1, 3, 5].map(deg).to_vec(), [3, 5, 8].map(deg).to_vec());
+            let mut stab = inst(b, "chords");
+            if let Instrument::Synth(s) = &mut stab {
+                adsr(s, 0.003, 0.12, 0.0, 0.05);
+                s.filter.cutoff = 3000.0;
+            }
+            (stab, STAB_VOL, (Follow::Chord, 1))
+        } else {
+            // 角を丸めて 1 オクターブ下げたコイン
+            (coin(1600.0), SOFT_COIN_VOL, (Follow::ChordScale, 0))
+        };
+        b.track(tail, inst, vol, 0.4, small(400.0), follow);
+    }
     b.track(
         "hop",
         blip(),
@@ -1798,13 +1863,11 @@ fn kawaii(b: &mut Builder, p: &Plan) {
         small(400.0),
         (Follow::None, 0),
     );
-    let mut rng = Rng::new(p.seed, "kawaii:future-bass:squeak");
-    let squeaks = rng.chance(SQUEAK).then(|| squeak(rng.below(3)));
     if let Some((inst, _, vol)) = &squeaks {
         b.track(
             "squeak",
             inst.clone(),
-            *vol,
+            vol * if cute { 1.0 } else { CHOP_SQUEAK_GAIN },
             0.25,
             vec![fx!(Eq { hp: 200.0 })],
             (Follow::None, 0),
@@ -1832,11 +1895,6 @@ fn kawaii(b: &mut Builder, p: &Plan) {
         })
     };
     let chords = stats::chord_seq(&d);
-    let deg = |deg: i32| crate::score::Pitch::Degree {
-        deg,
-        acc: 0,
-        oct: 0,
-    };
     for s in p.secs.iter().filter(|s| s.part == Part::Drop) {
         for at in (s.at..s.end()).step_by(4) {
             if at + 4 > s.end() || p.kime.is_some_and(|k| (at..at + 4).contains(&k)) {
@@ -1864,9 +1922,11 @@ fn kawaii(b: &mut Builder, p: &Plan) {
                     true => Some(STUTTER_VEL.1),
                     false => Some(STUTTER_VEL.0),
                 };
-                // キュッの曲は、8 小節の句の終わりをコインの代わりにキュッにする
+                // キュッの曲は、8 小節の句の終わりをコインの代わりにキュッにする。kawaii 型でない曲は 8 小節の句の終わりだけ
+                let phrase = (at - s.at) % 8 == 4;
                 match &squeaks {
-                    Some((_, up, _)) if (at - s.at) % 8 == 4 => {
+                    _ if !cute && !phrase => {}
+                    Some((_, up, _)) if phrase => {
                         // 跳ね上がった先が和音の根音 (最後の 1 つの前は 4 度下) に届く高さから始める
                         let bar: Vec<_> = chords.iter().filter(|c| c.0 == at + 3).collect();
                         let root = bar[((end - last) / 4.0 * bar.len() as f64) as usize].1;
@@ -1874,17 +1934,23 @@ fn kawaii(b: &mut Builder, p: &Plan) {
                         let note = |&t: &f64| {
                             let low = if t == end { 0 } else { 5 };
                             let dur = if n == 1 { 0.375 } else { CUT };
-                            (t, dur, degree(top - low, p.root, p.scale), vel(t))
+                            (t, dur, vec![degree(top - low, p.root, p.scale)], vel(t))
                         };
                         put_hits(b, "squeak", at, ts.iter().map(note).collect());
                     }
                     // 刻みは 5 度を繰り返し、最後の 1 つで根音へ上がる
                     _ => {
-                        let mut hits: Vec<Hit> =
-                            ts.iter().map(|&t| (t, 0.125, deg(5), vel(t))).collect();
-                        let to = (at + 3) as f64 * 4.0;
-                        hits.push((end + 0.125, 0.5f64.min(to - end - 0.125), deg(8), vel(end)));
-                        put_hits(b, "coin", at, hits);
+                        let tone = |&t: &f64| match t == end && !pair {
+                            true => (t, CUT, high.clone(), vel(t)),
+                            false => (t, 0.125, low.clone(), vel(t)),
+                        };
+                        let mut hits: Vec<Hit> = ts.iter().map(tone).collect();
+                        if pair {
+                            let to = (at + 3) as f64 * 4.0;
+                            let dur = 0.5f64.min(to - end - 0.125);
+                            hits.push((end + 0.125, dur, high.clone(), vel(end)));
+                        }
+                        put_hits(b, tail, at, hits);
                     }
                 }
             }
@@ -1909,11 +1975,11 @@ fn kawaii(b: &mut Builder, p: &Plan) {
                 let ts = many.then(|| stutter(bar_of(t), q..q + 1, false)).flatten();
                 many &= ts.is_none();
                 let up = if e.midi + 12 > HOP_TOP { 0 } else { 12 };
-                let pitch = degree(e.midi + up, p.root, p.scale);
+                let pitch = vec![degree(e.midi + up, p.root, p.scale)];
                 match ts {
                     Some(ts) => hits.extend(ts.iter().enumerate().map(|(k, &t)| {
                         let vel = STUTTER_VEL.1.saturating_sub(8 * k as u8);
-                        (t, CUT, pitch, Some(vel))
+                        (t, CUT, pitch.clone(), Some(vel))
                     })),
                     None => hits.push((t, CUT, pitch, None)),
                 }
