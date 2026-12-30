@@ -416,7 +416,7 @@ pub const DEF: GenreDef = GenreDef {
         rework: None,
         arranged: Some(arranged),
         mixed: Some(drop_riff),
-        finish: None,
+        finish: Some(finish),
         verse: Some(verse),
         drop: Some(drop),
         build: Some(build),
@@ -926,6 +926,15 @@ fn arranged(b: &mut Builder, p: &Plan) {
 fn build(b: &mut Builder, p: &Plan, s: &Sec) {
     b.put("arp", p.kit.arp, s.end() - 1, 1);
 }
+
+/// 譜面にした後 (`Hooks::finish`): 変わり目の合いの手の一部を 16 分の歯抜けで刻む (docs/sound_design.md「合いの手の刻み」)
+fn finish(s: &mut crate::score::Draft, p: &Plan) {
+    crate::compose::parts::orch_chop::vary(s, p, ORCH_CHOP);
+    crate::compose::parts::orch_chop::choke(s);
+}
+
+/// 変わり目の合いの手のうち、刻めるもの (`parts::orch_chop`) を刻む割合
+const ORCH_CHOP: f64 = 0.5;
 
 /// 合いの手の音 (`Hooks::orch`)
 fn orch(b: &mut Builder) {

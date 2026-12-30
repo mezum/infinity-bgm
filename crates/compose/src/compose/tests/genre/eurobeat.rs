@@ -3,6 +3,7 @@
 use super::super::common::*;
 use super::super::sound::*;
 use super::Limits;
+use crate::compose::parts::orch_chop;
 use crate::compose::*;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -248,7 +249,8 @@ fn euro_orch_spread() {
 /// サビ・リフの 4 小節ごとのオケヒの合いの手 (`transition::orch_calls`。docs/sound_design.md「オーケストラヒット」) の 30 曲:
 /// サビ (ドロップ)・リフの 4 小節の塊のうち、4 小節目に合いの手 (この合いの手か変わり目の合いの手) がある割合が 0.55〜0.85、
 /// 合いの手は塊の 4 小節目の 3・4 拍目と次の小節の頭だけで鳴り (頭の 1 発を付けないのは次の小節の頭に既にオケヒがあるとき)、
-/// A メロ・B メロ・ブレイクなどの中には置かず、主旋律・リフと半音でぶつかる音が 0。`--nocapture` で割合・形を出す
+/// A メロ・B メロ・ブレイクなどの中には置かず、主旋律・リフと半音でぶつかる音が 0。
+/// 合いの手の 2〜4 割は 16 分の歯抜けの刻み (`parts::orch_chop::vary_calls`)。`--nocapture` で割合・形を出す
 #[test]
 fn eurobeat_orch_calls() {
     use crate::score::Token;
@@ -256,8 +258,12 @@ fn eurobeat_orch_calls() {
     let mut bad = vec![];
     let (mut blocks, mut calls, mut fills, mut thinned) = (0, 0, 0, 0);
     let mut shapes: BTreeMap<String, usize> = BTreeMap::new();
+    let mut chops = 0;
     for seed in 1..=30 {
         let s = generate(Genre::Eurobeat, seed, &Options::default());
+        let mut motifs = BTreeSet::new();
+        let mut last_chop = false;
+        let gate = stats::chord_hits(&s, "orch_gate");
         let p = plan_for(Genre::Eurobeat.def(), seed, &Options::default());
         let orch: Vec<_> = s
             .tracks
@@ -303,6 +309,42 @@ fn eurobeat_orch_calls() {
                     sec.part
                 ));
             }
+            // 刻み: 続かず、フィル・返し・キックのリズム変化のある小節に無く、残響は打の 0.25 拍後 (次の頭の 1 発は 0.75 拍後) に切る
+            let chop = orch_chop::is_chop(&c.clip);
+            if chop {
+                chops += 1;
+                let b0 = beat_of(c.at);
+                let clash = s.tracks.iter().any(|t| {
+                    t.clips.iter().any(|x| {
+                        let a = beat_of(x.at);
+                        let e = a + s.clips[&x.clip].body_len() * x.loops as f64;
+                        let fill = x.clip.starts_with("fill")
+                            && !matches!(t.name.as_str(), "bass" | "sub");
+                        x.param.is_none()
+                            && a < b0 + 4.0
+                            && e > b0
+                            && (fill || t.name == "kick" && x.clip.starts_with("acc_"))
+                    })
+                });
+                if last_chop || clash {
+                    bad.push(format!(
+                        "{seed}: {q} 小節の刻み (続く {last_chop}・重なる {clash})"
+                    ));
+                }
+                let hits = stats::chord_hits(&s, "orch");
+                let own = c.clip.contains("_hit");
+                for h in hits
+                    .iter()
+                    .filter(|h| (b0..b0 + 4.0).contains(&h.0) || own && h.0 == b0 + 4.0)
+                {
+                    let after = if h.0 == b0 + 4.0 { 0.75 } else { 0.25 };
+                    if !gate.iter().any(|x| (x.0 - h.0 - after).abs() < 1e-6) {
+                        bad.push(format!("{seed}: {q} 小節の打 {} の残響の鍵が無い", h.0));
+                    }
+                }
+            }
+            last_chop = chop;
+            let mut at16 = vec![];
             let mut b = 0.0;
             let mut heads = 0;
             for t in &s.clips[&c.clip].notes.as_ref().unwrap().0 {
@@ -314,14 +356,33 @@ fn eurobeat_orch_calls() {
                         } else if !(2.0..4.0).contains(&b) {
                             bad.push(format!("{seed}: {q} 小節 {}: {b} 拍目の打", c.clip));
                         }
+                        if b < 4.0 {
+                            at16.push(((b - 2.0) * 4.0).round() as i32);
+                        }
                         b += dur;
                     }
                     Token::Bar => {}
                 }
             }
+            if chop && !c.clip.contains("_q") {
+                motifs.insert(at16);
+            }
             if heads == 0 && !at(q + 1, "") {
                 bad.push(format!("{seed}: {q} 小節の次の頭の 1 発が無い"));
             }
+        }
+        // 型は曲に 1 つ (変わり目の刻みとも同じ)
+        for c in orch
+            .iter()
+            .filter(|c| c.clip.starts_with(orch_chop::PREFIX))
+        {
+            let b0 = beat_of(c.at) + if c.clip.contains("_front") { 0.0 } else { 2.0 };
+            let hits = stats::chord_hits(&s, "orch");
+            let on = hits.iter().filter(|h| (b0..b0 + 2.0).contains(&h.0));
+            motifs.insert(on.map(|h| ((h.0 - b0) * 4.0).round() as i32).collect());
+        }
+        if motifs.len() > 1 {
+            bad.push(format!("{seed}: 刻みの型が 2 つ以上 {motifs:?}"));
         }
         for (i, notes) in transition::orch_call_rubs(&s) {
             bad.push(format!(
@@ -332,8 +393,12 @@ fn eurobeat_orch_calls() {
     }
     let rate = (calls + fills) as f64 / blocks as f64;
     println!(
-        "塊 {blocks}・合いの手 {calls} (うち半音の音を抜いたもの {thinned})・変わり目の合いの手 {fills}・割合 {rate:.2} / 形 {shapes:?}"
+        "塊 {blocks}・合いの手 {calls} (うち半音の音を抜いたもの {thinned})・変わり目の合いの手 {fills}・割合 {rate:.2}・刻み {chops} / 形 {shapes:?}"
     );
+    let chop = chops as f64 / calls as f64;
+    if !(0.2..=0.4).contains(&chop) {
+        bad.push(format!("刻みの割合 {chop:.2}"));
+    }
     if !(0.55..=0.85).contains(&rate) {
         bad.push(format!("割合 {rate:.2}"));
     }
