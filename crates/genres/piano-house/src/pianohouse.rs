@@ -12,7 +12,7 @@ use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
 use crate::compose::parts::piano;
 use crate::compose::sound::{BELL_LP, adsr, fm_epiano_keys, synth};
 use crate::compose::sound::{
-    copy_notes, cut, echo, fx, hp, sidechain, swap, swap_inst, track_preset,
+    copy_notes, cut, echo, fx, gain_bars, hp, sidechain, swap, swap_inst, track_preset,
 };
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::fx::FxSpec;
@@ -492,10 +492,39 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
     b.put("chords", k.chords, a, n);
 }
 
-/// ギャップの後の仕上げ (`Hooks::mixed`): ドロップのピアノのリフと、ピアノ・ブレイクの後のビルドのベース
+/// ギャップの後の仕上げ (`Hooks::mixed`): ドロップのピアノのリフと、ピアノ・ブレイクの後のビルドのベース、ブレイクの鍵盤の音量
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_riff(b, p);
     build_bass(b, p);
+    soften_breaks(b, p);
+}
+
+/// ブレイクの鍵盤の下げ幅 (dB。docs/genres/piano-house.md 19 章): ピアノ・ブレイク、ミニ・ブレイク
+const PIANO_BREAK_DB: f32 = -2.0;
+const SOLO_BREAK_DB: f32 = -1.0;
+/// 主旋律の替え (`lead_alt`) がオルガンの曲で、さらに下げる幅。替えの音量は 16 分の多いフレーズで合わせてあり、減らずに伸びる
+/// オルガンは、ブレイクの長い音では減っていくほかの鍵盤より大きい
+const ORGAN_ALT_DB: f32 = -3.5;
+
+fn gain(db: f32) -> f32 {
+    10f32.powf(db / 20.0)
+}
+
+/// ブレイクの和音のリフと主旋律を下げる。キックとベースが抜けた所では、ドロップと同じ音量の鍵盤がドロップと同じ大きさに聞こえる
+/// (マスターのリミッタで、ドロップの方だけが抑えられるため)
+fn soften_breaks(b: &mut Builder, p: &Plan) {
+    for s in &p.secs {
+        let db = match s.tpl.map(|t| t.name) {
+            Some(PIANO_BREAK) => PIANO_BREAK_DB,
+            Some(SOLO_BREAK) => SOLO_BREAK_DB,
+            _ => continue,
+        };
+        for t in ["stab_loop", "chords", "lead", "lead_alt"] {
+            let organ = t == "lead_alt" && track_preset(b, t) == Some(Preset::HouseOrgan);
+            let db = if organ { db + ORGAN_ALT_DB } else { db };
+            gain_bars(b, t, s.at, s.end(), gain(db));
+        }
+    }
 }
 
 /// ミニ・ブレイクを物理モデルのピアノで弾く曲の割合 (推測。和音がリリースカットの曲は全部)
@@ -517,7 +546,7 @@ fn solo_piano(s: &mut Draft, p: &Plan) {
             .iter()
             .any(|x| x.tpl.is_some_and(|t| t.name == SOLO_BREAK) && (x.at..x.end()).contains(&bar))
     };
-    // 音量は、主旋律は元の音色の平均、和音は元のグランドピアノの曲と同じ大きさ
+    // 音量は、主旋律は元の音色の平均、和音は元のグランドピアノの曲と同じ大きさ (ほかの曲と同じだけ下げる)
     for (name, volume, pan, hp, from) in [
         ("keys", 0.31, 0.0, 120.0, &["lead", "lead_alt"][..]),
         ("pno", 0.1, side, 150.0, &["chords"][..]),
@@ -544,7 +573,7 @@ fn solo_piano(s: &mut Draft, p: &Plan) {
         s.tracks.push(crate::score::Track {
             name: name.into(),
             inst: piano::physical_piano(),
-            volume,
+            volume: volume * gain(SOLO_BREAK_DB),
             pan,
             fx: vec![
                 fx!(Eq { hp: hp }),
