@@ -606,15 +606,6 @@ pub(super) fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
             // ハモリを平行に付ける。合う音が無ければ同じコードの間は前のハモリを伸ばし、それも無理なら単音のまま。
             // 3 和音の 2 声目は重ねない (連打のユーロビートで重くなりすぎない)。スケール外の音は重ねない
             if level == 3 && full {
-                let in_beats = |t: i32| {
-                    ns.iter().any(|m| {
-                        m.len >= 2 * S16 && m.start / (4 * S16) * (4 * S16) <= t && t < up(m.end())
-                    })
-                };
-                let mut v: Vec<Note> = vec![];
-                let mut d = prefs[0];
-                // 8 分以上の音の数と、そのうち和音にできた数
-                let (mut long, mut hit) = (0, 0);
                 // 息継ぎをずらす弱起 (句の途中) も和音にする
                 let head = |t: i32| t >= s.t() + (s.bars as i32 - 1) * BAR;
                 let all = lead.notes.iter().filter(|n| {
@@ -622,7 +613,16 @@ pub(super) fn harmonize(b: &Builder, p: &Plan, h: &Harm, mel: &mut Mel) {
                         && (n.role != melody::Role::Pickup
                             || !p.genre.theme.breath.is_empty() && !head(n.start))
                 });
-                for &m in all {
+                let in_beats = |t: i32| {
+                    all.clone().any(|m| {
+                        m.len >= 2 * S16 && m.start / (4 * S16) * (4 * S16) <= t && t < up(m.end())
+                    })
+                };
+                let mut v: Vec<Note> = vec![];
+                let mut d = prefs[0];
+                // 8 分以上の音の数と、そのうち和音にできた数
+                let (mut long, mut hit) = (0, 0);
+                for &m in all.clone() {
                     let len = m.end().min(chord_end(m.start)) - m.start;
                     if len < S16 || !in_beats(m.start) {
                         continue;

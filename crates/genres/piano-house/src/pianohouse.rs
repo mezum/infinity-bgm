@@ -88,6 +88,8 @@ pub const DEF: GenreDef = GenreDef {
         // 句の終わりを空けて返す楽器 (docs/melody.md 6.26): クワイア。類推
         reply: 0.85,
         reply_by: &[("vox", 1.0, 90)],
+        // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
+        breath: crate::compose::melody::Breath::MIX,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

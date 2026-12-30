@@ -2486,7 +2486,7 @@ fn breath_leaves_two_bar_grid() {
     let empty = |def: &'static GenreDef| -> [f64; 2] {
         let (mut n, mut free) = ([0; 2], [0; 2]);
         for seed in 1..=60 {
-            let line = vocab_line(def, seed, &[Part::Drop], "lead");
+            let line = vocab_line(def, seed, &[Part::Drop, Part::ThemeA], "lead");
             for t in (32..256).step_by(32) {
                 let near = |a: i32, b: i32| line.iter().any(|x| (a..b).contains(&x.0));
                 if near(t - 16, t) && near(t, t + 16) {
@@ -2503,10 +2503,15 @@ fn breath_leaves_two_bar_grid() {
         if def.theme.breath.is_empty() {
             continue;
         }
+        // 息継ぎを変える曲の割合 (混ぜる重みは 0.8、控えめは 0.4) に合わせて、減る幅も見る
+        let moved: f64 = (def.theme.breath.iter())
+            .filter(|b| b.0 != melody::Breath::Keep)
+            .map(|b| b.1)
+            .sum();
         let (was, now) = (empty(with_theme(def, |t| t.breath = &[])), empty(def));
         println!("{g:?}: 区切りの直前が空く割合 [2・4 小節, 8 小節] {was:.1?} → {now:.1?} %");
         assert!(
-            now[0] <= was[0] - 15.0 && now[1] >= was[1] - 0.1,
+            now[0] <= was[0] - 15.0 * moved / 0.8 && now[1] >= was[1] - 0.1,
             "{g:?}: {was:.1?} → {now:.1?}"
         );
     }

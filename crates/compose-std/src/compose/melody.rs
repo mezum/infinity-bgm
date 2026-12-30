@@ -380,7 +380,7 @@ pub struct ThemeDef {
     pub reply_by: &'static [(&'static str, f64, u8)],
     /// 2 小節の区切りの息継ぎの置き方 ([`Breath`]) の重み (主題ごとに 1 つ選ぶ。系列 `melody-breath`)。空なら変えない
     pub breath: &'static [(Breath, f64)],
-    /// 息継ぎを変えない小節 (16 小節の中の番号。別の楽器が返す句末 [`super::reply::ends`]。作曲の途中で使う。定義では空)
+    /// 息継ぎを変えない小節 (16 小節の中の 0 からの番号)。別の楽器が句末を返す曲では、その句末 ([`super::reply::ends`]) に置き換わる
     pub keep_ends: &'static [u32],
 }
 
@@ -3402,7 +3402,7 @@ fn flourish(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64, oct:
             let t0 = n.end() - 4 * S16;
             let last = t0 + 3 * S16;
             // 半音の少ない 4 音を選ぶ (同じなら 4・3・5・6・2 段上の順)。短 3 度の旋法 (短調・ドリア) は半音を含まないものだけ
-            // (短調の旋律は半音進行がもともと多い。mood の上限 0.15 に当たる)
+            // (短調の旋律は半音進行がもともと多い。mood の上限 0.15 に当たる)。主題の終わり (16 小節目) だけは半音 1 つまで許す
             let minor = h.scale.semis(2) == 3;
             let pitch = |i: i32, s: i32| {
                 let t = t0 + i * S16;
@@ -3416,7 +3416,9 @@ fn flourish(rng: &mut Rng, h: &Harm, line: &mut Vec<Note>, at: i32, p: f64, oct:
             let target = [4, 3, 5, 6, 2]
                 .iter()
                 .map(|d| n.step + d)
-                .filter(|&s| h.is_ct(last, s) && fits(s) && (!minor || semis(s) == 0))
+                .filter(|&s| {
+                    h.is_ct(last, s) && fits(s) && (!minor || semis(s) <= (k == 4) as usize)
+                })
                 .min_by_key(|&s| semis(s))?;
             (n.len >= 6 * S16).then(|| {
                 let v = (0..4)
@@ -3954,6 +3956,13 @@ impl Breath {
         (Breath::Pickup, 0.4),
         (Breath::Land, 0.2),
         (Breath::Through, 0.2),
+    ];
+    /// 控えめ: 句の終わりを空けて返すのが持ち味のジャンル (ディープハウス・ニューディスコ) 用 (割合は類推)
+    pub const SOFT: &'static [(Breath, f64)] = &[
+        (Breath::Keep, 0.6),
+        (Breath::Pickup, 0.2),
+        (Breath::Land, 0.1),
+        (Breath::Through, 0.1),
     ];
 }
 

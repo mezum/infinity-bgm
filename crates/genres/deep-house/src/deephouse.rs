@@ -91,6 +91,8 @@ pub const DEF: GenreDef = GenreDef {
         // 句の終わりを空けて返す楽器 (docs/melody.md 6.26): 和音のスタブ (オルガン寄り)。主旋律のエレピと違う音で短く返す。スタブの長短の掛け合いからの類推
         reply: 0.9,
         reply_by: &[("chords", 1.0, 120)],
+        // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
+        breath: crate::compose::melody::Breath::SOFT,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
