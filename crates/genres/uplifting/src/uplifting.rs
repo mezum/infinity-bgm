@@ -511,11 +511,16 @@ fn finish(s: &mut Draft, p: &Plan) {
     if s.tracks.iter().any(fm) {
         crate::compose::parts::piano::move_breaks(s, p, 0.4, 1.24);
     }
+    crate::compose::parts::orch_chop::vary(s, p, ORCH_CHOP);
     crate::compose::parts::timpani::add(s, ORCH_TIMP);
+    crate::compose::parts::orch_chop::choke(s);
 }
 
 /// オケヒに重ねるティンパニの音量 (docs/sound_design.md「オケヒのティンパニ」)
 const ORCH_TIMP: f32 = 0.4;
+
+/// 変わり目の合いの手のオケヒのうち、刻めるもの (`parts::orch_chop`) を刻む割合
+const ORCH_CHOP: f64 = 0.5;
 
 /// 音色の型 (`SoundDef::classic`)
 const CLASSIC: ClassicSound = ClassicSound {

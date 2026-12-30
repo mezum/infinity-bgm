@@ -25,8 +25,8 @@ lead_oct 94c826396d0dead0
 lead_pluck f9ea0838c1e394d9
 master d3ff5a53485c0a0e
 ohat 8453db28c718ee2b
-orch 24888a32f98e7c35
-orch_timp c85701ac2842bc2a
+orch b787050cc165f352
+orch_timp a0f1016ac61b1cb2
 pad 21b35f25853095a5
 pad2 dcd904b16a4fb891
 perc b563c6585c1f5193

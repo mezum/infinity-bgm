@@ -1706,7 +1706,8 @@ fn orch_fill_report() {
     }
 }
 
-/// オケヒの使われ方 (作曲だけ、全ジャンル × 40 曲): オケヒの鳴る曲の割合・1 曲の打の数・区間ごとの打の数・音源。
+/// オケヒの使われ方 (作曲だけ、全ジャンル × 40 曲): オケヒの鳴る曲の割合・1 曲の打の数・区間ごとの打の数・音源と、
+/// clip の打の型 (16 分の升。`x` が打) ごとの数、変わり目の合いの手の小節で同時に鳴るもの (スネアのフィル・返し・キックのリズム変化)。
 /// `cargo test --release -p ibgm-compose --features reports -- --ignored orch_census --nocapture`
 #[test]
 #[ignore]
@@ -1715,8 +1716,57 @@ fn orch_census() {
         let (mut songs, mut hits) = (0, 0);
         let mut secs: BTreeMap<String, usize> = BTreeMap::new();
         let mut inst: BTreeSet<String> = BTreeSet::new();
+        let mut grids: BTreeMap<String, usize> = BTreeMap::new();
+        let mut with: BTreeMap<String, usize> = BTreeMap::new();
         for seed in 1..=40 {
             let s = generate(g, seed, &Options::default());
+            for pl in s
+                .tracks
+                .iter()
+                .filter(|t| t.name == "orch")
+                .flat_map(|t| &t.clips)
+                .filter(|p| p.param.is_none())
+            {
+                let c = &s.clips[&pl.clip];
+                let mut grid = vec![b'.'; (c.body_len() * 4.0) as usize];
+                let mut b = 0.0;
+                for tok in &c.notes.as_ref().unwrap().0 {
+                    match tok {
+                        crate::score::Token::Note { dur, .. } => {
+                            grid[(b * 4.0) as usize] = b'x';
+                            b += dur;
+                        }
+                        crate::score::Token::Rest { dur } => b += dur,
+                        crate::score::Token::Bar => {}
+                    }
+                }
+                let name = pl.clip.split("_q").next().unwrap();
+                let grid = String::from_utf8(grid).unwrap();
+                *grids.entry(format!("{name} {grid}")).or_default() += 1;
+                if name.starts_with("fx_orch_fill") {
+                    let on = |f: &dyn Fn(&str, &str) -> bool| {
+                        s.tracks.iter().any(|t| {
+                            t.clips.iter().any(|c| {
+                                let a = beat_of(c.at);
+                                let e = a + s.clips[&c.clip].body_len() * c.loops as f64;
+                                let x = beat_of(pl.at);
+                                c.param.is_none() && a < x + 4.0 && e > x && f(&t.name, &c.clip)
+                            })
+                        })
+                    };
+                    let k = [
+                        ("フィル", on(&|t, c| t == "snare" && c.starts_with("fill"))),
+                        ("返し", on(&|_, c| c.starts_with("fill_reply"))),
+                        ("キック", on(&|t, c| t == "kick" && c.starts_with("acc_"))),
+                    ]
+                    .iter()
+                    .filter(|x| x.1)
+                    .map(|x| x.0)
+                    .collect::<Vec<_>>()
+                    .join("+");
+                    *with.entry(k).or_default() += 1;
+                }
+            }
             let h = stats::chord_hits(&s, "orch");
             if h.is_empty() {
                 continue;
@@ -1735,6 +1785,7 @@ fn orch_census() {
                 "{g:?}: {songs}/40 曲・1 曲 {:.1} 打・{secs:?}・{inst:?}",
                 hits as f64 / songs as f64
             );
+            println!("  型 {grids:?}\n  合いの手と同じ小節 {with:?}");
         }
     }
 }
@@ -1792,41 +1843,112 @@ fn orch_timp_report() {
     }
 }
 
+/// 変わり目の合いの手の小節の値 (`IBGM_GENRES` のジャンル × 合いの手のある曲を seed 1 から 4 曲。曲全体を描く)。刻みの前後は、
+/// `ORCH_CHOP` を 0 にした版の出力と同じ小節の行を並べて見る。
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored orch_fill_bars_report --nocapture`
+#[test]
+#[ignore]
+fn orch_fill_bars_report() {
+    println!(
+        "| genre | seed | 曲の RMS | 小節 | 形 | 小節の RMS | peak | オケヒ 小節 | 頭 30 ms | 80–200 打 | 谷の深さ 80–200 | 谷の深さ 全体 | キックの頭 − ほか | 主旋律 − (上物 + オケヒ) |"
+    );
+    println!("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|");
+    let jobs: Vec<(Genre, u64)> = heavy_genres()
+        .into_iter()
+        .flat_map(|g| {
+            let fill = move |s: &u64| {
+                let s = generate(g, *s, &Options::default());
+                s.clips.keys().any(|c| c.starts_with("fx_orch_fill"))
+            };
+            (1..=12).filter(fill).take(4).map(move |s| (g, s))
+        })
+        .collect();
+    let rows: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .iter()
+            .map(|&(g, seed)| crate::test_jobs::spawn(sc, move || fill_bars(g, seed)))
+            .collect();
+        hs.into_iter().flat_map(|h| h.join().unwrap()).collect()
+    });
+    for r in rows {
+        println!("{r}");
+    }
+}
+
+fn fill_bars(g: Genre, seed: u64) -> Vec<String> {
+    let s = generate(g, seed, &Options::default());
+    let (m, out) = orch_stems(&s, usize::MAX);
+    let beat = 60.0 / s.tempo[0].bpm * 48_000.0;
+    let at = |b: f64| (b * beat) as usize;
+    let db = |e: f64| 10.0 * e.max(1e-12).log10();
+    let pow = |x: &[f32], a: usize, n: usize| -> f64 {
+        let w = &x[a.min(x.len())..(a + n).min(x.len())];
+        w.iter().map(|v| (*v as f64).powi(2)).sum::<f64>() / w.len().max(1) as f64
+    };
+    let sum = |ks: &[usize]| -> Vec<f32> {
+        (0..m[0].len())
+            .map(|i| ks.iter().map(|&k| m[k][i]).sum())
+            .collect()
+    };
+    let (o, up, rest) = (&m[0], sum(&[0, 4]), sum(&[0, 2, 3, 4]));
+    let (hi, lo) = (lowpass(o, 200.0), lowpass(o, 80.0));
+    let low: Vec<f32> = hi.iter().zip(&lo).map(|(a, b)| a - b).collect();
+    let post = mono(&out);
+    let hits = stats::chord_hits(&s, "orch");
+    let t = s.tracks.iter().find(|t| t.name == "orch").unwrap();
+    t.clips
+        .iter()
+        .filter(|c| c.clip.starts_with("fx_orch_fill"))
+        .map(|c| {
+            let b0 = beat_of(c.at);
+            let on: Vec<f64> = hits
+                .iter()
+                .map(|h| h.0)
+                .filter(|b| (b0..b0 + 4.0).contains(b))
+                .collect();
+            // 谷: 打と次の打の間が 8 分以上の所の、次の打の直前の 40 ms。深さは打の頭 80 ms との差
+            let mut ends = on[1..].to_vec();
+            ends.push(b0 + 4.0);
+            let depth = |x: &[f32]| -> f64 {
+                let gaps: Vec<f64> = on
+                    .iter()
+                    .zip(&ends)
+                    .filter(|(a, e)| *e - *a > 0.4)
+                    .map(|(_, e)| pow(x, at(*e) - 2880, 1920))
+                    .collect();
+                let hit = on.iter().map(|b| pow(x, at(*b), 3840)).sum::<f64>() / on.len() as f64;
+                db(hit) - db(gaps.iter().sum::<f64>() / gaps.len().max(1) as f64)
+            };
+            let heads = |x: &[f32]| (0..4).map(|k| pow(x, at(b0 + k as f64), 1440)).sum::<f64>();
+            let (a, n) = (at(b0), at(4.0));
+            let peak = out[a * 2..((a + n) * 2).min(out.len())]
+                .iter()
+                .fold(0f32, |a, v| a.max(v.abs()));
+            let head = on.iter().map(|b| pow(o, at(*b), 1440)).sum::<f64>() / on.len() as f64;
+            let tone = on.iter().map(|b| pow(&low, at(*b), 3840)).sum::<f64>() / on.len() as f64;
+            format!(
+                "| {g:?} | {seed} | {:.2} | {} | {} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} | {:.1} |",
+                rms_db(&out),
+                c.at.bar,
+                c.clip,
+                db(pow(&post, a, n)),
+                20.0 * (peak as f64).log10(),
+                db(pow(o, a, n)),
+                db(head),
+                db(tone),
+                depth(&low),
+                depth(o),
+                db(heads(&m[1])) - db(heads(&rest)),
+                db(pow(&m[3], a, n)) - db(pow(&up, a, n)),
+            )
+        })
+        .collect()
+}
+
 /// [`orch_timp_report`] の 1 曲の値 (打の頭 `on` の窓をまとめる)
 fn orch_mix(s: &Score, on: &[usize]) -> [f64; 11] {
-    // まとまり: 0 オケヒ、1 キック、2 ベース、3 主旋律、4 ほか
-    let kind = |n: &str| match n {
-        _ if n == "orch" || n.starts_with("orch_") => 0,
-        "kick" => 1,
-        "bass" | "sub" => 2,
-        _ if n.starts_with("lead") || n.starts_with("riff") || n.starts_with("vox") => 3,
-        _ => 4,
-    };
-    let group = by_input(
-        s,
-        &s.tracks.iter().map(|t| kind(&t.name)).collect::<Vec<_>>(),
-    );
-    let mut r = crate::render::Renderer::new(s).unwrap();
     // 最後に数える打の 1 秒後まで
-    let end = on.iter().max().map_or(0, |o| o + 48_000);
-    let total = end.min(r.meta().total_frames as usize);
-    let mut out = vec![0.0; total * 2];
-    let mut st = vec![vec![0.0; 9600]; 5];
-    let mut all = vec![vec![]; 5];
-    let mut at = 0;
-    while at < total {
-        let k = (total - at).min(4800);
-        let k = r.render_stems(&mut out[at * 2..(at + k) * 2], &group, &mut st);
-        if k == 0 {
-            break;
-        }
-        for (a, x) in all.iter_mut().zip(&st) {
-            a.extend_from_slice(&x[..k * 2]);
-        }
-        at += k;
-    }
-    let mono = |x: &[f32]| -> Vec<f32> { x.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect() };
-    let m: Vec<Vec<f32>> = all.iter().map(|x| mono(x)).collect();
+    let (m, out) = orch_stems(s, on.iter().max().map_or(0, |o| o + 48_000));
     let sum = |ks: &[usize]| -> Vec<f32> {
         (0..m[0].len())
             .map(|i| ks.iter().map(|&k| m[k][i]).sum())
@@ -1864,6 +1986,45 @@ fn orch_mix(s: &Score, on: &[usize]) -> [f64; 11] {
         rms_db(&out),
         20.0 * (peak as f64).log10(),
     ]
+}
+
+/// `end` サンプルまで (曲の終わりまで) 描いた、マスター前のまとまりごとのモノラルと、マスターの後のステレオ
+fn orch_stems(s: &Score, end: usize) -> (Vec<Vec<f32>>, Vec<f32>) {
+    // まとまり: 0 オケヒ、1 キック、2 ベース、3 主旋律、4 ほか
+    let kind = |n: &str| match n {
+        _ if n == "orch" || n.starts_with("orch_") => 0,
+        "kick" => 1,
+        "bass" | "sub" => 2,
+        _ if n.starts_with("lead") || n.starts_with("riff") || n.starts_with("vox") => 3,
+        _ => 4,
+    };
+    let group = by_input(
+        s,
+        &s.tracks.iter().map(|t| kind(&t.name)).collect::<Vec<_>>(),
+    );
+    let mut r = crate::render::Renderer::new(s).unwrap();
+    let total = end.min(r.meta().total_frames as usize);
+    let mut out = vec![0.0; total * 2];
+    let mut st = vec![vec![0.0; 9600]; 5];
+    let mut all = vec![vec![]; 5];
+    let mut at = 0;
+    while at < total {
+        let k = (total - at).min(4800);
+        let k = r.render_stems(&mut out[at * 2..(at + k) * 2], &group, &mut st);
+        if k == 0 {
+            break;
+        }
+        for (a, x) in all.iter_mut().zip(&st) {
+            a.extend_from_slice(&x[..k * 2]);
+        }
+        at += k;
+    }
+    let m = all.iter().map(|x| mono(x)).collect();
+    (m, out)
+}
+
+fn mono(x: &[f32]) -> Vec<f32> {
+    x.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect()
 }
 
 /// ユーロビート 10 曲の RMS と peak (dBFS)。`cargo test --release -- --ignored euro_loudness --nocapture`

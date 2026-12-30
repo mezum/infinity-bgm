@@ -552,11 +552,16 @@ fn finish(s: &mut Draft, p: &Plan) {
             c.param.is_some() || !drops.iter().any(|&(a, e)| (a..e).contains(&c.at.bar))
         });
     }
+    crate::compose::parts::orch_chop::vary(s, p, ORCH_CHOP);
     crate::compose::parts::timpani::add(s, ORCH_TIMP);
+    crate::compose::parts::orch_chop::choke(s);
 }
 
 /// オケヒに重ねるティンパニの音量 (docs/sound_design.md「オケヒのティンパニ」)
 const ORCH_TIMP: f32 = 0.4;
+
+/// 変わり目の合いの手のオケヒのうち、刻めるもの (`parts::orch_chop`) を刻む割合
+const ORCH_CHOP: f64 = 0.6;
 
 /// 本当のドロップの (開始小節, 終わりの次の小節)
 fn real_drops(p: &Plan) -> Vec<(u32, u32)> {

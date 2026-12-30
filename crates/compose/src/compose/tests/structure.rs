@@ -179,6 +179,8 @@ fn four_bar_grid() {
                         let throw = p.clip.starts_with("delay_throw")
                             || p.clip.starts_with("throw_")
                             || (p.clip.starts_with("dub_throw_") && on_grid(at + 4.0))
+                            // 刻んだオケヒの合いの手のリリース (parts/orch_chop.rs) は区切りの最後の小節の中で元に戻す
+                            || (p.clip.starts_with("orch_choke") && on_grid(at + 4.0))
                             // テープストップ (sound/tape.rs) はドロップの直前の 2 小節の中で始まる
                             || (p.clip.starts_with("tape_")
                                 && (1..=8).any(|i| on_grid(at + i as f64)))

@@ -4,7 +4,7 @@ use super::common::*;
 pub(super) use super::stems::*;
 use crate::compose::internals::sound::REV_SWELL;
 use crate::compose::internals::*;
-use crate::compose::parts::timpani;
+use crate::compose::parts::{orch_chop, timpani};
 use crate::compose::public::*;
 use crate::score::{
     ChordBars, ChordProg, Clip, Curve, Follow, Instrument, NoteSeq, Placement, Pos, Score, Section,
@@ -811,7 +811,9 @@ fn orch_hit_sound() {
 /// 直前の 1 小節に収まり、1 曲 4 か所以下、次の小節の頭に 1 発があり、ロール・ギャップ・チャイム・キメ・既存のオケヒと
 /// 同じ小節に無い (吸い込み系の FX・スネアのフィルと同じ小節の数は表に出す)。出る曲の割合はユーロビート 6 割・他 3 割以上。対象外のジャンルには
 /// orch トラックが無い。ティンパニを重ねるジャンル (`parts::timpani`) は、オケヒのどの打にも 1 音ずつ、同じ頭で、オケヒの和音の
-/// 音をティンパニの音域の 1 オクターブで鳴らす。`--nocapture` で表 (割合・か所数・形・変わり目・同じ小節の効果) を出す
+/// 音をティンパニの音域の 1 オクターブで鳴らす。そのジャンルでは合いの手の 4〜6 割を 16 分 (3 連のセクションは 3 連) の升で歯抜けに
+/// 刻み (`parts::orch_chop`)、型は曲に 1 つ、4 打以上で 3 打続かず、最後の打の後は休み、フィル・返しのある 2 拍には掛からず、
+/// オケヒの層とティンパニのリリースも短い。`--nocapture` で表 (割合・か所数・形・変わり目・同じ小節の効果) を出す
 #[test]
 fn orch_fill_places() {
     let mut bad = vec![];
@@ -826,7 +828,7 @@ fn orch_fill_places() {
                 | Genre::Euphoric
         );
         let timpani = target && !matches!(g, Genre::NuDisco | Genre::Psytrance);
-        let (mut songs, mut places) = (0, 0);
+        let (mut songs, mut places, mut chops) = (0, 0, 0);
         let mut shapes: BTreeMap<String, usize> = BTreeMap::new();
         let mut wheres: BTreeMap<String, usize> = BTreeMap::new();
         let mut with: BTreeMap<&str, usize> = BTreeMap::new();
@@ -876,6 +878,58 @@ fn orch_fill_places() {
             places += fills.len();
             if fills.len() > 4 {
                 bad.push(format!("{g:?} {seed}: {} か所", fills.len()));
+            }
+            // 刻み: (升の数, 打の升) を、型の 2 拍の頭から
+            let mut motifs = BTreeSet::new();
+            for f in fills
+                .iter()
+                .filter(|f| f.clip.starts_with(orch_chop::PREFIX))
+            {
+                chops += 1;
+                let front = f.clip.contains("_front");
+                let from = beat_of(f.at) + if front { 0.0 } else { 2.0 };
+                let n = if f.clip.contains("_t3") { 6 } else { 8 };
+                let at: Vec<usize> = stats::chord_hits(&s, "orch")
+                    .iter()
+                    .filter(|h| (beat_of(f.at)..beat_of(f.at) + 4.0).contains(&h.0))
+                    .map(|h| ((h.0 - from) / 2.0 * n as f64).round() as usize)
+                    .collect();
+                let run = at.windows(3).any(|w| w[2] == w[0] + 2);
+                if at.len() < 4 || run || at.iter().any(|&k| k >= n) {
+                    bad.push(format!("{g:?} {seed}: 刻みの打 {at:?} / {n}"));
+                }
+                motifs.insert((n, at));
+                let clash = |t: &crate::score::Track| {
+                    !matches!(t.name.as_str(), "bass" | "sub")
+                        && t.clips.iter().any(|c| {
+                            c.clip.starts_with("fill") && sounds(c, f.at.bar)
+                                || t.name == "kick"
+                                    && c.clip.starts_with("acc_")
+                                    && sounds(c, f.at.bar)
+                        })
+                };
+                if !front && s.tracks.iter().any(clash) {
+                    bad.push(format!(
+                        "{g:?} {seed}: {} 小節の刻みがフィルと重なる",
+                        f.at.bar
+                    ));
+                }
+                for t in s
+                    .tracks
+                    .iter()
+                    .filter(|t| t.name.starts_with("orch") && t.name != "orch_gate")
+                {
+                    if !t.clips.iter().any(|c| {
+                        c.at == f.at && c.param.as_deref().is_some_and(|p| p.ends_with("release"))
+                    }) {
+                        bad.push(format!("{g:?} {seed}: {} の余韻を切っていない", t.name));
+                    }
+                }
+            }
+            for n in [6, 8] {
+                if motifs.iter().filter(|m| m.0 == n).count() > 1 {
+                    bad.push(format!("{g:?} {seed}: 刻みの型が 2 つ以上 {motifs:?}"));
+                }
             }
             for f in fills {
                 *shapes.entry(f.clip.clone()).or_default() += 1;
@@ -939,12 +993,16 @@ fn orch_fill_places() {
             continue;
         }
         println!(
-            "{g:?}: 曲 {songs}/20・1 曲 {:.1} か所 / 形 {shapes:?} / 変わり目 {wheres:?} / 同じ小節 {with:?}",
+            "{g:?}: 曲 {songs}/20・1 曲 {:.1} か所・刻み {chops} / 形 {shapes:?} / 変わり目 {wheres:?} / 同じ小節 {with:?}",
             places as f64 / songs.max(1) as f64
         );
         let min = if g == Genre::Eurobeat { 12 } else { 6 };
         if songs < min {
             bad.push(format!("{g:?}: 合いの手のある曲 {songs}/20"));
+        }
+        let share = chops as f64 / places.max(1) as f64;
+        if timpani && !(0.35..=0.65).contains(&share) || !timpani && chops > 0 {
+            bad.push(format!("{g:?}: 刻みの割合 {share:.2}"));
         }
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

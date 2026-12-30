@@ -10,6 +10,7 @@ pub mod growl;
 pub mod happy_hardcore;
 pub mod hard_techno;
 pub mod house_ride;
+pub mod orch_chop;
 pub mod peaktime;
 pub mod piano;
 pub mod rawstyle;
