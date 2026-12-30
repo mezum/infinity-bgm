@@ -765,7 +765,7 @@ fn future_bass_kawaii() {
         };
         let sp = bars_of("sparkle");
         let drip = bars_of("drip");
-        let ups: Vec<BTreeSet<u32>> = ["arp", "sparkle", "lead2", "pad2", "keys"]
+        let ups: Vec<BTreeSet<u32>> = ["arp", "sparkle", "lead2", "pad2", "keys", "coin", "hop"]
             .iter()
             .map(|t| bars_of(t))
             .collect();
@@ -829,6 +829,66 @@ fn future_bass_kawaii() {
     }
     if layers.keys().any(|&n| n > 4) {
         bad.push(format!("上物の同時の数 {layers:?}"));
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// kawaii 型 (docs/genres/future-bass.md 31 章。seed 1〜100): 明るさ 0 未満は無し、0 で 2 割、+2 で 10 割の直線。対象外の曲には足した
+/// トラックも替えた音色もテープストップも無い。対象の曲は 4 つの音が揃い、コインと跳ねる音はスケールの音だけで、鍵盤はピアノのまま。
+/// 同時の数は `future_bass_kawaii` が見る
+#[test]
+fn future_bass_kawaii_songs() {
+    use crate::compose::genre::future_bass::kawaii_share;
+    use crate::compose::stats::expand;
+    for (b, want) in [
+        (-2.0, 0.0),
+        (-0.01, 0.0),
+        (0.0, 0.2),
+        (1.0, 0.6),
+        (2.0, 1.0),
+    ] {
+        assert!((kawaii_share(b) - want).abs() < 1e-9, "明るさ {b}");
+    }
+    let mut bad = vec![];
+    let (mut n, mut taped, mut want) = (0, 0, 0.0);
+    for seed in 1..=100 {
+        let s = generate(Genre::FutureBass, seed, &Options::default());
+        let bright = s.mood.as_ref().unwrap().brightness;
+        want += kawaii_share(bright);
+        let square = synth_name(&s, "lead").is_some_and(|x| x == "ChipSquare");
+        let has = |t: &str| !expand(&s, t).is_empty();
+        let tape = (s.tracks.iter().flat_map(|t| &t.clips)).any(|c| c.clip.starts_with("tape_"));
+        if !square {
+            if tape || ["lead_pluck", "coin", "hop"].into_iter().any(has) {
+                bad.push(format!("{seed}: 対象外の曲に kawaii の音"));
+            }
+            continue;
+        }
+        n += 1;
+        taped += tape as usize;
+        if bright < 0.0 {
+            bad.push(format!("{seed}: 暗い曲 ({bright}) が kawaii"));
+        }
+        let plugin = |t: &str| {
+            let t = s.tracks.iter().find(|x| x.name == t);
+            matches!(t.map(|t| &t.inst), Some(crate::score::Instrument::Plugin(x)) if x.kind.name() == "fm4")
+        };
+        if !plugin("lead_pluck") || !plugin("sparkle") || !has("coin") || !has("hop") {
+            bad.push(format!("{seed}: 揃っていない"));
+        }
+        if !plugin("arp") && synth_name(&s, "arp").is_none_or(|x| x != "ChipSquare") {
+            bad.push(format!("{seed}: アルペジオ"));
+        }
+        let (root, scale) = (s.key[0].root.midi, s.key[0].scale);
+        for e in ["coin", "hop"].iter().flat_map(|t| expand(&s, t)) {
+            if !(0..7).any(|d| (root + scale.semis(d) - e.midi).rem_euclid(12) == 0) {
+                bad.push(format!("{seed}: スケールの外 {}", e.midi));
+            }
+        }
+    }
+    println!("kawaii {n} / 100 曲 (期待 {want:.1})、テープストップ {taped} 曲");
+    if (n as f64 - want).abs() > 12.0 || !(n / 5..n).contains(&taped) {
+        bad.push("割合".into());
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }

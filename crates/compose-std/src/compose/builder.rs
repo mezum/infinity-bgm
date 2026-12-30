@@ -152,6 +152,7 @@ pub(super) fn clip_notes(c: &Clip) -> Vec<(usize, f64)> {
     v
 }
 
+#[derive(Clone)]
 pub struct Builder {
     pub clips: BTreeMap<String, Clip>,
     pub tracks: Vec<Track>,
@@ -555,7 +556,7 @@ impl Builder {
         t.clips.push(p);
     }
 
-    pub(super) fn finish(mut self, p: &Plan) -> Draft {
+    pub fn finish(mut self, p: &Plan) -> Draft {
         // 使わなかったトラックと clip を除く
         self.tracks.retain(|t| !t.clips.is_empty());
         for t in &mut self.tracks {

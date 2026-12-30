@@ -16,6 +16,7 @@ use super::{
     ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef,
 };
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
+use crate::compose::parts::fm::{fm, fm_marimba_cut};
 use crate::compose::parts::future_bass::{four_floor_part, half_time, hat_rolls_from};
 use crate::compose::parts::growl;
 use crate::compose::parts::piano;
@@ -26,7 +27,7 @@ use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Part, Plan, REST, Rng, Sec, stats};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Follow, NoteSeq, Pos, Token};
+use crate::score::{Follow, Instrument, NoteSeq, Pos, Token};
 use crate::synth::{
     DrumKind, DrumKit, EnvParams, FilterMode, ModDst, ModRoute, ModSrc, Preset, SynthParams,
 };
@@ -287,6 +288,9 @@ pub const DEF: GenreDef = GenreDef {
         ghost: true,
         // 3 拍目に重ねるアコースティック系のスネア (ユーザーの仕様)。ハット・クラッシュ・キックは 808 (合成) のまま (docs/sound_issues_plan.md「P8b」)
         live: &[DrumKind::Snare],
+        // kawaii 型の曲の半分で、ドロップの直前にロングトーンか和音を止める (31 章)
+        tape: 0.5,
+        tape_on: Some(("coin", &["vox", "chords"])),
         // キットの変種の相性 (bigroom のキットのときに決めた組。808 でもそのまま): キック 2 とスネア 2・クラップ 2 とスネア 2 は peak が上がる
         drum_clash: &[((0, 2), (2, 2)), ((1, 2), (2, 2))],
         // リードは 3 声 (和音のトップノートのフックに 3 度・6 度下を重ねる)
@@ -920,6 +924,7 @@ fn tighten(b: &mut Builder, p: &Plan, s: &Sec) {
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_end_pickups(b, p);
     cut_rolls(b);
+    kawaii(b, p);
 }
 
 /// ロールの打つ間隔が 32 分以下になる最初の打点の (トークンの番号, 頭からの拍)。そこから終わりまでが細かい
@@ -1077,12 +1082,12 @@ fn finish(s: &mut crate::score::Draft, p: &Plan) {
         drop_piano(s);
     }
     raise_chop(s);
+    lead_marimba(s);
 }
 
 /// ボーカルチョップ風のリードだけを 1 オクターブ上げる (ユーザーの決定 2026-12-30。docs/genres/future-bass.md 30 章)。
 /// 和音の上の音 (`melody_tops`) やキックが旋律を読み終えた後に配置を上げるので、ほかのパートは変わらない
 fn raise_chop(s: &mut crate::score::Draft) {
-    use crate::score::Instrument;
     let chop = |t: &&mut crate::score::Track| {
         t.name == "lead"
             && matches!(&t.inst, Instrument::Synth(x) if x.filter.mode == FilterMode::Formant)
@@ -1561,19 +1566,232 @@ fn voicing(
     }
     let mut v = best.map(|b| b.1).filter(|v| v.len() >= 3)?;
     v.reverse();
-    Some(
-        v.iter()
-            .map(|&x| {
-                let semis = x - root;
-                let st = (-21..=35).rfind(|&k| scale.semis(k) <= semis).unwrap();
-                crate::score::Pitch::Degree {
-                    deg: st.rem_euclid(7) + 1,
-                    acc: semis - scale.semis(st),
-                    oct: st.div_euclid(7),
+    Some(v.iter().map(|&x| degree(x, root, scale)).collect())
+}
+
+/// MIDI の音 `x` をキー (`root`・`scale`) の度数に
+fn degree(x: i32, root: i32, scale: Scale) -> crate::score::Pitch {
+    let semis = x - root;
+    let st = (-21..=35).rfind(|&k| scale.semis(k) <= semis).unwrap();
+    crate::score::Pitch::Degree {
+        deg: st.rem_euclid(7) + 1,
+        acc: semis - scale.semis(st),
+        oct: st.div_euclid(7),
+    }
+}
+
+/// kawaii 型にする割合: 曲の明るさ (`stats::brightness`、−2〜+2) が 0 未満なら無し、0 で 2 割、+2 で 10 割の直線
+/// (ユーザーの決定 2026-12-30。値は統括の案。docs/genres/future-bass.md 31 章)
+pub fn kawaii_share(bright: f64) -> f64 {
+    if bright < 0.0 {
+        0.0
+    } else {
+        (0.2 + 0.4 * bright).min(1.0)
+    }
+}
+
+/// kawaii 型の曲か (音色を替えた後の印は、丸い矩形波のリード)
+fn is_kawaii(t: &crate::score::Track) -> bool {
+    t.name == "lead"
+        && matches!(&t.inst, Instrument::Synth(s) if s.preset == Some(Preset::ChipSquare))
+}
+
+/// kawaii 型の音色の音量: 前の音色とラウドネスが揃う倍率 (リードは [`LEAD_VOL`]、木琴のアルペジオは矩形波、オルゴールは
+/// ベルに対して) と、木琴の重ね・コイン・跳ねる音の音量
+const SQUARE_GAIN: f32 = 0.51;
+const MARIMBA_ARP_GAIN: f32 = 2.0;
+const ORGEL_GAIN: f32 = 0.92;
+const LEAD_MARIMBA_VOL: f32 = 0.12;
+const COIN_VOL: f32 = 0.07;
+const HOP_VOL: f32 = 0.16;
+
+/// オルゴール: 片持ちの櫛歯の第 2 部分音 (基音の約 6.3 倍) を頭だけに付けた、細い FM のベル
+fn orgel() -> Instrument {
+    fm("algo: 5, voices: 6, key_scale: 0.6, \
+        op1_ratio: 6.27, op1_level: 0.08, op1_attack: 0.001, op1_decay: 0.06, op1_sustain: 0, op1_release: 0.05, \
+        op2_ratio: 1, op2_level: 1, op2_attack: 0.001, op2_decay: 0.8, op2_sustain: 0, op2_release: 0.5, \
+        op3_ratio: 1, op3_level: 0, \
+        op4_ratio: 2, op4_level: 0.1, op4_attack: 0.001, op4_decay: 0.2, op4_sustain: 0, op4_release: 0.2")
+}
+
+/// `track` の音源を替え、音量 (とそのオートメーション) に `gain` を掛ける
+fn revoice(b: &mut Builder, track: &str, inst: Instrument, gain: f32) {
+    let Some(t) = b.tracks.iter_mut().find(|t| t.name == track) else {
+        return;
+    };
+    t.inst = inst;
+    t.volume *= gain;
+    for c in &mut t.clips {
+        if c.param.as_deref() != Some("volume") {
+            continue;
+        }
+        let mut clip = b.clips[&c.clip].clone();
+        for x in clip.env.iter_mut().flat_map(|e| &mut e.0) {
+            // `REST` (トラックの音量に戻す印) は掛けない
+            if x.1 != REST {
+                x.1 *= gain;
+            }
+        }
+        c.clip = format!("{}_kw_{track}", c.clip);
+        b.clips.insert(c.clip.clone(), clip);
+    }
+}
+
+/// 明るい曲を kawaii 型にする (`mixed` の最後): 主旋律を丸い矩形波 (木琴の重ねは [`lead_marimba`])、アルペジオを木琴か矩形波、
+/// きらきらをオルゴールに替え、コインと跳ねる音を足す。ドロップの前のテープストップは `SoundDef::tape_on`。打点・切り方・鍵盤は
+/// 変えない。足すトラックは末尾 (ほかの音源の乱数の種を動かさない)。明るさは主旋律と和声だけで決まるので、足した音では動かない
+fn kawaii(b: &mut Builder, p: &Plan) {
+    let mut d = b.clone().finish(p);
+    let lead = stats::expand(&d, "lead");
+    // 上物の鳴る小節 (`future_bass_kawaii` と同じ数え方)
+    let ups = ["arp", "sparkle", "lead2", "pad2", "keys"].map(|t| {
+        let bars = stats::expand(&d, t).into_iter().map(|e| bar_of(e.beat));
+        bars.collect::<std::collections::BTreeSet<u32>>()
+    });
+    cut_16th(&mut d);
+    let share = kawaii_share(stats::brightness(&d).score);
+    if !Rng::new(p.seed, "kawaii:future-bass").chance(share) {
+        return;
+    }
+    let Some(t) = b.tracks.iter_mut().find(|t| t.name == "lead") else {
+        return;
+    };
+    let old = match &t.inst {
+        Instrument::Synth(s) if s.filter.mode == FilterMode::Formant => CHOP_VOL,
+        Instrument::Synth(s) if s.preset == Some(Preset::FmBell) => LEAD_VOL * BELL_GAIN,
+        _ => LEAD_VOL,
+    };
+    t.fx = lead_chain();
+    let square = synth(Some(Preset::ChipSquare), |s| {
+        lead_shape(s);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp24, 4000.0);
+    });
+    revoice(b, "lead", square, LEAD_VOL * SQUARE_GAIN / old);
+    if Rng::new(p.seed, "kawaii:future-bass:arp").chance(0.5) {
+        revoice(b, "arp", fm_marimba_cut(), MARIMBA_ARP_GAIN);
+    } else {
+        revoice(b, "arp", arp_inst(Preset::ChipSquare), 1.0);
+    }
+    revoice(b, "sparkle", orgel(), ORGEL_GAIN);
+
+    // コイン: 細くない矩形波の短い 2 音 (和音の 5 度 → 根音の 4 度上がり)
+    let coin = synth(Some(Preset::ChipSquare), |s| {
+        adsr(s, 0.001, 0.22, 0.0, 0.05);
+        (s.filter.mode, s.filter.cutoff) = (FilterMode::Lp, 5000.0);
+    });
+    // 残響の代わりに薄いエコー (トラックごとのリバーブを増やさない)
+    let small = |hp: f32| {
+        let echo = fx!(Delay {
+            time: 0.75,
+            feedback: 0.2,
+            mix: 0.15,
+            lowcut: 600.0
+        });
+        vec![fx!(Eq { hp: hp }), echo]
+    };
+    b.track(
+        "coin",
+        coin,
+        COIN_VOL,
+        0.4,
+        small(600.0),
+        (Follow::ChordScale, 1),
+    );
+    b.track(
+        "hop",
+        blip(),
+        HOP_VOL,
+        -0.4,
+        small(400.0),
+        (Follow::None, 0),
+    );
+    for s in p.secs.iter().filter(|s| s.part == Part::Drop) {
+        for at in (s.at..s.end()).step_by(4) {
+            if at + 4 > s.end() || p.kime.is_some_and(|k| (at..at + 4).contains(&k)) {
+                continue;
+            }
+            let free = |bar: u32| ups.iter().filter(|u| u.contains(&bar)).count() < 4;
+            // 句の終わりの小節の、主旋律が 8 分以上休む所 (後ろの拍から探す)
+            let last = (at + 2) as f64 * 4.0;
+            let hit = |q: usize| {
+                let t = last + q as f64 / 4.0;
+                let near = |e: &stats::Ev| e.beat > t - 0.25 - 1e-6 && e.beat < t + 0.5 - 1e-6;
+                !lead.iter().any(near)
+            };
+            if let Some(q) = [12, 10, 6, 2].into_iter().find(|&q| hit(q))
+                && free(at + 3)
+            {
+                let c = b.notes(
+                    &format!("fb_coin{q}"),
+                    &format!(
+                        ".:1 .:1 .:1 .:{}b 5:0.125b 8:0.5b .:{}b",
+                        q as f64 / 4.0,
+                        4.0 - q as f64 / 4.0 - 0.625
+                    ),
+                );
+                b.put("coin", &c, at, 4);
+            }
+            // 跳ねる音: 句の前半 (きらきらの無い 4 小節) の 2・3 小節目で、1 拍以上空く主旋律の音を 8 分遅れて
+            // 1 オクターブ上で追いかける
+            if (at - s.at) % 8 != 0 || !free(at + 1) || !free(at + 2) {
+                continue;
+            }
+            let (from, to) = (at as f64 * 4.0, (at + 2) as f64 * 4.0);
+            let mut toks = vec![];
+            let mut now = from - 4.0;
+            for (i, e) in lead.iter().enumerate() {
+                let next = lead.get(i + 1).map_or(f64::MAX, |n| n.beat);
+                if e.beat < from - 1e-6 || e.beat > to - 1.0 + 1e-6 || next - e.beat < 1.0 - 1e-6 {
+                    continue;
                 }
-            })
-            .collect(),
-    )
+                let t = e.beat + 0.5;
+                let up = if e.midi + 12 > HOP_TOP { 0 } else { 12 };
+                toks.push(Token::Rest { dur: t - now });
+                toks.push(Token::Note {
+                    pitches: vec![degree(e.midi + up, p.root, p.scale)],
+                    dur: CUT,
+                    vel: None,
+                    tie: false,
+                });
+                now = t + CUT;
+            }
+            if toks.is_empty() {
+                continue;
+            }
+            toks.push(Token::Rest {
+                dur: to + 4.0 - now,
+            });
+            let c = b.notes(&format!("fb_hop{at}"), ".:1 .:1 .:1 .:1");
+            b.clips.get_mut(&c).unwrap().notes = Some(NoteSeq(toks));
+            b.put("hop", &c, at, 4);
+        }
+    }
+}
+
+/// 拍の小節 (1 始まり)
+fn bar_of(beat: f64) -> u32 {
+    (beat / 4.0).floor() as u32 + 1
+}
+
+/// 跳ねる音の高さの上限 (C7)
+const HOP_TOP: i32 = 96;
+
+/// kawaii 型の主旋律に木琴を薄く重ねる (`finish` で、16 分に切った後の譜面を写す。`lead_pluck`)
+fn lead_marimba(s: &mut crate::score::Draft) {
+    let Some(lead) = s.tracks.iter().find(|t| is_kawaii(t)) else {
+        return;
+    };
+    let clips = lead.clips.iter();
+    let clips = clips.filter(|c| c.param.is_none() && !stats::is_harm(&c.clip));
+    let clips = clips.cloned().collect();
+    s.tracks.push(crate::score::Track {
+        name: "lead_pluck".into(),
+        inst: fm_marimba_cut(),
+        volume: LEAD_MARIMBA_VOL,
+        pan: 0.0,
+        fx: vec![fx!(Eq { hp: 400.0 })],
+        clips,
+    });
 }
 
 /// ベースの候補: (プリセット, 重み, 音量, 変え方)。先頭が定番 (docs/genres/future-bass.md 26 章)
@@ -1639,21 +1857,105 @@ fn pick_bass(seed: u64, track: &str, xs: &'static [Bass]) -> &'static Bass {
     crate::compose::sound::timbre(track, xs, i, |c| c.2)
 }
 
+/// 共通のホール
+fn hall(mix: f32) -> FxSpec {
+    fx!(Reverb {
+        size: 0.8,
+        mix: mix,
+        predelay: 25.0,
+        lowcut: 300.0,
+        highcut: 9000.0
+    })
+}
+
+/// サイン波を頭で 1 オクターブ下から跳ね上げる短い音
+fn blip() -> Instrument {
+    synth(None, |s| {
+        s.osc = crate::synth::Wave::Sine;
+        adsr(s, 0.001, 0.07, 0.0, 0.04);
+        s.env2 = EnvParams {
+            attack: 0.001,
+            decay: 0.05,
+            sustain: 0.0,
+            release: 0.02,
+        };
+        s.mods.push(ModRoute {
+            src: ModSrc::Env2,
+            dst: ModDst::Pitch,
+            depth: -12.0,
+        });
+    })
+}
+
+/// リードの音量と、FM のベルの倍率
+const LEAD_VOL: f32 = 0.2;
+const BELL_GAIN: f32 = 0.723;
+
+/// リードのエフェクト
+fn lead_chain() -> Vec<FxSpec> {
+    vec![
+        fx!(Eq {
+            hp: 300.0,
+            mid: 2.0,
+            mid_freq: 2500.0
+        }),
+        sidechain(5.0, LEAD_DUCK.0, 2.0, 150.0),
+        fx!(Delay {
+            time: 0.75,
+            feedback: 0.3,
+            mix: 0.2,
+            lowcut: 500.0
+        }),
+        hall(0.28),
+    ]
+}
+
+/// リードの包絡: 頭で音程を下からしゃくる
+fn lead_shape(s: &mut SynthParams) {
+    s.voices = 3;
+    adsr(s, 0.004, 0.3, 0.55, 0.2);
+    s.env2 = EnvParams {
+        attack: 0.001,
+        decay: 0.07,
+        sustain: 0.0,
+        release: 0.05,
+    };
+    s.mods.push(ModRoute {
+        src: ModSrc::Env2,
+        dst: ModDst::Pitch,
+        depth: -1.5,
+    });
+}
+
+/// アルペジオの音色 (頭で音程が上がる短いプラック)
+fn arp_inst(arp: Preset) -> Instrument {
+    synth(Some(arp), |s| {
+        adsr(s, 0.001, 0.16, 0.0, 0.1);
+        s.voices = 4;
+        // 矩形波は 24 dB/oct で角を丸める (柔らかい矩形波)
+        if arp == Preset::ChipSquare {
+            s.filter.mode = FilterMode::Lp24;
+        }
+        s.filter.cutoff = 2600.0;
+        s.env2 = EnvParams {
+            attack: 0.001,
+            decay: 0.05,
+            sustain: 0.0,
+            release: 0.05,
+        };
+        s.mods.push(ModRoute {
+            src: ModSrc::Env2,
+            dst: ModDst::Pitch,
+            depth: -1.0,
+        });
+    })
+}
+
 /// 音程のあるパートのトラック (`Hooks::tracks`)
 fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "future-bass-sound");
     let mut alt = Rng::new(p.seed, "preset:future-bass");
     let lo = p.lead_oct;
-    let hall = |mix: f32| {
-        fx!(Reverb {
-            size: 0.8,
-            mix: mix,
-            predelay: 25.0,
-            lowcut: 300.0,
-            highcut: 9000.0
-        })
-    };
-
     // サブ: 丸いサイン寄りのベース ([`SUBS`])。キックで深く沈める
     let &(pre, _, vol, shape) = pick_bass(p.seed, "bass", SUBS);
     b.track(
@@ -1764,26 +2066,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     ]);
     b.track(
         "arp",
-        synth(Some(arp), |s| {
-            adsr(s, 0.001, 0.16, 0.0, 0.1);
-            s.voices = 4;
-            // 矩形波は 24 dB/oct で角を丸める (柔らかい矩形波)
-            if arp == Preset::ChipSquare {
-                s.filter.mode = FilterMode::Lp24;
-            }
-            s.filter.cutoff = 2600.0;
-            s.env2 = EnvParams {
-                attack: 0.001,
-                decay: 0.05,
-                sustain: 0.0,
-                release: 0.05,
-            };
-            s.mods.push(ModRoute {
-                src: ModSrc::Env2,
-                dst: ModDst::Pitch,
-                depth: -1.0,
-            });
-        }),
+        arp_inst(arp),
         0.07,
         0.0,
         vec![
@@ -1808,23 +2091,9 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let (lead_p, lead_g) = *crate::compose::sound::pick_timbre(
         &mut alt,
         "lead",
-        &[(Preset::TranceLead, 1.0), (Preset::FmBell, 0.723)],
+        &[(Preset::TranceLead, 1.0), (Preset::FmBell, BELL_GAIN)],
     );
-    let mut lead_fx = vec![
-        fx!(Eq {
-            hp: 300.0,
-            mid: 2.0,
-            mid_freq: 2500.0
-        }),
-        sidechain(5.0, LEAD_DUCK.0, 2.0, 150.0),
-        fx!(Delay {
-            time: 0.75,
-            feedback: 0.3,
-            mix: 0.2,
-            lowcut: 500.0
-        }),
-        hall(0.28),
-    ];
+    let mut lead_fx = lead_chain();
     // 3 曲に 1 曲はボーカルチョップ風 (フォルマントのリード。22 章)。専用の乱数なので、ほかの曲とほかのパートは変わらない
     let mut chop = Rng::new(p.seed, "preset:future-bass:chop");
     if chop.below(3) == 0 {
@@ -1842,22 +2111,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     } else {
         b.track(
             "lead",
-            synth(Some(lead_p), |s| {
-                s.voices = 3;
-                adsr(s, 0.004, 0.3, 0.55, 0.2);
-                s.env2 = EnvParams {
-                    attack: 0.001,
-                    decay: 0.07,
-                    sustain: 0.0,
-                    release: 0.05,
-                };
-                s.mods.push(ModRoute {
-                    src: ModSrc::Env2,
-                    dst: ModDst::Pitch,
-                    depth: -1.5,
-                });
-            }),
-            0.2 * lead_g,
+            synth(Some(lead_p), lead_shape),
+            LEAD_VOL * lead_g,
             0.0,
             lead_fx,
             (Follow::None, lo),
@@ -1974,21 +2229,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     // 水滴の音 (区間の終わりの合いの手): サイン波を頭で 1 オクターブ下から跳ね上げる短い音 (`drip`。20 章)
     b.track(
         "drip",
-        synth(None, |s| {
-            s.osc = crate::synth::Wave::Sine;
-            adsr(s, 0.001, 0.07, 0.0, 0.04);
-            s.env2 = EnvParams {
-                attack: 0.001,
-                decay: 0.05,
-                sustain: 0.0,
-                release: 0.02,
-            };
-            s.mods.push(ModRoute {
-                src: ModSrc::Env2,
-                dst: ModDst::Pitch,
-                depth: -12.0,
-            });
-        }),
+        blip(),
         DRIP_VOL,
         -0.3,
         vec![fx!(Eq { hp: 400.0 }), hall(0.35)],

@@ -94,6 +94,9 @@ pub struct SoundDef {
     /// ドロップの直前で 1 つのパートをテープストップさせる曲の割合 (sound/tape.rs。データのジャンルは使わない)
     #[serde(skip)]
     pub tape: f64,
+    /// テープストップの範囲: このトラックのある曲だけ、このパートだけ (None = どの曲も、tape.rs の既定のパート)
+    #[serde(skip)]
+    pub tape_on: Option<(&'static str, &'static [&'static str])>,
     /// ドロップ直前の 1 音残し (docs/sound_design.md): (使う割合, 残すトラックの重み)。使う曲の 1 か所のギャップで、フィルの代わりに
     /// 1 音だけ鳴らす ([`super::form::gaps`]。データのジャンルは使わない)
     #[serde(skip)]
@@ -134,6 +137,7 @@ impl SoundDef {
         cut: (0.0, &[]),
         bass_len: 0.0,
         tape: 0.0,
+        tape_on: None,
         last_note: (0.0, &[]),
         chord_turn: None,
         share: None,

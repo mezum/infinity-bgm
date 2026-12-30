@@ -41,8 +41,13 @@ pub fn apply(b: &mut Builder, p: &Plan) {
     if !chosen(p) {
         return;
     }
+    let parts: &[&str] = match p.genre.sound.tape_on {
+        Some((t, _)) if !b.has(t) => return,
+        Some((_, parts)) => parts,
+        None => &PARTS,
+    };
     let mut rng = Rng::new(p.seed, "tape-stop-place");
-    let parts: Vec<(&str, Vec<Sound>)> = PARTS.iter().map(|&t| (t, sounds(b, t))).collect();
+    let parts: Vec<(&str, Vec<Sound>)> = parts.iter().map(|&t| (t, sounds(b, t))).collect();
     // (ドロップの前の小節, 止まりきる拍, (パート, 長さ) の候補)
     let mut spots = vec![];
     for w in p.secs.windows(2) {
