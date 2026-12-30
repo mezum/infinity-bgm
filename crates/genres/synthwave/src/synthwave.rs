@@ -142,6 +142,8 @@ const SONG: GenreDef = GenreDef {
         // 句の終わりを空けて返す楽器 (docs/melody.md 6.26): DX 風のエレピかブラスのスタブ。類推
         reply: 0.75,
         reply_by: &[("keys", 0.6, 52), ("chords", 0.4, 120)],
+        // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
+        breath: crate::compose::melody::Breath::MIX,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
@@ -698,6 +700,12 @@ pub fn verse_beat(b: &mut Builder, p: &Plan) {
         .filter(|s| s.part == Part::Verse)
         .map(|s| (s.at, s.end()))
         .collect();
+    // 後半 2 拍に主旋律の音の頭が 3 つ以上
+    let busy = |bar: u32| {
+        let a = bar as f64 * 4.0 - 2.0;
+        let on = |x: &&(f64, f64)| (a - 1e-6..a + 2.0 - 1e-6).contains(&x.0);
+        p.melody.iter().filter(on).count() >= 3
+    };
     let mut toms = vec![];
     for t in b.tracks.iter_mut() {
         for pl in t.clips.iter_mut().filter(|c| c.param.is_none()) {
@@ -710,11 +718,13 @@ pub fn verse_beat(b: &mut Builder, p: &Plan) {
                     pl.clip = "sw_hat".into();
                     pl.loops /= 2;
                 }
-                // 転調の直前の小節はスネアのフィルのまま (転調をドラムで知らせる)。別の楽器が返す句末も (タムと重ねない)
+                // 転調の直前の小節はスネアのフィルのまま (転調をドラムで知らせる)。別の楽器が返す句末も (タムと重ねない)。
+                // 主旋律が混む小節も (短い型に替わる。fills.rs)
                 ("snare", "fill")
                     if rng.chance(0.5)
                         && !p.mods.iter().any(|m| m.bar == bar + 1)
-                        && !p.replies.contains(&bar) =>
+                        && !p.replies.contains(&bar)
+                        && !busy(bar) =>
                 {
                     toms.push(bar)
                 }

@@ -230,6 +230,12 @@ fn melody_quality() {
         // 4〜5 度 11% / 6 度以上 4%。器楽は声楽より同音が少なくオクターブが多い (docs/melody.md 1 章) ので、
         // 同音は下限を下げ、跳躍側に寄せた範囲にしている
         // フック寄りのジャンルは主題を頭か休符から入る (弱起を付けない) ので、弱起の割合の下限を見ない
+        let inner_hi = if g.def().theme.breath.is_empty() {
+            0.2
+        } else {
+            0.25
+        };
+        println!("{g:?}: 弱起 {pickup:.2?}");
         let pick_lo = |x: f64| if hook { 0.0 } else { x };
         let avg = [
             ("同音", sum[0], 0.06, 0.3),
@@ -250,7 +256,8 @@ fn melody_quality() {
             // (経過音をコードに縛らない決まり、docs/melody.md 6.21 で主の乱数の進み方が変わって 0.90 → 0.9 超え) ので 0.95
             ("サビ相当の頭の弱起", pickup[4], pick_lo(0.3), 0.95),
             ("それ以外の 4 小節頭の弱起", pickup[1], 0.0, 0.2),
-            ("モチーフ単位の弱起", pickup[2], 0.0, 0.2),
+            // 息継ぎを区切りからずらすジャンルは、弱起の型の曲 (4 割) が 2 小節ごとに付ける (docs/melody.md 6.29)
+            ("モチーフ単位の弱起", pickup[2], 0.0, inner_hi),
             ("1 曲の弱起の回数", pickup[3], pick_lo(1.0), 15.0),
         ];
         for (what, x, lo, hi) in avg {
@@ -1906,7 +1913,10 @@ fn peak_tensions_share() {
 }
 
 /// 主題の作り方だけを変えた定義 (型違いの定義も)
-fn with_theme(def: &'static GenreDef, f: fn(&mut melody::ThemeDef)) -> &'static GenreDef {
+pub(super) fn with_theme(
+    def: &'static GenreDef,
+    f: fn(&mut melody::ThemeDef),
+) -> &'static GenreDef {
     let mut d = GenreDef {
         variant: def.variant.map(|(v, p)| (with_theme(v, f), p)),
         ..def.clone()
@@ -2281,7 +2291,8 @@ fn replies_fill_phrase_ends() {
         if def.theme.reply == 0.0 {
             continue;
         }
-        let off = with_theme(def, |t| t.reply = 0.0);
+        // 確率でなく楽器を外す (返す句末の抽選は、息継ぎをずらす所 (`ThemeDef::breath`) が避けるのにも使う)
+        let off = with_theme(def, |t| t.reply_by = &[]);
         let (mut songs, mut ends, mut open, mut was, mut filled, mut notes) = (0, 0, 0, 0, 0, 0);
         let mut by = std::collections::BTreeMap::<String, usize>::new();
         for seed in 1..=SEEDS {
@@ -2466,4 +2477,37 @@ fn anticipation_crosses_bars() {
         }
     }
     assert!(bad.is_empty(), "{bad:?}");
+}
+
+/// 息継ぎの置き方 (`ThemeDef::breath`。docs/melody.md 6.29): 使うジャンルは、主題の 2・4 小節の区切りの直前 1 拍に音の頭が無い
+/// 割合が、変えないときより 15 ポイント以上減り、8 小節の終わりの息継ぎは減らない
+#[test]
+fn breath_leaves_two_bar_grid() {
+    let empty = |def: &'static GenreDef| -> [f64; 2] {
+        let (mut n, mut free) = ([0; 2], [0; 2]);
+        for seed in 1..=60 {
+            let line = vocab_line(def, seed, &[Part::Drop], "lead");
+            for t in (32..256).step_by(32) {
+                let near = |a: i32, b: i32| line.iter().any(|x| (a..b).contains(&x.0));
+                if near(t - 16, t) && near(t, t + 16) {
+                    let k = (t == 128) as usize;
+                    n[k] += 1;
+                    free[k] += !near(t - 4, t) as usize;
+                }
+            }
+        }
+        [0, 1].map(|k| 100.0 * free[k] as f64 / n[k] as f64)
+    };
+    for g in heavy_genres() {
+        let def = g.def();
+        if def.theme.breath.is_empty() {
+            continue;
+        }
+        let (was, now) = (empty(with_theme(def, |t| t.breath = &[])), empty(def));
+        println!("{g:?}: 区切りの直前が空く割合 [2・4 小節, 8 小節] {was:.1?} → {now:.1?} %");
+        assert!(
+            now[0] <= was[0] - 15.0 && now[1] >= was[1] - 0.1,
+            "{g:?}: {was:.1?} → {now:.1?}"
+        );
+    }
 }

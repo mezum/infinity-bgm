@@ -5,6 +5,7 @@ mod backing;
 mod bar_head;
 mod baseline;
 mod break_levels;
+mod breath;
 mod character;
 mod examples;
 mod expression;

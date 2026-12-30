@@ -86,6 +86,8 @@ pub const DEF: GenreDef = GenreDef {
         // 句の終わりを空けて返す楽器 (docs/melody.md 6.26): 鍵盤かストリングス。トランスの「リードに別のシンセが 3 拍目から 8 分の下行で返す」例から。楽器は類推
         reply: 0.75,
         reply_by: &[("keys", 0.6, 22), ("vox", 0.4, 68)],
+        // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
+        breath: crate::compose::melody::Breath::MIX,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
@@ -1028,7 +1030,8 @@ fn layer_click() -> Instrument {
 static WIDE: Layer = Layer {
     track: "lead_wide",
     oct: 0,
-    db: -3.0,
+    // −3 dB だと、息継ぎをずらして音の詰まった主題 (docs/melody.md 6.29) で主役との差が 2.5 dB を切る曲がある
+    db: -3.3,
     gain: 1.07,
     inst: layer_wide,
     later: false,
