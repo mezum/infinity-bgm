@@ -309,6 +309,13 @@ fn eurobeat_orch_calls() {
                     sec.part
                 ));
             }
+            // サビの 4・12 小節目は、主旋律がつながない方 (`call_end`) だけ
+            let k = (q - sec.at) % 16;
+            if sec.part == Part::Drop && k % 8 == 3 && !transition::call_end(&p).contains(&k) {
+                bad.push(format!(
+                    "{seed}: {q} 小節の合いの手が主旋律のつなぐ区切りにある"
+                ));
+            }
             // 刻み: 続かず、フィル・返し・キックのリズム変化のある小節に無く、残響は打の 0.25 拍後 (次の頭の 1 発は 0.75 拍後) に切る
             let chop = orch_chop::is_chop(&c.clip);
             if chop {

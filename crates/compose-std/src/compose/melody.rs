@@ -382,6 +382,8 @@ pub struct ThemeDef {
     pub breath: &'static [(Breath, f64)],
     /// 息継ぎを変えない小節 (16 小節の中の 0 からの番号)。別の楽器が句末を返す曲では、その句末 ([`super::reply::ends`]) に置き換わる
     pub keep_ends: &'static [u32],
+    /// 刻む主旋律 (ユーロビート) の息継ぎ: `Land` は 4 小節の区切り、`Through` は 2・4 小節の両方に掛け、弱起の前の音は 8 分で切る
+    pub dense: bool,
     /// 息継ぎをずらす音の、最後の拍の刻み (1 拍 = 12): [2 小節目, 4 小節目] の終わり。4 つ打ちでないキックに合わせるジャンルだけ。
     /// 空なら置き方の型のまま (docs/melody.md 6.29)
     pub last_beat: [&'static [i32]; 2],
@@ -423,6 +425,7 @@ impl ThemeDef {
         reply_by: &[],
         breath: &[],
         keep_ends: &[],
+        dense: false,
         last_beat: [&[]; 2],
         verse_last_beat: [&[]; 2],
     };
@@ -4048,6 +4051,8 @@ fn rebreathe(
         Breath::Keep => return vec![],
         Breath::Pickup => open(&[2, 4, 6, 10, 12, 14]),
         // 4 小節の途中。モチーフが 4 小節で途中に息継ぎが無い主題は、8 小節の途中
+        Breath::Land if th.dense => open(&[4, 12]),
+        Breath::Through if th.dense => open(&[2, 4, 6, 10, 12, 14]),
         Breath::Land | Breath::Through => match open(&[2, 6, 10, 14]) {
             v if v.len() >= 2 => v,
             _ => open(&[4, 12]),
@@ -4138,6 +4143,14 @@ fn rebreathe(
                     };
                     add_pickup(st, h, &mut w, t, &plan);
                     break_scales(h, &mut w);
+                    // 刻む線は前の音が弱起まで続くと、息継ぎが聞こえない
+                    let lead = |n: &Note| n.role == Role::Pickup && (t - BAR..t).contains(&n.start);
+                    if th.dense
+                        && kind == Breath::Pickup
+                        && let Some(i) = w.iter().position(lead).filter(|&i| i > 0)
+                    {
+                        w[i - 1].len = w[i - 1].len.min(2 * S16);
+                    }
                     let ok = led(&w)
                         && (kind != Breath::Land || hold_head(&mut w, t))
                         && [&w, &tidied(&w)]

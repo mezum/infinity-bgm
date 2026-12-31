@@ -51,6 +51,9 @@ pub const DEF: GenreDef = GenreDef {
         qa: 0.6,
         // サビの輪郭はジャンルの型 (下行 1 つ) で、16 分の連打に刻むので、線の規則は掛けない
         line: crate::compose::melody::Line::NONE,
+        // 息継ぎ (docs/melody.md 6.29): 4 小節の区切りで揃って止まるので、そこから変える
+        breath: crate::compose::melody::Breath::MIX,
+        dense: true,
         // サビの小節の動きの型: 低い音と高い音の行き来で疾走感を出す (docs/melody.md の E1) ので、跳んで戻る形と動かない音との
         // 往復を多めに (重みは類推。docs/melody.md 6.28)
         moves: &[

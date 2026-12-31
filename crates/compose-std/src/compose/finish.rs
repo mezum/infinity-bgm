@@ -1097,6 +1097,7 @@ pub(super) fn chop_euro(p: &Plan, h: &Harm, mel: &mut Mel) {
                     let st = n.step + d;
                     (lo..=hi).contains(&st)
                         && resolved
+                        && (m != 1 || leap_ok(d, d_next))
                         && if ct { h.is_ct(t, st) } else { ok(t, st) }
                 };
                 // 同じ高さが続く打の数 (この打を連打にしたとき。次の音が同じ高さなら足す)。3 つ続く連打は作らない
@@ -1220,7 +1221,14 @@ fn verse_riff(p: &Plan, h: &Harm, line: &[Note], chopped: Vec<Note>) -> Vec<Note
     };
     let mut out: Vec<Note> = (chopped.iter())
         .filter(|n| pickup(n) || sec(n.start).is_none())
-        .copied()
+        .map(|n| Note {
+            // 弱起も伸ばさない
+            len: match sec(n.start) {
+                Some(_) => n.len.min(2 * S16),
+                None => n.len,
+            },
+            ..*n
+        })
         .collect();
     for s in (p.secs.iter()).filter(|s| matches!(s.part, AMelo | BMelo)) {
         let (a, e) = (s.t(), s.t() + s.bars as i32 * BAR);
@@ -1334,6 +1342,11 @@ fn verse_riff(p: &Plan, h: &Harm, line: &[Note], chopped: Vec<Note>) -> Vec<Note
     out
 }
 
+/// 元の音から `d` 段動かした打から、次の音 (元の音から `next` 段) までが、1 オクターブを超えて広がらない
+fn leap_ok(d: i32, next: Option<i32>) -> bool {
+    next.is_none_or(|x| (x - d).abs() <= x.abs().max(7))
+}
+
 /// 刻んだ打の動き `m` ([`CHOP_CELLS`]) の候補 (元の音からの段, コードトーンに限るか)。`next` は次の音までの段
 fn chop_moves(m: u8, next: Option<i32>) -> &'static [(i32, bool)] {
     match (m, next) {
@@ -1414,6 +1427,7 @@ pub(super) fn follow_rhythm(p: &Plan, h: &Harm, line: &[Note], rhythm: &[Note]) 
             let c = chop_moves(m, to).iter().find(|&&(d, ct)| {
                 let s = n.step + d;
                 resolved
+                    && (!last || leap_ok(d, to))
                     && (h.is_ct(t.start, s)
                         || !ct
                             && stable
