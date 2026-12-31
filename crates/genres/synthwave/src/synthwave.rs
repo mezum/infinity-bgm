@@ -849,7 +849,8 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         "bass",
         &[
             (Preset::SynthBass, 1.0),
-            (Preset::SynthSawBass, SAW_BASS_GAIN),
+            // ソロの RMS で揃えた値だと山がマスターのリミッタを引くので、ここでは 1.5 dB 下げる (docs/genres/synthwave.md 25 章)
+            (Preset::SynthSawBass, SAW_BASS_GAIN * 0.84),
         ],
     );
     let (pad_p, pad_g) = *alt.pick(&[

@@ -42,7 +42,7 @@ pub const DEF: GenreDef = GenreDef {
         (Scale::Mixolydian, 0.2),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
-    master_volume: 2.3,
+    master_volume: 1.9,
     themes: &[("city", 2.0), ("time", 2.5), ("nature", 1.0)],
     feel_energy: -0.2,
     theme: crate::compose::melody::ThemeDef {
@@ -264,12 +264,13 @@ pub const DEF: GenreDef = GenreDef {
         // 細く暗めのハット、短いキックは少し控えめ。フィルの型でスネアの 16 分が減った分の高域を、
         // ハット・裏のオープンハット (どちらも +1.6 dB) で補う (`master_highs`)
         drum_mix: DrumMix {
-            kick: 0.3,
+            // `master_volume` を下げた分をキックとベースで 1.3 dB 戻す (19 章)
+            kick: 0.35,
             backbeat: Backbeat::Clap,
             hat_tone: 0.4,
-            hat_vol: 0.24,
+            hat_vol: 0.27,
             hat_lp: 9000.0,
-            ohat_vol: 0.205,
+            ohat_vol: 0.3,
             notch: true,
         },
         // ストレート〜弱いシャッフル 50 / 51.6 / 53.1 % (ハット・パーカッションだけ)
@@ -471,7 +472,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
             s.filter.cutoff = bass_cut;
             (s.decay, s.sustain, s.release) = (0.18, 0.2, 0.06);
         }),
-        0.34,
+        0.395,
         0.0,
         vec![
             fx!(Eq {
@@ -570,14 +571,15 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     );
 
     // リード (主題のリフ): 短いクリック / ブリップ。FM のブリップ / saw のブリップ / パーカッシブなスタブの単音 (2 声)
-    let presence = |hp: f32| {
+    let presence = |hp: f32, gain: f32| {
         fx!(Eq {
             hp: hp,
-            mid2: 5.0,
+            mid2: gain,
             mid2_freq: 2600.0
         })
     };
-    let (inst, vol) = match alt.below(3) {
+    // 頭の山がほかのトラックの上に突き出てマスターのリミッタを引く音色は、その分を下げる (docs/genres/minimal-techno.md 19 章)
+    let (inst, vol, cut, bright) = match alt.below(3) {
         0 => (
             synth(Preset::TechnoFmPluck, |s| {
                 s.voices = 2;
@@ -585,6 +587,8 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 s.filter.cutoff = 2600.0;
             }),
             0.46 * crate::compose::sound::FM_PLUCK_GAIN,
+            0.62,
+            10.5,
         ),
         1 => (
             synth(Preset::TechnoPluck, |s| {
@@ -593,6 +597,8 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 s.filter.cutoff = 1400.0;
             }),
             0.46,
+            0.45,
+            6.0,
         ),
         _ => (
             synth(Preset::TechnoPercStab, |s| {
@@ -600,8 +606,11 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 (s.decay, s.sustain, s.release) = (0.15, 0.0, 0.08);
             }),
             0.46 * crate::compose::sound::PERC_STAB_GAIN,
+            1.0,
+            5.0,
         ),
     };
+    let vol = vol * cut;
     // ドロップのループ (`stab_loop`、[`drop_loop`]): 主題と同じ音色の 1 小節の短いループ。付点 8 分のディレイで飛ばし (ループの
     // 1 小節に 3/16 の食い違いが乗る)、リバーブは付けない (1 曲 7 本まで)。パッドを外したドロップの幅はスタブと同じくらい
     b.track(
@@ -610,7 +619,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         vol,
         0.0,
         vec![
-            presence(250.0),
+            presence(250.0, bright),
             sidechain(3.0, 3.0, 5.0, 150.0),
             crate::compose::sound::tape(
                 delay(dt, 0.45, 0.35, 400.0),
@@ -629,7 +638,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         vol,
         0.0,
         vec![
-            presence(250.0),
+            presence(250.0, bright),
             sidechain(3.0, 3.0, 5.0, 150.0),
             delay(dt, 0.45, 0.35, 400.0),
             fx!(Reverb {
@@ -650,7 +659,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
             s.filter.cutoff = 3100.0;
             (s.decay, s.release) = (0.12, 0.07);
         }),
-        0.24,
+        0.21 * cut,
         0.3,
         vec![
             fx!(Eq {
@@ -702,7 +711,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         0.12,
         0.0,
         vec![
-            presence(260.0),
+            presence(260.0, 5.0),
             sidechain(3.0, 3.0, 5.0, 150.0),
             delay(0.75, 0.35, 0.22, 400.0),
             fx!(Reverb {
@@ -903,6 +912,10 @@ fn build(b: &mut Builder, p: &Plan, s: &Sec) {
 /// ほかのセクション (セットアップを含む) は固定 (`Hooks::mixed`)
 fn mixed(b: &mut Builder, p: &Plan) {
     drop_loop(b, p);
+    // クラップは主旋律と同じ 1〜5 kHz にいてキックの山にも重なるので 1.2 dB 下げる (19 章)
+    if let Some(t) = b.tracks.iter_mut().find(|t| t.name == "clap") {
+        t.volume *= 0.87;
+    }
     for s in &p.secs {
         let (a, n) = (s.at, s.bars);
         match s.part {
@@ -984,9 +997,9 @@ fn drop_loop(b: &mut Builder, p: &Plan) {
 }
 
 /// キットの変種 2 (短くタイト。共通の `drum_var` で減衰 0.85 倍) のキックの音量の倍率 (`finish`)
-const KICK_VAR2_GAIN: f32 = 1.1;
+const KICK_VAR2_GAIN: f32 = 1.12;
 
-/// キットの変種 2 のキックを 0.8 dB 上げる (`Hooks::finish`)。8 分以内で切れる短いキックをさらに短くするので、標準・変種 1 より
+/// キットの変種 2 のキックを 1 dB 上げる (`Hooks::finish`)。8 分以内で切れる短いキックをさらに短くするので、標準・変種 1 より
 /// ソロの RMS が 0.8 dB 小さく、変種 2 の曲は曲全体の RMS が平均で 0.5 dB 小さかった (seed 1〜12・101〜130 の小さい 3 曲が
 /// どれも変種 2。docs/genres/minimal-techno.md 9.6)。音量のオートメーション (ビルド明けの立ち上がり) も同じ倍率に
 fn finish(s: &mut Draft, _: &Plan) {

@@ -44,7 +44,7 @@ pub const DEF: GenreDef = GenreDef {
         (Scale::Dorian, 0.1),
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
-    master_volume: 1.12,
+    master_volume: 0.95,
     themes: &[
         ("festival", 2.0),
         ("space", 2.0),
@@ -367,6 +367,8 @@ fn mixed(b: &mut Builder, _: &Plan) {
         high: 10.0,
         high_freq: 2000.0
     }));
+    // EQ で伸びた山を、フェーダーの後で -2 dBFS に切る (マスターのリミッタで曲ごと潰さない。docs/genres/uk-hardcore.md 21 章)
+    t.fx.push(hardclip(1.0, 0.794 / t.volume, 0.0));
 }
 
 /// FM のピアノの曲の 8 割 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (docs/genres/uk-hardcore.md 20 章)。
