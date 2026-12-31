@@ -428,11 +428,40 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, _: Option<u32>) {
     b.hold("arp", "filter.cutoff", a, 5000.0);
 }
 
+/// イントロの 8 小節目から 1 つ足す (docs/genres/uplifting.md 22 章): 曲の 6 割 (推測) はフィルタを閉じ気味のアルペジオ (ヴァースの頭の
+/// 500 Hz より閉じると、ほかの音に埋もれて聞こえない)、残りはシェイカーかパーカッション。32 小節のイントロは、24 小節目からもう片方も足す
+/// (パーカッションが頭から鳴る入り・予告の入りは足さない。ヴァースの頭より厚くなり、次で減って聞こえる)
+fn intro_grow(b: &mut Builder, p: &Plan) {
+    let Some(s) = p.secs.iter().find(|s| s.part == Part::Intro) else {
+        return;
+    };
+    let mut rng = Rng::new(p.seed, "uplifting-intro-grow");
+    let arp_first = rng.chance(0.6);
+    // パーカッションが頭から鳴る入りはシェイカー
+    let shaker = rng.chance(0.5) || p.intro == IntroKind::DrumsFirst;
+    for (at, arp) in [(s.at + 8, arp_first), (s.at + 24, !arp_first)] {
+        let full = matches!(p.intro, IntroKind::DrumsFirst | IntroKind::Teaser);
+        if at >= s.end() || at > s.at + 8 && full {
+            break;
+        }
+        let n = s.end() - at;
+        if arp {
+            b.put("arp", p.kit.arp, at, n);
+            b.sweep("arp", "filter.cutoff", at, n, 600.0, 1600.0);
+        } else if shaker {
+            b.put("shaker", "shaker", at, n);
+        } else {
+            b.put("perc", p.kit.perc, at, n);
+        }
+    }
+}
+
 /// 16 + 16 小節の山 (`Hooks::arranged`): 続けて鳴るドロップの 1 つ目 (前半 16 小節) はパーカッションを外して主旋律とベース・
 /// 16 分のクローズドハットで押し、2 つ目 (17 小節目から) の頭から主軸のライド (8 分裏) とパーカッションを、主旋律の最高音の
 /// ブロックからシェイカーを足して最高潮にする (ユーザーの仕様。docs/genres/uplifting.md 12・13 章)。共通の編曲はドロップごとに
 /// 後半 8 小節からパーカッションを置くので、そのままでは 9〜16・25〜32 小節に鳴って 17 小節目で消える
 fn arranged(b: &mut Builder, p: &Plan) {
+    intro_grow(b, p);
     let pairs: Vec<(u32, u32, u32)> = p
         .secs
         .windows(2)

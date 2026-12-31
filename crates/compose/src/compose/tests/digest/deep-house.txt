@@ -1,7 +1,7 @@
 (head) 861fb30cb87bd31d
 bass 216df6e0621dfd9e
 chime_down f867719b49698661
-chords 422ab80384ec5744
+chords 96f15aef666c95f4
 clap c18a72e7b907d68e
 crash a800ecadf83aa3f6
 downlift 9b77370d3baf1233
@@ -21,12 +21,12 @@ master 6b2059d3cc235131
 ohat a0f4f6c0f441071b
 pad a8cd244de5f5a5d0
 pad2 63c64312cb8c37f0
-perc a7de9d16bde0ab68
+perc 3a3d7d4f296c31d0
 rev_clap 5aa8969005f6710e
 rev_crash a337d0eae7495a22
 rev_kick d9528fc1f3d70053
 riser_short c2b5b9aef4784d91
-shaker 874a8467d633f5f8
+shaker 5ec3b8ecaaa0f431
 snare dac526bf2c4011cc
 verb_hall cb39bc6799737d57
 verb_room 9136c806019d592f

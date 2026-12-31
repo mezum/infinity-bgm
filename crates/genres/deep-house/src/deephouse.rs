@@ -759,8 +759,32 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     );
 }
 
+/// イントロを 8 小節ごとに 1 つずつ厚くする (docs/genres/deep-house.md 22 章): シェイカーを頭から、後半にフィルタを閉じた
+/// スタブかパーカッションを足す。スタブは曲の約半分 (割合は推測)。パーカッションが頭から鳴る入り (`DrumsFirst`) は後半でスタブに
+/// 入れ替え (足すとヴァースの頭より厚くなり、次で減って聞こえる)、予告の入り (`Teaser`) は後半に鍵盤が入るので足さない
+fn intro_grow(b: &mut Builder, p: &Plan) {
+    let Some(s) = p.secs.iter().find(|s| s.part == Part::Intro) else {
+        return;
+    };
+    b.put("shaker", "shaker", s.at, s.bars);
+    let (h, n) = (s.at + s.bars / 2, s.bars - s.bars / 2);
+    let stab = Rng::new(p.seed, "deephouse-intro-grow").chance(0.45);
+    match p.intro {
+        IntroKind::Teaser => {}
+        IntroKind::Standard | IntroKind::FilterOpen if !stab => b.put("perc", p.kit.perc, h, n),
+        _ => {
+            crate::compose::form::cut(b, "perc", h, s.end());
+            b.put("chords", p.kit.chords, h, n);
+            // 音源のカットオフを動かすと、曲全体で強弱 → カットオフ (`vel_cutoff`) が外れるので、EQ のローパスで閉じる (0 で無効)
+            b.sweep("chords", "fx.eq.lp", h, n, 500.0, 1000.0);
+            b.hold("chords", "fx.eq.lp", s.end(), 0.0);
+        }
+    }
+}
+
 /// 9 度を積んだスタブを、主旋律・ベースとぶつかる小節だけ 7 度に替える (`Hooks::arranged`)
 fn arranged(b: &mut Builder, p: &Plan) {
+    intro_grow(b, p);
     safe_ninths(b, p, "dstab_");
 }
 

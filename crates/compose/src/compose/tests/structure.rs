@@ -1392,6 +1392,34 @@ fn setup_layers_carry_over() {
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 
+/// イントロが早くから厚くなる (docs/structure.md 3.18): 9〜12 小節目にはセットアップの後半より 1 本以上多く、次の頭では減らない
+#[test]
+fn intro_grows() {
+    let mut bad = vec![];
+    for g in [Genre::DeepHouse, Genre::Uplifting, Genre::ProgHouse] {
+        if !heavy_genres().contains(&g) {
+            continue;
+        }
+        for seed in 1..=60 {
+            let s = generate(g, seed, &Options::default());
+            let layers = bar_layers(&s);
+            let mean = |from: u32, n: u32| {
+                let v = &layers[from as usize - 1..(from + n) as usize - 1];
+                v.iter().sum::<usize>() as f64 / n as f64
+            };
+            let (a, e) = (s.sections[1].at, s.sections[2].at);
+            let (setup, grown) = (mean(a - 4, 3), mean(a + 8, 4));
+            let (end, next) = (mean(e - 4, 3), mean(e + 1, 3));
+            if grown < setup + 0.9 || next < end - 0.4 {
+                bad.push(format!(
+                    "{g:?} {seed}: セットアップ {setup:.1} → 9 小節目 {grown:.1}、終わり {end:.1} → 次 {next:.1}"
+                ));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// 譜面の [from, to] 小節を 1 小節目からの譜面にする (テストの描画を速くするため)。`from` はセクションの頭
 /// (配置はセクションをまたいで合流しないので、`from` 以降に始まる配置だけ残せばよい。`from` の弱起は除く)
 pub(super) fn excerpt(s: &Score, from: u32, to: u32) -> Score {
