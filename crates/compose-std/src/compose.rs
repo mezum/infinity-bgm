@@ -890,12 +890,14 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             mel.motions.push(st.motion);
             let house = p.genre.arrange.house;
             let drop = first(Drop).unwrap();
-            let (hook, base, breath) = theme(rng, st, h, drop.t(), (th.mid, th.end), &th);
+            let (hook, base, (breath, added)) = theme(rng, st, h, drop.t(), (th.mid, th.end), &th);
             // ブレイクなどの拡大した主題は、息継ぎを変えない
-            let slow = if th.breath.is_empty() {
-                hook.clone()
-            } else {
-                unbreathe(&hook)
+            let slow = unbreathe(&hook, &added);
+            // 着地が休みになる所 (転調の準備の遠いコード) へ向かう音は外す
+            let settle = |v: &[Note], at: i32| {
+                let mut lost = added.clone();
+                lost.retain(|t| foreign(h, at + (t / BAR + 1) * BAR));
+                unbreathe(v, &lost)
             };
             let unit = st.bars * BAR;
             // 鍵盤 (ピアノ / pluck) の音: ハウスはリードがピアノなので lead に入れる
@@ -906,7 +908,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 let mut r = Rng::new(p.seed, "amelo");
                 let form = pick_form(&mut r, st);
                 let (mut v, _) = phrase(&mut r, st, h, s.t(), 8, form, None, CAD_HALF, None);
-                if let Some(pl) = plan_pickup(&mut r, st, false) {
+                if let Some(pl) = plan_pickup(&mut r, st, false, !th.breath.is_empty()) {
                     pickups(st, h, &mut v, s.t(), 8, &pl);
                 }
                 // 仕上げ (`tidy`) で隣の音へ寄せて連打が 1 つ延びても上限に収まるよう、1 つ短く切る
@@ -920,6 +922,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 let a_th = ThemeDef {
                     keep_ends: &[],
                     flourish: 0.0,
+                    last_beat: th.verse_last_beat,
                     ..th
                 };
                 let gaps = |v: &[Note], at: i32| {
@@ -971,6 +974,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                                 s.t(),
                                 upto,
                                 th.drop_vary,
+                                &added.iter().map(|t| s.t() + t).collect::<Vec<_>>(),
                             );
                             // 3 連の格子では、食った頭とその直前の 16 分の弱起が同じ位置に寄る (grid.rs)
                             if s.grid == grid::Grid::Triplet {
@@ -983,6 +987,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                             hook.clone()
                         };
                         drops += !fake as usize;
+                        let line = settle(&line, s.t());
                         mel.add("lead", "hook", &line, s.t(), s.bars, unit, oct)
                     }
                     Verse if song => {
@@ -1003,6 +1008,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         } else {
                             v = hook.clone();
                         }
+                        let v = settle(&v, s.t());
                         mel.add(keys, "hook", &v, s.t(), s.bars, unit, oct)
                     }
                     // ブリッジ (C メロ): ビルドと同じ控えめなロングトーンで次のドロップの最初の音へ上がる
@@ -1023,7 +1029,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                     Break => {
                         let mut v = augment(&slow, 2, 0, s.t(), s.bars as i32 * BAR);
                         refit_line(rng, st, h, &mut v);
-                        if let Some(pl) = plan_pickup(rng, st, false) {
+                        if let Some(pl) = plan_pickup(rng, st, false, !th.breath.is_empty()) {
                             pickups(st, h, &mut v, s.t(), s.bars as i32, &pl);
                         }
                         mel.add(
@@ -1040,7 +1046,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                     Verse if p.genre.arrange.verse_tease == Tease::HalfTime => {
                         let mut v = augment(&slow, 2, 0, s.t(), s.bars as i32 * BAR);
                         refit_line(rng, st, h, &mut v);
-                        if let Some(pl) = plan_pickup(rng, st, false) {
+                        if let Some(pl) = plan_pickup(rng, st, false, !th.breath.is_empty()) {
                             pickups(st, h, &mut v, s.t(), s.bars as i32, &pl);
                         }
                         mel.add(
@@ -1176,14 +1182,14 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 None,
             );
             let mut riff = riff;
-            if let Some(pl) = plan_pickup(rng, &riff_st, false) {
+            if let Some(pl) = plan_pickup(rng, &riff_st, false, false) {
                 pickups(&riff_st, h, &mut riff, riff_sec.t(), 8, &pl);
             }
             let riff = shift(&riff, -riff_sec.t(), 0);
             let a_sec = first(AMelo).unwrap();
             let form = pick_form(rng, &a_st);
             let (mut amelo, _) = phrase(rng, &a_st, h, a_sec.t(), 8, form, None, CAD_HALF, None);
-            if let Some(pl) = plan_pickup(rng, &a_st, false) {
+            if let Some(pl) = plan_pickup(rng, &a_st, false, false) {
                 pickups(&a_st, h, &mut amelo, a_sec.t(), 8, &pl);
             }
             // 小節の動きの型はサビだけ

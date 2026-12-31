@@ -3,7 +3,7 @@
 use super::common::*;
 use crate::compose::internals::*;
 use crate::compose::public::*;
-use crate::score::SectionKind;
+use crate::score::{Draft, SectionKind};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// メロディの品質指標 (docs/genres.md 7.4 と docs/melody.md 5 章の目安)
@@ -2479,9 +2479,66 @@ fn anticipation_crosses_bars() {
     assert!(bad.is_empty(), "{bad:?}");
 }
 
+/// 弱起 1 つ: (始まり, 着地する小節の頭, 始まりから着地までの主旋律の音の頭, 踏む所)。位置は 1/48 拍。踏む所は始まりから着地までの
+/// キックと着地。キックの無い区間は拍の頭
+pub(super) type Lead = (i64, i64, Vec<i64>, Vec<i64>);
+
+/// トラック `track` の弱起。clip のアウフタクトと、`old` (息継ぎをずらさない同じ曲) に無い 2 音以上が小節の頭の前にある所
+/// (`Land`・`Through` は clip の中に入る)
+pub(super) fn leads(s: &Draft, old: &Draft, track: &str) -> Vec<Lead> {
+    let u = |b: f64| (b * 48.0).round() as i64;
+    let on = |s: &Draft, t: &str| -> BTreeSet<i64> {
+        stats::expand(s, t).iter().map(|e| u(e.beat)).collect()
+    };
+    let (new, was, kick) = (on(s, track), on(old, track), on(s, "kick"));
+    let melody: BTreeSet<i64> = (["lead", "vox", "keys"].iter())
+        .flat_map(|t| on(s, t))
+        .collect();
+    let mut heads: BTreeMap<i64, i64> = BTreeMap::new();
+    for p in (s.tracks.iter().filter(|t| t.name == track)).flat_map(|t| &t.clips) {
+        let c = &s.clips[&p.clip];
+        let other = stats::is_harm(&p.clip) || stats::is_roll(&p.clip) || stats::is_under(&p.clip);
+        if c.notes.is_some() && c.pickup > 0.0 && !other {
+            for k in 0..p.loops {
+                let t = beat_of(p.at) + k as f64 * c.body_len();
+                heads.insert(u(t), u(t - c.pickup));
+            }
+        }
+    }
+    let end = new.last().map_or(0, |t| t / 192 + 1);
+    // 8 小節の終わりには足さない
+    for t in (2..end).step_by(2).filter(|b| b % 8 != 0).map(|b| b * 192) {
+        let added: Vec<i64> = (new.range(t - 96..t).copied())
+            .filter(|x| !was.contains(x))
+            .collect();
+        if added.len() >= 2 {
+            let from = heads.entry(t).or_insert(t);
+            *from = added[0].min(*from);
+        }
+    }
+    (heads.into_iter())
+        .filter_map(|(t, from)| {
+            let mut notes: Vec<i64> = new.range(from..=t).copied().collect();
+            let from = *notes.first().filter(|&&x| x < t)?;
+            // 着地が次のセクションの別のトラック
+            if notes.last() != Some(&t) && melody.contains(&t) {
+                notes.push(t);
+            }
+            let mut beats: Vec<i64> = kick.range(from..=t).copied().collect();
+            if beats.is_empty() {
+                beats = (from..=t).filter(|x| x % 48 == 0).collect();
+            }
+            if beats.last() != Some(&t) {
+                beats.push(t);
+            }
+            Some((from, t, notes, beats))
+        })
+        .collect()
+}
+
 /// 息継ぎの置き方 (`ThemeDef::breath`。docs/melody.md 6.29): 使うジャンルは、主題の 2・4 小節の区切りの直前 1 拍に音の頭が無い
 /// 割合が、変えないときより 15 ポイント以上 (もとの空きが少ないジャンルは 3 分の 1 以上) 減り、8 小節の終わりの息継ぎは減らない。
-/// 息継ぎをずらすために足した音の前後は 1 オクターブを超えて跳ばない。歌もの型は A メロも見る
+/// 息継ぎをずらすために足した音の前後は 1 オクターブを超えて跳ばない。弱起はキックと着地を踏む。歌もの型は A メロも見る
 #[test]
 fn breath_leaves_two_bar_grid() {
     let mut bad = vec![];
@@ -2558,4 +2615,33 @@ fn breath_leaves_two_bar_grid() {
         );
     }
     assert!(bad.is_empty(), "足した音の前後の跳躍: {bad:?}");
+    // 弱起の始まりから着地まで: 拍の頭のキックと着地には必ず音の頭がある。拍の外のキック (その時だけのフィル) は 3 % まで抜けてよい
+    for g in heavy_genres()
+        .into_iter()
+        .filter(|g| !g.def().theme.breath.is_empty())
+    {
+        let old = with_theme(g.def(), |t| t.breath = &[]);
+        let (mut all, mut off) = (0, 0);
+        for seed in 1..=30 {
+            let draft = |def| generate_draft(def, seed, &Options::default());
+            let (s, was) = (draft(g.def()), draft(old));
+            for track in ["lead", "vox", "keys"] {
+                for (_, t, notes, beats) in leads(&s, &was, track) {
+                    all += 1;
+                    let miss: Vec<i64> =
+                        (beats.into_iter().filter(|b| !notes.contains(b))).collect();
+                    off += miss.iter().any(|b| b % 48 != 0) as usize;
+                    if miss.iter().any(|b| b % 48 == 0) {
+                        bad.push(format!(
+                            "{g:?} seed {seed} {track} {} 小節 {notes:?} に {miss:?} が無い",
+                            t / 192 + 1
+                        ));
+                    }
+                }
+            }
+        }
+        println!("{g:?}: 弱起 {all}、拍の外のキックが抜けた所 {off}");
+        assert!(off * 100 <= all * 3, "{g:?}: {off} / {all}");
+    }
+    assert!(bad.is_empty(), "弱起のキック: {bad:?}");
 }

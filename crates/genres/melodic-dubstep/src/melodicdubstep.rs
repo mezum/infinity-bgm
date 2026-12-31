@@ -81,6 +81,8 @@ pub const DEF: GenreDef = GenreDef {
         color: 0.3,
         // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
         breath: crate::compose::melody::Breath::MIX,
+        // ハーフタイムのキックは 8 分の裏にも来る
+        last_beat: [&[6, 6]; 2],
         // 12 小節目の終わりは変えない (4 小節の頭の弱起が多くなりすぎないように)
         keep_ends: &[11],
         ..crate::compose::melody::ThemeDef::DEFAULT

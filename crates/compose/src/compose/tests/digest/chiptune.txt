@@ -5,9 +5,9 @@ chip_sweep 7c69d0c3e1defc99
 crash 3ce92551bfa45d0d
 hat 11e8cebcc93f1627
 kick 82fce9efa4b09629
-lead 000152a8013292a8
-lead_alt 06acf3ea6ab9c58f
+lead 70b8f56e0ac2abf8
+lead_alt 80fe814d0708ae0a
 master 3f0fa8f046f4afe1
-pulse2 9aeabdc1ea54bb12
+pulse2 caf943f73c4719ba
 snare 93e51863df4326ae
 tri 9c909651e036dd91
