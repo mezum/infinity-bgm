@@ -1,10 +1,10 @@
 (head) c60aecefc167e9b6
-arp f45017a5d0d4da60
+arp fa1f266df21690fc
 bass d6437009b890e44d
 bass_hi ab2caec254786bf7
 chime_down 385bba8176864ec1
 chop ba8e675a9a6e9dd7
-chords 48b50bfe13242613
+chords 9649ec45866a3a27
 clap ce2b8927221529dc
 coin 5cdbc4d07d76d762
 crash d3065dc90ba47e01
@@ -24,8 +24,8 @@ lead2 573f0fdf85ecae74
 lead_pluck 33c9d011f21ad9da
 master 2b8c66ea6710b1dd
 ohat 5be3a9475c4947ba
-pad b0763b6872088746
-pad2 bb567e531eabb81e
+pad 18b732d0265ba4dc
+pad2 9789280907bb3904
 perc d5d4293c33b01e30
 pno b172dfc0106088bd
 rev_clap 9fd2a43672c33117

@@ -1,7 +1,7 @@
 (head) bf7260d6cde35717
 bass aee29f41ad343139
 chime_down e7c5bceeb653345a
-chords 40918219120a32bd
+chords 48c8a8dae36d8be1
 clap a1a1fd7942496403
 crash 4e9938cf0c40e485
 downlift bd1cf0504648fa22
@@ -20,7 +20,7 @@ lead 30ec04c0f87e80e2
 lead2 18338ac999364319
 master c786c3abd311fc4d
 ohat 42064c740e8cdb3c
-pad 5e89604e89061d93
+pad 59c0c0db632e15de
 perc 0d1ebe9ae9baa74c
 rev_clap efcee6a2b531bdc9
 rev_crash dbfd70b36a5728fc

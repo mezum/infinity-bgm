@@ -2,7 +2,7 @@
 acid_echo 94ad9beb3a73bd0e
 bass 2db60e813279cbff
 chime_down f1005960783a71ec
-chords 529de71c087611de
+chords 1daccdf106a29846
 clap 37e503812eafb50c
 crash 5309c4aba4305fb1
 downlift 9b26f0bcbb3dbf81
@@ -14,8 +14,8 @@ lead 9792f8da9f7340c0
 lead2 9333c6f9988c28ef
 master 64aa195c30363d85
 ohat aba69abdb2d7f716
-pad ca6b45e3edd0cfac
-pad2 bedf396b60078df8
+pad 81e37ba8d53e09e0
+pad2 a9821763c0985662
 perc 86ecb653056a71c6
 rev_clap ba5dff8a1f4271af
 rev_crash 03937b1d3f776df4

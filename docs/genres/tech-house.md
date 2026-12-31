@@ -391,3 +391,8 @@ docs/new_genres.md N10 の [N2] (Native Instruments の tech house の作例)・
 
 出典:
 - Sound On Sound「Vintage FX: Faking Tape Loop Echo」(遅れた音の高さをわずかに揺らす。検索の要約だけで読んだ) https://www.soundonsound.com/techniques/vintage-fx-faking-tape-loop-echo
+
+## 16. 型 2 のセットアップのクラップを外す (2026-12-31)
+
+型 2 (パーカッション・イン) はイントロがクラップを抜くので、フィルタを開く入りの曲ではセットアップの後半のクラップが次の頭で消えていた
+(50 曲中 8 曲)。続く行がクラップを抜くセットアップには置かない (deep-house と同じ考え方。型 1 は変わらない)。詳細は docs/structure.md 3.17。
