@@ -59,6 +59,9 @@ pub const DEF: GenreDef = GenreDef {
         breath: crate::compose::melody::Breath::MIX,
         // 12 小節目の終わりは変えない (4 小節の頭の弱起が多くなりすぎないように)
         keep_ends: &[11],
+        // 区切りの前と最後のサビの山で、高い方へ広げる (docs/melody.md 6.30。割合は推測)
+        lift_edge: 0.6,
+        lift_peak: 0.9,
         ..BASE.theme
     },
     sound: SoundDef {
