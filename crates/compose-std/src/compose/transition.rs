@@ -318,6 +318,17 @@ fn fills_at_changes(b: &mut Builder, p: &Plan) {
 
 /// サビ・リフの 4 小節ごとの合いの手の確率 (ユーロビート。塊ごと)
 const P_ORCH_CALL: f64 = 0.7;
+/// サビの 8・16 小節目の終わり (主旋律が必ず息を継ぐ所) の合いの手の確率。4・12 小節目は [`call_end`] の片方だけ [`P_ORCH_CALL_END`]
+/// で入れるので、合わせて [`P_ORCH_CALL`] ほどになる
+const P_ORCH_CALL_REST: f64 = 0.95;
+const P_ORCH_CALL_END: f64 = 0.9;
+
+/// サビの 16 小節の 4・12 小節目のうち、オケヒの合いの手が返す方 (0 からの番号。曲ごと)。主旋律はそこで息を継ぎ (`ThemeDef::keep_ends`)、
+/// もう片方は主旋律がつなげられるように合いの手を入れない (docs/genres/eurobeat.md 16 章)
+pub fn call_end(p: &Plan) -> &'static [u32] {
+    *Rng::new(super::mixed_seed(p.genre, p.seed), "orch-call-end").pick(&[&[3], &[11]])
+}
+
 /// サビ・リフの 4 小節ごとの合いの手の形 (2 小節の clip: 4 小節目の 3・4 拍目 + 次の小節の頭の 1 発。`H` は
 /// [`ORCH_FILLS`] と同じ和音): 8 分 × 4、付点 8 分 × 2 + 8 分 (3+3+2) と重み
 const ORCH_CALLS: &[(&str, &str, f64)] = &[
@@ -341,7 +352,7 @@ fn call_text(text: &str) -> String {
 }
 
 /// ユーロビートのサビ (ドロップ)・リフの 4 小節の塊ごとに、4 小節目の 3・4 拍目に 8 分か付点のオケヒの合いの手を入れ、
-/// 次の小節 (次の塊の 1 小節目) の頭に 1 発を置く。塊ごとに [`P_ORCH_CALL`] の確率。変わり目の合いの手・キメ・ギャップ・
+/// 次の小節 (次の塊の 1 小節目) の頭に 1 発を置く。塊ごとに [`P_ORCH_CALL`] の確率 (サビは [`call_end`] で主旋律と分け合う)。変わり目の合いの手・キメ・ギャップ・
 /// ロール・FX・既存のオケヒのある所 ([`orch_busy`]) には入れない (二重に鳴らさない)。シンセリフの 4 拍目の 1 発
 /// (`fx_orch_beat4`) は合いの手に置き換える。次の小節の頭に既にオケヒがあれば頭の 1 発は付けない。キックのリズム変化が
 /// 8 分・付点のときは同じリズムに、1 小節の 3-3-2 のときは入れない。次がブレイク・落ちサビ・曲の終わりなら入れない。
@@ -352,6 +363,7 @@ fn orch_calls(b: &mut Builder, p: &Plan) {
         return;
     }
     let mut rng = Rng::new(p.seed, "orch_call");
+    let end = call_end(p);
     let w: Vec<(usize, f64)> = ORCH_CALLS.iter().map(|f| f.2).enumerate().collect();
     for (i, s) in p.secs.iter().enumerate() {
         if !matches!(s.part, Drop | Riff) {
@@ -360,7 +372,12 @@ fn orch_calls(b: &mut Builder, p: &Plan) {
         let next_part = p.secs.get(i + 1).map(|x| x.part);
         for k in (s.at..s.end()).step_by(4) {
             let (q, a) = (k + 3, k + 4);
-            let on = rng.chance(P_ORCH_CALL);
+            let on = rng.chance(match (s.part, (q - s.at) % 16) {
+                (Drop, 7 | 15) => P_ORCH_CALL_REST,
+                (Drop, x) if end.contains(&x) => P_ORCH_CALL_END,
+                (Drop, _) => 0.0,
+                _ => P_ORCH_CALL,
+            });
             let pick = *rng.weighted(&w);
             let last = a >= s.end();
             if !on

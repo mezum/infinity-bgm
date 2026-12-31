@@ -866,6 +866,47 @@ const EURO_CEIL: i32 = 96;
 /// ユーロビートのサビを 1 オクターブ上げる曲の、上げた後のサビの中央値の上限 (E6。上げると G6 より上が 3〜4 割になる曲は上げない)
 const EURO_MID: i32 = 88;
 
+/// 息継ぎをずらして足した音 `added` (主題の中の位置) のうち、着地が休みになる所 (転調の準備の遠いコード) へ向かう音を外す
+fn settle(h: &Harm, v: &[Note], at: i32, added: &[i32]) -> Vec<Note> {
+    let mut lost = added.to_vec();
+    lost.retain(|t| melody::foreign(h, at + (t / BAR + 1) * BAR));
+    melody::unbreathe(v, &lost)
+}
+
+/// A メロ `line` (`at` からの 8 小節) の頭と息継ぎを決める。息継ぎの置き方は、主題 `hook` の `breath` と違うものから選び、
+/// 空く区切りが主題と同じになったら選び直す (A メロとサビの対比。docs/melody.md 6.29)
+#[allow(clippy::too_many_arguments)]
+fn verse_breath(
+    rng: &Rng,
+    st: &melody::Style,
+    h: &Harm,
+    line: &mut Vec<Note>,
+    at: i32,
+    form: &[melody::Op],
+    th: &melody::ThemeDef,
+    breath: melody::Breath,
+    hook: &[Note],
+) {
+    let gaps = |v: &[Note], at: i32| {
+        [2, 4, 6].map(|b| {
+            let t = at + b * BAR;
+            !v.iter().any(|n| (t - 4 * S16..t).contains(&n.start))
+        })
+    };
+    let mut kinds: Vec<_> = (th.breath.iter().copied())
+        .filter(|k| k.0 != breath)
+        .collect();
+    *line = loop {
+        let mut w = line.clone();
+        let (kind, added) = melody::start_breath(rng, st, h, &mut w, at, form, th, &kinds);
+        melody::unjump(h, &mut w, at, &added);
+        if kinds.len() <= 1 || gaps(&w, at) != gaps(hook, 0) {
+            break w;
+        }
+        kinds.retain(|k| k.0 != kind);
+    };
+}
+
 pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
     use melody::*;
     let mut mel = Mel {
@@ -893,12 +934,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             let (hook, base, (breath, added)) = theme(rng, st, h, drop.t(), (th.mid, th.end), &th);
             // ブレイクなどの拡大した主題は、息継ぎを変えない
             let slow = unbreathe(&hook, &added);
-            // 着地が休みになる所 (転調の準備の遠いコード) へ向かう音は外す
-            let settle = |v: &[Note], at: i32| {
-                let mut lost = added.clone();
-                lost.retain(|t| foreign(h, at + (t / BAR + 1) * BAR));
-                unbreathe(v, &lost)
-            };
+            let settle = |v: &[Note], at: i32| settle(h, v, at, &added);
             let unit = st.bars * BAR;
             // 鍵盤 (ピアノ / pluck) の音: ハウスはリードがピアノなので lead に入れる
             let keys = if house { "lead" } else { "keys" };
@@ -925,25 +961,7 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                     last_beat: th.verse_last_beat,
                     ..th
                 };
-                let gaps = |v: &[Note], at: i32| {
-                    [2, 4, 6].map(|b| {
-                        let t = at + b * BAR;
-                        !v.iter().any(|n| (t - 4 * S16..t).contains(&n.start))
-                    })
-                };
-                let mut kinds: Vec<_> = (th.breath.iter().copied())
-                    .filter(|k| k.0 != breath)
-                    .collect();
-                let v = loop {
-                    let mut w = v.clone();
-                    let (kind, added) =
-                        melody::start_breath(&r, st, h, &mut w, s.t(), form, &a_th, &kinds);
-                    melody::unjump(h, &mut w, s.t(), &added);
-                    if kinds.len() <= 1 || gaps(&w, s.t()) != gaps(&hook, 0) {
-                        break w;
-                    }
-                    kinds.retain(|k| k.0 != kind);
-                };
+                verse_breath(&r, st, h, &mut v, s.t(), form, &a_th, breath, &hook);
                 shift(&v, -s.t(), 0)
             });
             // 2 回目以降のドロップの変奏 (docs/melody_issues_plan.md M5)。フェイクドロップは数えず、変えない。
@@ -1159,6 +1177,8 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
             // 動きの型はリフ・A メロ・サビで別々に選ぶ。サビが主題 (`theme`)、リフ・A/B メロはユーロビートの素材
             use melody::{EURO_A, EURO_B, EURO_RIFF};
             let mut th = p.genre.theme;
+            // サビの 4 小節の区切りは、主旋律がつなぐ所とオケヒが返す所を分ける
+            th.keep_ends = transition::call_end(p);
             match p.take {
                 Some(k) => th.take = k,
                 None => th.moves = &[],
@@ -1182,22 +1202,39 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                 None,
             );
             let mut riff = riff;
-            if let Some(pl) = plan_pickup(rng, &riff_st, false, false) {
+            if let Some(pl) = plan_pickup(rng, &riff_st, false, true) {
                 pickups(&riff_st, h, &mut riff, riff_sec.t(), 8, &pl);
             }
             let riff = shift(&riff, -riff_sec.t(), 0);
             let a_sec = first(AMelo).unwrap();
             let form = pick_form(rng, &a_st);
             let (mut amelo, _) = phrase(rng, &a_st, h, a_sec.t(), 8, form, None, CAD_HALF, None);
-            if let Some(pl) = plan_pickup(rng, &a_st, false, false) {
+            if let Some(pl) = plan_pickup(rng, &a_st, false, true) {
                 pickups(&a_st, h, &mut amelo, a_sec.t(), 8, &pl);
             }
-            // 小節の動きの型はサビだけ
-            let a_th = ThemeDef { moves: &[], ..th };
-            melody::start(rng, &a_st, h, &mut amelo, a_sec.t(), form, &a_th);
-            let amelo = shift(&amelo, -a_sec.t(), 0);
             let sabi_sec = first(Drop).unwrap();
-            let (sabi, ..) = theme(rng, &sabi_st, h, sabi_sec.t(), (th.mid, th.end), &th);
+            // A メロの乱数は主題の前のものを使う
+            let ar = Rng(rng.0);
+            let (sabi, _, (breath, added)) =
+                theme(rng, &sabi_st, h, sabi_sec.t(), (th.mid, th.end), &th);
+            // 小節の動きの型はサビだけ。オケヒの返しは A メロに無い
+            let a_th = ThemeDef {
+                moves: &[],
+                keep_ends: &[],
+                ..th
+            };
+            verse_breath(
+                &ar,
+                &a_st,
+                h,
+                &mut amelo,
+                a_sec.t(),
+                form,
+                &a_th,
+                breath,
+                &sabi,
+            );
+            let amelo = shift(&amelo, -a_sec.t(), 0);
             // B メロ: A メロ (動きがある) とサビ (フック) の間で落ち着かせてから持ち上げる、音数の少ない上行
             let b_sec = first(BMelo).unwrap();
             let bmelo = pre_chorus(rng, &EURO_B, h, b_sec.t(), 8, first_step(&sabi), false);
@@ -1251,10 +1288,14 @@ pub fn compose_melody(p: &Plan, h: &Harm, rng: &mut Rng) -> Mel {
                         } else {
                             sabi_up.clone()
                         };
+                        let line = settle(h, &line, s.t(), &added);
                         mel.add("lead", "sabi", &line, s.t(), s.bars, 2 * BAR, up)
                     }
                     // 落ちサビ: サビを鍵盤で
-                    Quiet => mel.add("keys", "sabi", &sabi, s.t(), s.bars, 2 * BAR, oct),
+                    Quiet => {
+                        let v = settle(h, &sabi, s.t(), &added);
+                        mel.add("keys", "sabi", &v, s.t(), s.bars, 2 * BAR, oct)
+                    }
                     // C メロ: B メロと同じ作りで、別の進行の上をサビの最初の音へ上がる
                     Bridge => {
                         let v = pre_chorus(

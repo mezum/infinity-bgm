@@ -2488,10 +2488,13 @@ pub(super) type Lead = (i64, i64, Vec<i64>, Vec<i64>);
 pub(super) fn leads(s: &Draft, old: &Draft, track: &str) -> Vec<Lead> {
     let u = |b: f64| (b * 48.0).round() as i64;
     let on = |s: &Draft, t: &str| -> BTreeSet<i64> {
-        stats::expand(s, t).iter().map(|e| u(e.beat)).collect()
+        // 刻んだ同じ高さの打も 1 打ずつ
+        (stats::expand_hits(s, t).iter())
+            .map(|e| u(e.beat))
+            .collect()
     };
     let (new, was, kick) = (on(s, track), on(old, track), on(s, "kick"));
-    let melody: BTreeSet<i64> = (["lead", "vox", "keys"].iter())
+    let melody: BTreeSet<i64> = (["lead", "vox", "keys", "riff"].iter())
         .flat_map(|t| on(s, t))
         .collect();
     let mut heads: BTreeMap<i64, i64> = BTreeMap::new();
@@ -2508,6 +2511,10 @@ pub(super) fn leads(s: &Draft, old: &Draft, track: &str) -> Vec<Lead> {
     let end = new.last().map_or(0, |t| t / 192 + 1);
     // 8 小節の終わりには足さない
     for t in (2..end).step_by(2).filter(|b| b % 8 != 0).map(|b| b * 192) {
+        // もとから音のある区切りは変えない (ユーロビートの刻み方の違いを、足した音に数えない)
+        if was.range(t - 60..t).next().is_some() {
+            continue;
+        }
         let added: Vec<i64> = (new.range(t - 96..t).copied())
             .filter(|x| !was.contains(x))
             .collect();
@@ -2545,7 +2552,7 @@ fn breath_leaves_two_bar_grid() {
     let lines = |def: &'static GenreDef, amelo: bool| -> Vec<Vec<(i32, i32)>> {
         let line = |seed| match amelo {
             false => vocab_line(def, seed, &[Part::Drop, Part::ThemeA], "lead"),
-            true => vocab_line(def, seed, &[Part::Verse], "vox"),
+            true => vocab_line(def, seed, &[Part::Verse, Part::AMelo], "vox"),
         };
         (1..=60).map(line).collect()
     };
