@@ -3975,7 +3975,7 @@ impl Breath {
         (Breath::Land, 0.2),
         (Breath::Through, 0.2),
     ];
-    /// 控えめ: 句の終わりを空けて返すのが持ち味のジャンル (ディープハウス・ニューディスコ) 用 (割合は類推)
+    /// 控えめ: もとの主題を多めに残すジャンル (ブレイクビーツ・ハードコア) 用 (割合は推測)
     pub const SOFT: &'static [(Breath, f64)] = &[
         (Breath::Keep, 0.6),
         (Breath::Pickup, 0.2),
