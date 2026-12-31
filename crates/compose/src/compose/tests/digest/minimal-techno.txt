@@ -9,8 +9,8 @@ echo e6a3d363f6773146
 hat 72c57982abce5099
 kick abfc7aff11042b9b
 kick_sc 41b5c69130efd302
-lead c84aa60cdbfecc7c
-lead2 aa84592c50bd0b1a
+lead 550df303d56fccc4
+lead2 97e699e741d82277
 master e4e6a522182fe1c3
 ohat 9008531593607404
 pad ad32d061000df2cb
@@ -20,6 +20,6 @@ rev_crash 62c0e55227ae3ec5
 rev_kick 0e9ff3151dada9ce
 riser_short f8057a6a6a8e88a2
 snare 16f428d09933eaa3
-stab_loop 7f4baecd35fadd87
+stab_loop 1afdc24b6588d9a5
 verb_hall 2e5789b5b1db9a09
 verb_room a1fc649eb4afd2be
