@@ -22,7 +22,7 @@ use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Draft, Follow, Instrument, Placement, Pos};
-use crate::synth::{DrumKind, DrumKit, Preset};
+use crate::synth::{DrumKind, DrumKit, ModSrc, Preset};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("minimal-techno"),
@@ -585,10 +585,15 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 s.voices = 2;
                 (s.decay, s.sustain, s.release) = (0.14, 0.0, 0.08);
                 s.filter.cutoff = 2600.0;
+                // 頭の FM を深く (2 → 3): 山の高さは変えずに 1〜5 kHz を増やす (主旋律の聞き取りやすさ。19 章)
+                s.mods
+                    .iter_mut()
+                    .filter(|m| m.src == ModSrc::Env2)
+                    .for_each(|m| m.depth *= 1.5);
             }),
             0.46 * crate::compose::sound::FM_PLUCK_GAIN,
-            0.62,
-            10.5,
+            0.67,
+            9.0,
         ),
         1 => (
             synth(Preset::TechnoPluck, |s| {

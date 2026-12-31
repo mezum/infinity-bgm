@@ -332,7 +332,8 @@ fn master_highs() {
 /// 主役 − 伴奏 ≥ `MIN_ACC` dB、1k–5k の主役 − それ以外 (ドラム・ベース込み) ≥ `MIN_PRESENCE` dB、伴奏のどのトラックも
 /// 主役より 4 dB 以上小さく、主旋律の重ね (lead2・gtr_lead) は 2.5 dB 以上小さい。vox (ビルドのロングトーン) が主役の
 /// セクションは 主役 − 伴奏 ≥ 0 dB、伴奏のどのトラックも 2 dB 以上小さい。主旋律が主役のセクションが 1 つも無い曲は何も測れないので
-/// 失敗にする。`NO_MELODY` のジャンルだけは、代わりの主役がドロップの半分以上の小節で鳴っていればよい
+/// 失敗にする。`NO_MELODY` のジャンルだけは、代わりの主役がドロップの半分以上の小節で鳴っていればよい。minimal-techno は、音色が
+/// `techno_fm_pluck` で主旋律が一番埋もれやすい seed 4 を、重ねの入る最後のドロップまで足す (docs/genres/minimal-techno.md 19 章)
 #[test]
 fn lead_stands_out() {
     const MIN_ACC: f64 = 2.0;
@@ -355,6 +356,7 @@ fn lead_stands_out() {
     let jobs: Vec<(Genre, u64)> = heavy_genres()
         .into_iter()
         .flat_map(|g| [(g, 1), (g, 2)])
+        .chain((!skip_genre(Genre::MinimalTechno)).then_some((Genre::MinimalTechno, 4)))
         .collect();
     let bad: Vec<String> = std::thread::scope(|sc| {
         let hs: Vec<_> = jobs
@@ -370,6 +372,11 @@ fn lead_stands_out() {
                         })
                         .map(|x| x.at + x.bars)
                         .unwrap();
+                    let end = if (g, seed) == (Genre::MinimalTechno, 4) {
+                        last_drop_end(&s) + 1
+                    } else {
+                        end
+                    };
                     let mut bad = vec![];
                     let mut melodies = 0;
                     for b in balance_until(&s, end) {
