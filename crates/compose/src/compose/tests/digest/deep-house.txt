@@ -1,5 +1,5 @@
 (head) 861fb30cb87bd31d
-bass 216df6e0621dfd9e
+bass 7846c6a8d30e62b2
 chime_down f867719b49698661
 chords 96f15aef666c95f4
 clap c18a72e7b907d68e
