@@ -18,13 +18,13 @@ use crate::compose::chord_turn::{Turn, TurnDef};
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::parts::detroit_techno::{RIDES, bare_drops};
 use crate::compose::sound::step::{StepDef, StepPart};
-use crate::compose::sound::{delay, duck, fx, gain_bars, sidechain, synth};
+use crate::compose::sound::{Alt, delay, duck, fx, gain_bars, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
-use crate::score::{Chord, Follow, Pos};
-use crate::synth::{DrumKind, DrumKit, Preset};
+use crate::score::{Chord, Follow, Instrument, Pos};
+use crate::synth::{DrumKind, DrumKit, Preset, Wave};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("detroit-techno"),
@@ -453,6 +453,24 @@ const DETROIT_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
     (crate::compose::melody::Motion::Guide, 0.3),
 ];
 
+/// 曲ごとのベース (docs/genres/detroit-techno.md 18 章): 定番の saw・四角波・リース風。基音とサブの大きさ (音量 × 波形・`sub`) は
+/// どれも同じで、違うのは 2 倍音から上だけ。定番のほかは `preset` を外し、波形を上書きする型 (`sound::uppers`) を掛けない
+const BASSES: &[Alt] = &[
+    (Preset::TechnoBass, 0.5, 0.3, |_| {}),
+    // 四角波の基音は saw の 2 倍なので、音量を半分、サブを 2 倍に
+    (Preset::TechnoBass, 0.3, 0.175, |s| {
+        s.preset = None;
+        s.osc = Wave::Pulse;
+        s.sub = 0.94;
+    }),
+    // 2 本目の saw は 1 オクターブ上から少しずらす: うなりは 2 倍音から上だけで、基音は揺れない
+    (Preset::TechnoBass, 0.2, 0.29, |s| {
+        s.preset = None;
+        (s.osc2_level, s.osc2_pitch) = (0.5, 12.3);
+        s.filter.sustain = 0.5;
+    }),
+];
+
 /// デトロイトテクノの音程のあるパートのトラック
 pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     for &(name, text) in STABS.iter().chain(RIDES).chain(RIMS) {
@@ -476,12 +494,16 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         (Follow::None, 0),
     );
 
-    // ベース: saw + サブの短いベース (シンプルな反復)。浅めのサイドチェイン
+    // ベース: サブの付いた短いベース (シンプルな反復)。中域の波形は曲ごと ([`BASSES`])。浅めのサイドチェイン
     let bass_cut = (240.0 + 80.0 * rng.f()).round() as f32;
+    let (mut bass, bass_vol) = crate::compose::sound::pick_alt(p, "bass", BASSES);
+    if let Instrument::Synth(s) = &mut bass {
+        s.filter.cutoff = bass_cut;
+    }
     b.track(
         "bass",
-        synth(Preset::TechnoBass, |s| s.filter.cutoff = bass_cut),
-        0.3,
+        bass,
+        bass_vol,
         0.0,
         vec![
             fx!(Drive {
