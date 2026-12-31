@@ -29,7 +29,12 @@ pub(super) const LOUD: Loud = Loud {
     spread: 2.0,
 };
 
-/// `*_loudness` の共通の形: `seeds` を描画して、RMS・peak・モノラル化・ばらつきが `lim` の中で NaN 無し。(seed, RMS) を返す
+/// マスターのリミッタに頼って潰さない (`Song::squash`): ドロップで音量を下げた分の 95 パーセンタイル (dB) と、3 dB より大きい時間の
+/// 割合 (%) の上限。外れたら `master_volume` か、山の突き出たトラックを下げる
+const SQUASH: (f64, f64) = (2.5, 3.0);
+
+/// `*_loudness` の共通の形: `seeds` を描画して、RMS・peak・モノラル化・ばらつきが `lim`、リミッタの潰し方が [`SQUASH`] の中で NaN 無し。
+/// (seed, RMS) を返す
 pub(super) fn loudness(
     g: Genre,
     seeds: impl IntoIterator<Item = u64>,
@@ -45,8 +50,8 @@ pub(super) fn loudness(
     for (&(_, seed), x) in jobs.iter().zip(songs(&jobs)) {
         let (rms, peak, mono) = (x.rms_db, x.peak_db, x.mono_db);
         let line = format!(
-            "seed {seed}: RMS {rms:.2} / peak {peak:.2} dBFS / モノラル化 {mono:.2} dB / NaN {}",
-            x.nan
+            "seed {seed}: RMS {rms:.2} / peak {peak:.2} dBFS / モノラル化 {mono:.2} dB / NaN {} / リミッタ 95 % {:.2} dB・3 dB 超 {:.1} %",
+            x.nan, x.squash.0, x.squash.1
         );
         println!("{line}");
         (lo, hi) = (lo.min(rms), hi.max(rms));
@@ -54,6 +59,8 @@ pub(super) fn loudness(
             || peak < (lim.peak_min)(seed)
             || mono < lim.mono_min
             || x.nan > 0
+            || x.squash.0 > SQUASH.0
+            || x.squash.1 > SQUASH.1
         {
             bad.push(line);
         }

@@ -818,20 +818,33 @@ impl Renderer {
         group: &[usize],
         stems: &mut [Vec<f32>],
     ) -> usize {
+        self.render_inputs("master", out, group, stems)
+    }
+
+    /// [`Self::render_stems`] をマスターの mixer ではなくノード `id` の入力で (`master/limit` ならリミッタに入る音)
+    #[cfg(any(test, feature = "test-util"))]
+    #[doc(hidden)]
+    pub fn render_inputs(
+        &mut self,
+        id: &str,
+        out: &mut [f32],
+        group: &[usize],
+        stems: &mut [Vec<f32>],
+    ) -> usize {
         let frames = (out.len() / 2).min((self.meta.total_frames - self.pos) as usize);
         for s in stems.iter_mut() {
             s[..frames * 2].fill(0.0);
         }
-        let wires = self.graph.wires("master");
-        // 描いた後で読むので、マスターの mixer の入力の置き場は返さない
-        self.graph.pin_inputs("master");
+        let wires = self.graph.wires(id);
+        // 描いた後で読むので、入力の置き場は返さない
+        self.graph.pin_inputs(id);
         self.deliver(out, |me, done, at, k| {
             // mixer のポートは in[0..n] の後に weight[0..n] (トラックは in の分だけ)
             for (&g, w) in group.iter().zip(&wires) {
                 if let (Some(s), Some(w)) = (stems.get_mut(g), w) {
                     me.graph.read(*w, |b| {
                         let [l, r] = b else {
-                            unreachable!("mixer の入力はステレオ")
+                            unreachable!("入力はステレオ")
                         };
                         for i in 0..k {
                             s[(done + i) * 2] += l[at + i];
@@ -2406,6 +2419,12 @@ nodes:
         let mut st = vec![vec![0.0; 4096 * 2]];
         let n = r.render_stems(&mut out, &vec![0; d.tracks.len()], &mut st);
         assert!(n > 0 && st[0].iter().any(|x| *x != 0.0));
+        // 測っても出力は同じ。リミッタに入る音も読める
+        let (mut plain, mut lin) = (out.clone(), vec![out.clone()]);
+        renderer(&d).unwrap().render_block(&mut plain);
+        let mut r = renderer(&d).unwrap();
+        r.render_inputs("master/limit", &mut out, &[0], &mut lin);
+        assert!(out == plain && lin[0].iter().any(|x| *x != 0.0));
     }
 
     /// 出力の置き場の使い回し (docs/node_graph.md 5.9): 作る置き場の数が出力のチャンネルの合計よりずっと少なく、

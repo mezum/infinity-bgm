@@ -1,6 +1,6 @@
 (head) 9e1495922c3718b9
 arp 959c37b536c87e65
-bass 7235fa3c2ae5100f
+bass 49ee56dc5a97eb38
 chime_down fcc547cb8d1245c4
 chords 4bebb9336ec895ed
 clap 98649954912e8675

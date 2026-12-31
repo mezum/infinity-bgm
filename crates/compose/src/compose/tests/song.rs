@@ -406,6 +406,40 @@ pub(super) struct Song {
     pub(super) stereo: Option<Stereo>,
     /// 最初のドロップ相当の終わりまでの RMS・モノラル化 (`measure` と同じ値)・有限か (seed 1 だけ。`chain_types_sane` の元の曲)
     pub(super) head: Option<(f64, f64, bool)>,
+    /// [`squash`]
+    pub(super) squash: (f64, f64),
+}
+
+/// マスターのリミッタの潰し方: 音量を下げた分 (1 ms ごと) の 95 パーセンタイル (dB) と、3 dB より大きい時間の割合 (%)。
+/// ドロップ (無ければ全部のセクション) ごとに測り、それぞれ一番大きい値。`lin` はリミッタに入る音
+fn squash(s: &Score, bars: &[u64], lin: &[f32], out: &[f32]) -> (f64, f64) {
+    /// リミッタの遅れ (`ibgm_limiter`。48 kHz・先読み 5 ms)
+    const DELAY: usize = 271;
+    let gr: Vec<f64> = lin[..lin.len() - DELAY * 2]
+        .chunks(96)
+        .zip(out[DELAY * 2..].chunks(96))
+        .map(|(x, y)| {
+            let dot = |a: &[f32]| a.iter().zip(x).map(|(a, b)| (a * b) as f64).sum::<f64>();
+            let e = dot(x);
+            if e < 1e-6 {
+                0.0
+            } else {
+                -20.0 * (dot(y) / e).max(1e-3).log10()
+            }
+        })
+        .collect();
+    let has = s.sections.iter().any(|x| x.kind == SectionKind::Drop);
+    let drops = s
+        .sections
+        .iter()
+        .filter(|x| !has || x.kind == SectionKind::Drop);
+    drops.fold((0.0, 0.0), |(p, o), x| {
+        let at = |bar: u32| (bars[bar as usize] as usize / 48).min(gr.len());
+        let mut v = gr[at(x.at - 1)..at(x.at + x.bars - 1)].to_vec();
+        v.sort_by(f64::total_cmp);
+        let over = v.iter().filter(|&&x| x > 3.0).count() as f64 / v.len() as f64;
+        (v[v.len() * 95 / 100].max(p), (over * 100.0).max(o))
+    })
 }
 
 type SongCell = std::sync::Arc<std::sync::OnceLock<std::sync::Arc<Song>>>;
@@ -429,7 +463,19 @@ pub(super) fn song(g: Genre, seed: u64) -> std::sync::Arc<Song> {
         crate::test_jobs::with_slot(|| {
             let s = generate(g, seed, &Options::default());
             let measure_song = || {
-                let r = crate::render(&s).unwrap();
+                // `crate::render` と同じ出力と、リミッタに入る音
+                let mut r = crate::render::Renderer::new(&s).unwrap();
+                let mut lin = vec![vec![0.0; r.total_frames() as usize * 2]];
+                let mut pcm = lin[0].clone();
+                r.render_inputs("master/limit", &mut pcm, &[0], &mut lin);
+                let squash = squash(&s, &r.meta().bars, &lin[0], &pcm);
+                drop(lin);
+                let r = crate::render::Rendered {
+                    pcm,
+                    nonfinite: r.nonfinite(),
+                    warnings: vec![],
+                    meta: r.meta().clone(),
+                };
                 let pcm = &r.pcm;
                 let energy = |x: &[f32]| x.iter().map(|v| (*v as f64).powi(2)).sum::<f64>();
                 let mono: Vec<f32> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1])).collect();
@@ -447,6 +493,7 @@ pub(super) fn song(g: Genre, seed: u64) -> std::sync::Arc<Song> {
                         let m = measure(&pcm[..n]);
                         (m.rms_db, m.mono_db, pcm[..n].iter().all(|x| x.is_finite()))
                     }),
+                    squash,
                 }
             };
             // 測る値は seed で違う
