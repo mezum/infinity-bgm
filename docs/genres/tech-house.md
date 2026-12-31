@@ -43,7 +43,7 @@
   `bass_tech_roll` (拍の 4 つ目の 16 分に弱いゴーストノートを足した密な版)。
   12 番目を下の 7 度にする版も試したが、リードのハモリと半音でぶつかる (`lead_harmony`) ので外した。
 - 主パターン: bass_tech 2・oct・roll、ヴァース: half・tech・oct、2 回目以降のドロップの密: roll。
-- 音色: DeepRollBass (deephouse の bass_tech と同じ短い saw) / TechnoBass を半々。ドライブ・深めのサイドチェイン。
+- 音色: DeepRollBass (deephouse の bass_tech と同じ短い saw)。中域は曲ごと (17 章)。ドライブ・深めのサイドチェイン。
 
 ## 6. メロディ / リード
 
@@ -396,3 +396,28 @@ docs/new_genres.md N10 の [N2] (Native Instruments の tech house の作例)・
 
 型 2 (パーカッション・イン) はイントロがクラップを抜くので、フィルタを開く入りの曲ではセットアップの後半のクラップが次の頭で消えていた
 (50 曲中 8 曲)。続く行がクラップを抜くセットアップには置かない (deep-house と同じ考え方。型 1 は変わらない)。詳細は docs/structure.md 3.17。
+
+## 17. 曲ごとのベースの中域 (2027-01)
+
+ベースの重さはそのままに、2 倍音から上の質感を曲ごとに替える (`BASSES`、`sound::pick_alt`。専用の乱数 `alt:bass`)。音符とほかのトラックは変わらない。
+detroit-techno の 18 章・deep-house の 23 章と同じ仕組み。前は `deep_roll_bass` と `techno_bass` の半々だったが、どちらも saw + サブでほぼ同じ音だったので、
+`techno_bass` をやめて違う波形に替えた。
+
+| 候補 | 重み | 作り |
+|---|---|---|
+| 定番 | 0.5 | 今までの `deep_roll_bass` (saw + サブ) |
+| 四角波 | 0.3 | 主オシレータを四角波に。偶数の倍音が無く中空 |
+| 四角波の重ね | 0.2 | 主オシレータを三角波に替え、1 オクターブ上の四角波を 0.35。カットオフ 1.3 倍。丸い芯に 2 倍音が乗る |
+
+- どれも頭のしゃくりと短い減衰は定番のまま (転がる感じを保つ)。新しい歪みは足していない (元からの弱いドライブだけ)。
+- 低域: 120 Hz より下は 12 曲で定番と −0.9〜+0.7 dB、モノラル。検査は `tech_house_bass_mid_varies`。
+- ラウドネス (`timbre_gain_report`、8 曲の平均): 定番と −0.5 / −0.2 dB。`KNOWN_OFF` にあった `techno_bass` は無くなったので外した。
+- 定番のほかは `preset` を外す: カットオフを動かす型 (`sound::uppers`) が、足した中域の量まで変えるため。
+- 音の違い (同じフレーズのソロ、24 曲の総当たり。2〜12 倍音の基音との比の差の RMS): 平均 5.2 → 10.9 dB、4 dB より近い組 44 → 19 %。
+  基音より 30 dB 以上小さい倍音の差を数えないと、平均 3.3 → 6.0 dB、58 → 28 %。
+- **推測**: 重みと、足す量・カットオフの値。
+
+出典:
+- 四角波と、少し小さい saw を重ねる tech house のベース https://soundbridge.io/tech-house-bass-sound-design/ 。四角波だけを使ったのは **類推**。
+- サインと三角波の間の波形を芯に、1 オクターブ上の写しで倍音を足す Dirtybird 風のベース
+  https://www.musicradar.com/how-to/how-to-design-dirtybird-style-bass-with-native-instruments-massive 。重ねる方を四角波にしたのは deep-house に合わせた **類推**。

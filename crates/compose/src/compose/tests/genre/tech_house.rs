@@ -1,9 +1,10 @@
 //! tech-house 専用のテストと、共通のテストが読む基準 (`LIMITS`)
 
+use super::super::song::{lowpass, rms_db};
 use super::super::sound::*;
 use super::Limits;
 use crate::compose::*;
-use crate::score::{Score, SectionKind};
+use crate::score::{Instrument, Score, SectionKind};
 
 pub(super) const LIMITS: Limits = Limits {
     // 短調・ドリアが 9 割 (ミクソリディア 1 割)。実測 + 0.05 の余裕
@@ -513,4 +514,55 @@ fn tech_house_source() {
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}: {t:?} / {others:?}");
+}
+
+/// 曲ごとのベース (docs/genres/tech-house.md 17 章): 200 曲で定番・四角波・四角波の重ねが狙いの割合 ±1 割、候補を替えても
+/// ほかのトラックは変わらない。同じフレーズのソロの 120 Hz より下の大きさは定番と ±1 dB で、どれもモノラル
+#[test]
+fn tech_house_bass_mid_varies() {
+    use crate::compose::internals::sound::TIMBRE_FORCE;
+    use crate::synth::Wave;
+    let bass = |s: &Score| s.tracks.iter().position(|t| t.name == "bass").unwrap();
+    let mut n = [0f64; 3];
+    for seed in 1..=200 {
+        let s = generate(Genre::TechHouse, seed, &Options::default());
+        let Instrument::Synth(x) = &s.tracks[bass(&s)].inst else {
+            panic!("ベースがシンセでない")
+        };
+        let k = match (x.preset, x.osc) {
+            (Some(_), _) => 0,
+            (None, Wave::Pulse) => 1,
+            _ => 2,
+        };
+        n[k] += 1.0 / 200.0;
+    }
+    println!("定番・四角波・四角波の重ね: {n:.2?}");
+    for (x, want) in n.iter().zip([0.5, 0.3, 0.2]) {
+        assert!((x - want).abs() <= 0.1, "割合 {n:.2?}");
+    }
+    for seed in 1..=12 {
+        let forced = [0, 1, 2].map(|k| {
+            TIMBRE_FORCE.set(Some(("bass".into(), k)));
+            let mut s = generate_draft(Genre::TechHouse, seed, &Options::default());
+            TIMBRE_FORCE.set(None);
+            let &(_, text, follow, oct) = TIMBRE_PARTS.iter().find(|p| p.0 == "bass").unwrap();
+            let pcm = solo_pcm(&s, "bass", text, follow, oct).unwrap();
+            assert!(
+                pcm.chunks(2).all(|f| f[0] == f[1]),
+                "seed {seed} 候補 {k}: モノラルでない"
+            );
+            let mono: Vec<f32> = pcm.chunks(2).map(|f| f[0]).collect();
+            s.tracks.remove(bass(&s));
+            (s.tracks, rms_db(&lowpass(&mono, 120.0)))
+        });
+        for (k, x) in forced.iter().enumerate() {
+            let d = x.1 - forced[0].1;
+            println!("seed {seed} 候補 {k}: 120 Hz より下 {d:+.2} dB");
+            assert!(
+                x.0 == forced[0].0,
+                "seed {seed} 候補 {k}: ほかのトラックが変わる"
+            );
+            assert!(d.abs() <= 1.0, "seed {seed} 候補 {k}: 低域 {d:+.2} dB");
+        }
+    }
 }
