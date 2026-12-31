@@ -11,6 +11,7 @@ mod examples;
 mod expression;
 mod harmony;
 mod lead_layers;
+mod lift;
 mod melody;
 mod melody_hook;
 mod melody_start;

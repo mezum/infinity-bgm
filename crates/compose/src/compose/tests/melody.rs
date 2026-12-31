@@ -1925,6 +1925,110 @@ pub(super) fn with_theme(
     Box::leak(Box::new(d))
 }
 
+/// 区切りの前と山の持ち上げ (`ThemeDef::lift_edge`・`lift_peak`。docs/melody.md 6.30): リズムは変えず、動かすのは最後のドロップの
+/// 最後の 8 小節の 3〜7 小節目 (山) と、セクションの終わりの 3 小節 (区切り) だけ。山は曲でただ 1 つの最高音、区切りの前は上がるが
+/// 最後のドロップより低い。どちらも動かすのは 7 段 (1 オクターブ) まで。山が動く曲も区切りが動く曲も、あれば無いものもある
+#[test]
+fn lift_rises_to_one_peak() {
+    use crate::compose::internals::lift;
+    const N: usize = 60;
+    let mut bad = vec![];
+    for g in heavy_genres() {
+        let th = &g.def().theme;
+        if th.lift_edge <= 0.0 && th.lift_peak <= 0.0 {
+            continue;
+        }
+        let (mut peaks, mut edges) = (0, 0);
+        for seed in 1..=N as u64 {
+            let p = plan_for(g.def(), seed, &Options::default());
+            let h = Harm::new(p.scale, &p.chords);
+            let mut rng = Rng::new(mixed_seed(g.def(), seed), "melody");
+            let mut mel = compose_melody(&p, &h, &mut rng);
+            let climbed = climb_last_drop(&p, &h, &mut mel);
+            // (トラック, 頭, 長さ) → (段, 主音からの半音)
+            let notes = |mel: &crate::compose::Mel| -> BTreeMap<(&str, i32, i32), (i32, i32)> {
+                let mut v = BTreeMap::new();
+                for (t, mt) in &mel.tracks {
+                    for n in &mt.notes {
+                        let up = p.key_off((n.start.max(0) / BAR) as u32 + 1);
+                        v.insert(
+                            (*t, n.start, n.len),
+                            (n.step, p.scale.semis(n.step) + n.acc + up),
+                        );
+                    }
+                }
+                v
+            };
+            let last = p
+                .secs
+                .iter()
+                .rfind(|s| s.kind() == SectionKind::Drop)
+                .unwrap();
+            let (a, e) = (last.t(), last.t() + last.bars as i32 * BAR);
+            let old = notes(&mel);
+            if !climbed {
+                lift::peak(&p, &h, &mut mel);
+            }
+            let mid = notes(&mel);
+            lift::edges(&p, &h, &mut mel);
+            let new = notes(&mel);
+            let id = format!("{} {seed}", g.name());
+            let moved = |x: &BTreeMap<(&'static str, i32, i32), (i32, i32)>,
+                         y: &BTreeMap<_, (i32, i32)>| {
+                (x.iter())
+                    .filter(|(k, v)| y[*k] != **v)
+                    .map(|(k, v)| (*k, *v))
+                    .collect::<Vec<_>>()
+            };
+            if !old.keys().eq(new.keys()) {
+                bad.push(format!("{id}: リズムが変わった"));
+                continue;
+            }
+            let (pk, ed) = (moved(&mid, &old), moved(&new, &mid));
+            (peaks, edges) = (
+                peaks + !pk.is_empty() as usize,
+                edges + !ed.is_empty() as usize,
+            );
+            for (k, v) in &pk {
+                if !(e - 6 * BAR..e - BAR).contains(&k.1) || v.0 - old[k].0 > 7 {
+                    bad.push(format!("{id}: 山 {k:?} {:?} → {v:?}", old[k]));
+                }
+            }
+            let top =
+                |r: &dyn Fn(i32) -> bool| (mid.iter()).filter(|(k, _)| r(k.1)).map(|x| x.1.1).max();
+            let max = top(&|_| true).unwrap();
+            if !pk.is_empty() && mid.values().filter(|v| v.1 == max).count() != 1 {
+                bad.push(format!("{id}: 山が 1 つでない"));
+            }
+            for (k, v) in &ed {
+                let s = p
+                    .secs
+                    .iter()
+                    .find(|s| (s.t()..s.t() + s.bars as i32 * BAR).contains(&k.1))
+                    .unwrap();
+                let end = s.t() + s.bars as i32 * BAR;
+                if s.at == last.at
+                    || k.1 < end - 3 * BAR
+                    || v.0 - mid[k].0 > 7
+                    || Some(v.1) >= top(&|t| (a..e).contains(&t)) && *v > mid[k]
+                {
+                    bad.push(format!(
+                        "{id}: 区切り {:?} {k:?} {:?} → {v:?}",
+                        s.part, mid[k]
+                    ));
+                }
+            }
+        }
+        println!("{g:?}: 山 {peaks}、区切り {edges} / {N}");
+        for (what, n) in [("山", peaks), ("区切り", edges)] {
+            if n * 5 < N || n * 10 > N * 9 {
+                bad.push(format!("{g:?}: {what}が動く曲 {n} / {N}"));
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
 /// 主題の頭の小節のリズムを散らす型 (`ThemeDef::grids`。docs/melody.md 6.25): 使うジャンルは、置き換えないときと比べて
 /// 2 曲の出だし 1 小節が同じリズムになる確率が下がり、曲の中の反復が 1 ポイントを超えて減らない
 #[test]
