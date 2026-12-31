@@ -2,7 +2,7 @@
 //! `cargo test --release -p ibgm-compose --features reports breath_dump -- --ignored --nocapture` (`BREATH_SEEDS` で曲数、既定 60)
 
 use super::super::common::*;
-use super::super::melody::with_theme;
+use super::super::melody::{leads, with_theme};
 use crate::compose::*;
 use melody::{Breath, ThemeDef};
 
@@ -68,6 +68,64 @@ fn breath_dump() {
                         }
                     }
                     print!("{out}");
+                }
+            });
+        }
+    });
+}
+
+/// 弱起の間のキックと着地に、主旋律の音の頭が無い所の数 (`leads`)。`cargo test ... lead_dump` で流す
+#[test]
+#[ignore]
+fn lead_dump() {
+    let n: u64 = (std::env::var("BREATH_SEEDS").ok()).map_or(60, |x| x.parse().unwrap());
+    let jobs: Vec<(Genre, Change)> = (heavy_genres().into_iter())
+        .flat_map(|g| {
+            let all = !g.def().theme.breath.is_empty();
+            (KINDS.iter().take(if all { 2 } else { 1 })).map(move |&k| (g, k))
+        })
+        .collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|sc| {
+        for _ in 0..8 {
+            sc.spawn(|| {
+                while let Some(&(g, (name, f))) =
+                    jobs.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+                {
+                    let (keep, def) = (with_theme(g.def(), KINDS[0].1), with_theme(g.def(), f));
+                    let (mut all, mut kick, mut land, mut off) = (0, 0, 0, 0);
+                    let mut bad: BTreeMap<String, (usize, String)> = BTreeMap::new();
+                    for seed in 1..=n {
+                        let s = generate_draft(def, seed, &Options::default());
+                        let old = generate_draft(keep, seed, &Options::default());
+                        for track in ["lead", "vox", "keys"] {
+                            for (_, t, notes, beats) in leads(&s, &old, track) {
+                                all += 1;
+                                let miss: Vec<i64> =
+                                    (beats.into_iter()).filter(|b| !notes.contains(b)).collect();
+                                land += miss.contains(&t) as usize;
+                                kick += miss.iter().any(|b| *b != t) as usize;
+                                off += miss.iter().any(|b| b % 48 != 0) as usize;
+                                if !miss.is_empty() {
+                                    let at = |v: &[i64]| -> Vec<f64> {
+                                        v.iter().map(|x| (x - t) as f64 / 12.0).collect()
+                                    };
+                                    let key = format!("音 {:?} 抜け {:?}", at(&notes), at(&miss));
+                                    let x = bad.entry(key).or_default();
+                                    x.0 += 1;
+                                    x.1 = format!("{track} seed {seed} {} 小節", t / 192 + 1);
+                                }
+                            }
+                        }
+                    }
+                    let mut v: Vec<_> = bad.into_iter().collect();
+                    v.sort_by_key(|x| std::cmp::Reverse(x.1.0));
+                    v.truncate(9);
+                    println!(
+                        "LEAD {} {name} 弱起 {all} キック抜け {kick} (拍の外 {off}) 着地抜け {land}\n{}",
+                        g.def().id,
+                        v.iter().map(|x| format!("    {x:?}\n")).collect::<String>()
+                    );
                 }
             });
         }

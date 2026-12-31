@@ -81,6 +81,8 @@ pub const DEF: GenreDef = GenreDef {
         ],
         // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
         breath: crate::compose::melody::Breath::MIX,
+        // キックのフィル ([`rework`]) と同じ刻みで入る
+        last_beat: [&[4, 4, 4], &[6, 6]],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

@@ -144,6 +144,8 @@ const SONG: GenreDef = GenreDef {
         reply_by: &[("keys", 0.6, 52), ("chords", 0.4, 120)],
         // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
         breath: crate::compose::melody::Breath::MIX,
+        // ヴァースのキック (`sw_kick`) は最後の 16 分を踏む
+        verse_last_beat: [&[6, 3, 3]; 2],
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

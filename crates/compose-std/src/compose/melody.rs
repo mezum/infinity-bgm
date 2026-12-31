@@ -382,6 +382,11 @@ pub struct ThemeDef {
     pub breath: &'static [(Breath, f64)],
     /// 息継ぎを変えない小節 (16 小節の中の 0 からの番号)。別の楽器が句末を返す曲では、その句末 ([`super::reply::ends`]) に置き換わる
     pub keep_ends: &'static [u32],
+    /// 息継ぎをずらす音の、最後の拍の刻み (1 拍 = 12): [2 小節目, 4 小節目] の終わり。4 つ打ちでないキックに合わせるジャンルだけ。
+    /// 空なら置き方の型のまま (docs/melody.md 6.29)
+    pub last_beat: [&'static [i32]; 2],
+    /// 歌もの型の A メロの `last_beat`
+    pub verse_last_beat: [&'static [i32]; 2],
 }
 
 impl ThemeDef {
@@ -418,6 +423,8 @@ impl ThemeDef {
         reply_by: &[],
         breath: &[],
         keep_ends: &[],
+        last_beat: [&[]; 2],
+        verse_last_beat: [&[]; 2],
     };
 }
 
@@ -2338,17 +2345,19 @@ fn pickup_rhythms(len: i32, unit: i32) -> &'static [&'static [i32]] {
 
 /// セクションの入りのアウフタクトの型を選ぶ。付けないなら None。`main` はサビ・ドロップ・主題の入り
 /// (st.pickup の確率)、それ以外の入りは 6 割の確率にする
-pub fn plan_pickup(rng: &mut Rng, st: &Style, main: bool) -> Option<PickupPlan> {
+/// `beats` は、弱起の間に来る拍の頭 (キック) を必ず踏む型にする (docs/melody.md 6.29)
+pub fn plan_pickup(rng: &mut Rng, st: &Style, main: bool, beats: bool) -> Option<PickupPlan> {
     let p = if main { st.pickup } else { st.pickup * 0.6 };
     if !rng.chance(p) {
         return None;
     }
     let len = *rng.weighted(st.pickup_lens);
-    let rhythm = rng
-        .pick(pickup_rhythms(len, st.pickup_unit))
-        .iter()
-        .map(|d| d * S16)
-        .collect();
+    let rhythm: &[i32] = match *rng.pick(pickup_rhythms(len, st.pickup_unit)) {
+        // 3 拍目の裏から 4 分伸ばすと、4 拍目の頭をまたぐ
+        [4, 2] if beats => &[2, 4],
+        r => r,
+    };
+    let rhythm = rhythm.iter().map(|d| d * S16).collect();
     let kind = *rng.weighted(&[
         (PickKind::StepUp, 0.35),
         (PickKind::StepDown, 0.15),
@@ -2683,7 +2692,8 @@ pub fn vary_tail(
 
 /// 主題 (16 小節): 8 小節のフレーズと、その最後の単位だけ末尾変化させた 8 小節 (docs 2.6 / 4.6)。モチーフの長さは
 /// 選んだ反復の構造の単位の数で決まる ([`ThemeDef`])。`cad` は前半・後半の終止、`qa` は問いと答えの向き
-/// ([`ThemeDef::qa`])。返り値は (主題 (`at` からの相対位置), 原型モチーフ, 掛かった息継ぎの置き方)
+/// ([`ThemeDef::qa`])。返り値は (主題 (`at` からの相対位置), 原型モチーフ, 掛かった息継ぎの置き方と、
+/// 息継ぎをずらして足した音の相対位置)
 pub fn theme(
     rng: &mut Rng,
     st: &Style,
@@ -2691,7 +2701,7 @@ pub fn theme(
     at: i32,
     cad: (&[i32], &[i32]),
     th: &ThemeDef,
-) -> (Vec<Note>, Vec<Note>, Breath) {
+) -> (Vec<Note>, Vec<Note>, (Breath, Vec<i32>)) {
     // 線の規則は専用の乱数で掛ける (主の乱数の進み方と、主題のリズム・構造は規則の有無で変わらない)
     let mut own = Rng::new(rng.0, "melody-line");
     // 頂点の位置と階段状の反復 (docs/bar_head_contour.md) も専用の乱数で選ぶ
@@ -2706,7 +2716,7 @@ pub fn theme(
         ..*st
     };
     let stair = (th.stair > 0.0 && sr.chance(th.stair)).then_some(&mut sr);
-    let (mut line, mut base, form) = theme_base(rng, st, h, at, cad, th.qa);
+    let (mut line, mut base, form) = theme_base(rng, st, h, at, cad, th);
     probe(2, (8 / form.len() as i32).max(1), &line);
     shape_line(&mut own, st, h, &mut line, at, form, th.line, stair);
     connect(st, h, &mut line);
@@ -2773,7 +2783,8 @@ pub fn theme(
     unjump(h, &mut line, at, &added);
     probe(3, (8 / form.len() as i32).max(1), &line);
     let kind = if added.is_empty() { Breath::Keep } else { kind };
-    (shift(&line, -at, 0), base, kind)
+    let added = added.iter().map(|t| t - at).collect();
+    (shift(&line, -at, 0), base, (kind, added))
 }
 
 /// 主題の頭の小節のリズムを型 `grids` に置き換える確率 (主題ごと)
@@ -3568,8 +3579,9 @@ pub enum DropVary {
 
 /// 2 回目以降のドロップの主題 (`at` に置いた絶対位置の `line`) の、8 小節ごとの後半 4 小節を、型の重み `kinds` から選んだ形で
 /// 変奏した写しを返す。最初の 2 小節 (フックの頭) と 8 小節目の終止の音の高さは変えない。`upto` より後ろの 8 小節は変えない
-/// (最後のドロップの登り `climb_last_drop` と重ねない)。型は先に 8 小節 2 つ分を引く (変えない所も引く)。
+/// (最後のドロップの登り `climb_last_drop` と重ねない)。`fixed` (息継ぎをずらして足した音の位置) と、その着地の小節の頭は食わせない。型は先に 8 小節 2 つ分を引く (変えない所も引く)。
 /// 仕上げ (`tidy`) が直す音が増える・同じ高さが 5 つ続く・主題の音域を出る (曲の山は最後のドロップに残す。セクション内の音域も広げない)・1・3 拍目の頭のコードトーンでない音が増える・5 段以上の跳躍が増える変奏はしない
+#[allow(clippy::too_many_arguments)]
 pub fn vary_drop(
     rng: &mut Rng,
     st: &Style,
@@ -3578,6 +3590,7 @@ pub fn vary_drop(
     at: i32,
     upto: i32,
     kinds: &[(DropVary, f64)],
+    fixed: &[i32],
 ) -> Vec<Note> {
     let main = |n: &Note| n.role != Role::Pickup;
     let top = line.iter().filter(|n| main(n)).map(|n| n.step).max();
@@ -3587,6 +3600,9 @@ pub fn vary_drop(
             .filter(|n| main(n) && n.start % (8 * S16) == 0 && !h.is_ct(n.start, n.step))
             .count()
     };
+    // 足した音か、その着地
+    let led =
+        |t: i32| (fixed.iter()).any(|&f| f == t || (t % BAR == 0 && (t - BAR..t).contains(&f)));
     let ks = [*rng.weighted(kinds), *rng.weighted(kinds)];
     let mut out = line.to_vec();
     for (half, kind) in (0..).zip(ks) {
@@ -3603,16 +3619,19 @@ pub fn vary_drop(
                 let mut v = out.clone();
                 for b in 5..8 {
                     let t = h0 + b * BAR;
-                    let Some(i) = (1..v.len()).find(|&i| {
-                        let n = v[i];
-                        main(&n)
-                            && n.role != Role::Chroma
-                            && (t..t + BAR).contains(&n.start)
-                            && n.start % (4 * S16) == 0
-                            && v[i - 1].start < n.start - S16
-                            && (h.chord_id(n.start - S16) == h.chord_id(n.start)
-                                || h.is_ct(n.start - S16, n.step))
-                    }) else {
+                    let Some(i) = (1..v.len())
+                        .find(|&i| {
+                            let n = v[i];
+                            main(&n)
+                                && n.role != Role::Chroma
+                                && (t..t + BAR).contains(&n.start)
+                                && n.start % (4 * S16) == 0
+                                && v[i - 1].start < n.start - S16
+                                && (h.chord_id(n.start - S16) == h.chord_id(n.start)
+                                    || h.is_ct(n.start - S16, n.step))
+                        })
+                        .filter(|&i| !led(v[i].start))
+                    else {
                         continue;
                     };
                     v[i].start -= S16;
@@ -4047,16 +4066,19 @@ fn rebreathe(
     };
     let mut best: (usize, Vec<Note>) = (0, vec![]);
     for _ in 0..TRIES {
+        // どの型も、弱起の間に来るキックを踏む (拍の頭と、ハーフタイムのキックの 3 拍目の裏)
         let rhythms: &[&[i32]] = match (kind, st.pickup_unit) {
             (Breath::Pickup, 1) => &[&[2, 2], &[2, 1, 1], &[1, 1, 2], &[2, 2, 2], &[2, 1, 1, 2]],
-            (Breath::Pickup, _) => &[&[2, 2], &[4, 2], &[2, 2, 2]],
+            (Breath::Pickup, _) => &[&[2, 2], &[2, 4], &[2, 2, 2]],
             (_, 1) => &[
                 &[2, 2, 2, 2],
                 &[2, 1, 1, 2, 2],
-                &[2, 2, 2, 1, 1],
-                &[3, 3, 2],
+                &[3, 1, 2, 2],
+                &[2, 2, 2],
+                &[1, 2, 2],
+                &[2, 2],
             ],
-            _ => &[&[2, 2, 2, 2], &[4, 2, 2], &[3, 3, 2]],
+            _ => &[&[2, 2, 2, 2], &[2, 2, 4], &[2, 2, 2], &[2, 2]],
         };
         let plan = PickupPlan {
             rhythm: rng.pick(rhythms).iter().map(|d| d * S16).collect(),
@@ -4070,7 +4092,19 @@ fn rebreathe(
             mid: false,
         };
         let (mut v, mut n) = (line.clone(), 0);
-        for t in bars.iter().map(|b| at + b * BAR) {
+        for &b in &bars {
+            let t = at + b * BAR;
+            // 最後の拍をキックの刻みに合わせる
+            let fill = th.last_beat[(b % 4 == 0) as usize];
+            let (mut len, before) = (
+                0,
+                plan.rhythm.iter().sum::<i32>() - fill.iter().sum::<i32>(),
+            );
+            let kept = plan.rhythm.iter().copied().take_while(|d| {
+                len += d;
+                len <= before
+            });
+            let rhythm: Vec<i32> = kept.chain(fill.iter().copied()).collect();
             let led = |v: &[Note]| {
                 v.iter()
                     .any(|n| n.role == Role::Pickup && (t - 4 * S16..t).contains(&n.start))
@@ -4098,8 +4132,9 @@ fn rebreathe(
                 .filter_map(|k| {
                     let mut w = v.clone();
                     let plan = PickupPlan {
+                        rhythm: rhythm.clone(),
                         kind: k,
-                        ..plan.clone()
+                        ..plan
                     };
                     add_pickup(st, h, &mut w, t, &plan);
                     break_scales(h, &mut w);
@@ -4170,13 +4205,17 @@ fn hold_head(line: &mut Vec<Note>, t: i32) -> bool {
     }
 }
 
-/// 句の途中に足した弱起を外し、前の音を元のように次の句の頭まで伸ばす (主題を拡大するブレイク用。拡大は弱起を落とす)
-pub fn unbreathe(line: &[Note]) -> Vec<Note> {
+/// `t` のコードがスケールの音を 1 つも含まない (遠い転調の準備。主旋律は休む。[`tidy`])
+pub fn foreign(h: &Harm, t: i32) -> bool {
+    h.color(t) && (0..7).all(|s| !h.is_ct(t, s))
+}
+
+/// 息継ぎをずらして足した音 (位置 `added`) を外し、前の音を元のように次の句の頭まで伸ばす (主題を拡大するブレイク用)
+pub fn unbreathe(line: &[Note], added: &[i32]) -> Vec<Note> {
     let mut v: Vec<Note> = vec![];
     let mut cut = false;
     for n in line {
-        // 9 小節目の頭の弱起は、元からある (`Style::pickup_mid`) かもしれないので残す (拡大が落とす)
-        if n.role == Role::Pickup && n.start >= 0 && n.start / BAR != 7 {
+        if added.contains(&n.start) {
             cut = true;
             continue;
         }
@@ -4556,7 +4595,7 @@ fn theme_base(
     h: &Harm,
     at: i32,
     cad: (&[i32], &[i32]),
-    qa: f64,
+    th: &ThemeDef,
 ) -> (Vec<Note>, Vec<Note>, &'static [Op]) {
     let form = pick_form(rng, st);
     let st = &Style {
@@ -4566,14 +4605,14 @@ fn theme_base(
     let (mut line, base) = phrase(rng, st, h, at, 8, form, None, cad.0, None);
     let second = vary_tail(rng, st, h, &line, at, at + 8 * BAR, 8 * BAR, cad.1);
     line.extend(second);
-    if qa > 0.0 {
+    if th.qa > 0.0 {
         for k in 1..=4 {
-            if rng.chance(qa) {
+            if rng.chance(th.qa) {
                 end_dir(h, &mut line, at + 4 * k * BAR, k % 2 == 1, false);
             }
         }
     }
-    if let Some(pl) = plan_pickup(rng, st, true) {
+    if let Some(pl) = plan_pickup(rng, st, true, !th.breath.is_empty()) {
         pickups(st, h, &mut line, at, 16, &pl);
     }
     (line, base, form)
@@ -4952,7 +4991,7 @@ pub fn tidy(h: &Harm, line: &mut Vec<Note>) -> usize {
     // メロディはスケールの音だけ (docs/melody.md 6.6)。スケールの音を 1 つも含まないコード (遠い転調の準備:
     // Eb マイナーの C メジャーなど) の上では休ませ、前から伸ばしている音はそのコードの頭で切る。転調への
     // アウフタクトは新しいキーで書き直す (emit_melody) ので残す
-    let foreign = |t: i32| h.color(t) && (0..7).all(|s| !h.is_ct(t, s));
+    let foreign = |t: i32| foreign(h, t);
     line.retain(|n| n.role == Role::Pickup || !foreign(n.start));
     for n in line.iter_mut() {
         if let Some(t) = (n.start + S16..n.end()).find(|&t| foreign(t)) {
@@ -5039,7 +5078,9 @@ pub fn cut(line: &[Note], start: i32, len: i32) -> (i32, Vec<Note>) {
 
 /// 長さ ([`S16`] の単位) を、記法で書ける音価の列に分ける
 fn pieces(mut len: i32) -> Vec<i32> {
-    let mut v = vec![];
+    // 16 分で割り切れない長さは 8 分 3 連 ([`ThemeDef::last_beat`]) を含む
+    let mut v = vec![4 * S16 / 3; (len % S16) as usize];
+    len -= v.iter().sum::<i32>();
     for p in [16, 12, 8, 6, 4, 3, 2, 1].map(|p| p * S16) {
         while len >= p {
             v.push(p);
