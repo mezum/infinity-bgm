@@ -518,10 +518,10 @@ fn keys() -> Instrument {
     })
 }
 
-/// 3 割の曲 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (docs/genres/prog-house.md 22 章)。
+/// 7 割の曲 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (docs/genres/prog-house.md 22 章)。
 /// 倍率はエレピと同じラウドネスになる値
 fn finish(s: &mut Draft, p: &Plan) {
-    piano::move_breaks(s, p, 0.3, 1.12);
+    piano::move_breaks(s, p, 0.7, 1.12);
 }
 
 /// ロングトーン: ストリングス

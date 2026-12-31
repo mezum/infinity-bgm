@@ -74,7 +74,7 @@
 | arp | `pluck` | クライマックスの山から (Notepan) |
 | pad | `dark_pad` | ヴァース・ブレイクの暗い面 (ドロップでは外す) |
 | chords | `techno_stab` | ブレイク・ヴァースの暗いスタブ `raw_stab` / `raw_stab_off` |
-| keys・vox | `grand_piano` (7 割の曲は物理モデルのピアノ `piano`。割合は推測。../physical_piano.md 1.2)・`choir_pad` | ブレイクの短い主題・面 |
+| keys・vox | `grand_piano` (8 割の曲は物理モデルのピアノ `piano`。割合は推測。../physical_piano.md 1.2)・`choir_pad` | ブレイクの短い主題・面 |
 
 足した共通の部品 (gabber・UK hardcore が借りられる):
 

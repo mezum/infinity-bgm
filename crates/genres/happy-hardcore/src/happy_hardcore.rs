@@ -106,14 +106,14 @@ pub const DEF: GenreDef = GenreDef {
 const BRK_SONGS: f64 = 0.3;
 const BRK_PATTERNS: &[&str] = &["hh_brk_amen", "hh_brk_two", "hh_brk_roll"];
 
-/// 上物 (`Hooks::tracks`): 共通の部品のまま、ブレイクの鍵盤がグランドピアノの曲のうち 5 割を物理モデルのピアノに替える
+/// 上物 (`Hooks::tracks`): 共通の部品のまま、ブレイクの鍵盤がグランドピアノの曲のうち 8 割を物理モデルのピアノに替える
 /// (割合は推測。docs/physical_piano.md 1.2)
 fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     hh::tracks(b, p, ghost);
     let grand =
         |i: &Instrument| matches!(i, Instrument::Synth(s) if s.preset == Some(Preset::GrandPiano));
     if b.tracks.iter().any(|t| t.name == "keys" && grand(&t.inst)) {
-        piano::swap(b, p, "keys", 0.5, 1.07);
+        piano::swap(b, p, "keys", 0.8, 1.07);
     }
 }
 

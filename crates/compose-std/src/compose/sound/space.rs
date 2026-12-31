@@ -86,6 +86,7 @@ impl ShareDef {
         scale: &[
             ("lead", 0.8, 1.0),
             ("keys", 0.8, 1.0),
+            ("keys_pno", 0.8, 1.0),
             ("clap", 0.6, 1.0),
             ("snare", 0.7, 1.0),
             ("vox", 0.75, 1.0),

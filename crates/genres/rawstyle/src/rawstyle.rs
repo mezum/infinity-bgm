@@ -882,8 +882,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         ],
         (Follow::None, lo),
     );
-    // 曲の 7 割は物理モデルのピアノ (割合は推測。docs/physical_piano.md 1.2)
-    crate::compose::parts::piano::swap(b, p, "keys", 0.7, 0.84);
+    // 曲の 8 割は物理モデルのピアノ (割合は推測。docs/physical_piano.md 1.2)
+    crate::compose::parts::piano::swap(b, p, "keys", 0.8, 0.84);
 
     // ロングトーン: 暗い合唱のパッド (ビルド)
     let (inst, vol) = crate::compose::sound::pick_alt(p, "vox", VOXES);

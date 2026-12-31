@@ -1,5 +1,5 @@
 (head) 35c6fcc4deabf229
-arp 3ef9b61111207d7a
+arp e51648905f6d3fc3
 bass c5b9a77f5ef0c429
 bass2 f46a1f7b8cdd5a72
 bongo 7b46a53c30cfb967
@@ -9,15 +9,15 @@ chords 5ac3c34690dd5e97
 clap a7746bb005d86f66
 crash a73795103322a1a7
 downlift 886bddea5def7425
-echo 94accf1e322f0cd1
+echo 078166a3ac9a61e7
 gap_kick a0463aade130e8d0
 gap_lead c4225f3a03e766a9
 gap_snare 0cb076e13091a0c4
 gap_vox 8e1afbbcc666e9ad
 hat 4da2efab709516c2
 impact 92d8488fe9e2c728
-keys 27150786712ee2fa
-keys_pno 1dca82156bacf247
+keys 2d00cad4918bd4d6
+keys_pno 67f423d8ca81ab4b
 kick ac770d1176dbdf41
 lead 11dde6fdb781b9fa
 lead2 d6006a257cb0e399
@@ -25,7 +25,7 @@ lead_click e024b9cc6bc67fd2
 lead_dbl 7955d8c1ef439c65
 lead_oct 698f2865217b8f08
 lead_pluck 016952ab4be3ec31
-master 1a20ca1adafd502a
+master 0095ef8ff3d363d4
 ohat 8bbeff6a75ad3762
 pad 883add84e2798b91
 pad2 31bee378351e80cc
@@ -41,8 +41,8 @@ sub ea63268324cad990
 subdrop 2231f8c588f62683
 talk 6798d736efa70023
 toms 6e62403a5bfb7bf3
-verb_hall ecad4beb2becdce2
-verb_room 80c41707f0473f5e
+verb_hall 838c17190fdd9d58
+verb_room b73fc54f79d2d392
 verb_shim 64902bc518399688
 vox a78b6877464eaf1b
 wall bebb52a4fcb460db

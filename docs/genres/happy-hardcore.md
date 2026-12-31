@@ -56,7 +56,7 @@
 |---|---|---|
 | chords | `house_piano` (M1 風) を短く (D 0.5) | **主役のピアノのスタブ**。型 `hh_pno_off` (8 分裏)・`hh_pno_roll` (16 分 x.xx.xx.)・`hh_pno_332` (3+3+2) |
 | stab | `hard_saw_stab` (新規) | サビの 8 分裏のスーパーソーのスタブ (`hh_saw_off`) |
-| keys | `grand_piano` (そのうち 5 割の曲は物理モデルのピアノ `piano`。割合は推測。../physical_piano.md 1.2) / `house_piano` | ブレイクの主題 |
+| keys | `grand_piano` (そのうち 8 割の曲は物理モデルのピアノ `piano`。割合は推測。../physical_piano.md 1.2) / `house_piano` | ブレイクの主題 |
 | arp | `trance_pluck` / `pluck` / `fm_bell` (synth の 2 オペレータ FM。fm4 ではない) | ヴァース後半・サビ後半 |
 | pad・pad2・vox | `warm_pad`・`air_pad`・`string_pad` | |
 

@@ -3,9 +3,11 @@
 use super::super::common::*;
 use super::super::song::{loudness, measure, rms_db};
 use super::super::sound::is_piano;
+use super::super::stems::note_bars;
 use crate::compose::internals::parts::piano::rings;
 use crate::compose::*;
 use crate::score::{Instrument, SectionKind as K};
+use std::collections::{BTreeMap, BTreeSet};
 
 /// ペダルを踏まず、`bright` も 0 にした譜面 (2026-12-30 より前の音)。音量は今のまま
 fn before(s: &Score) -> Score {
@@ -118,7 +120,8 @@ fn one(g: Genre, seed: u64, mix: bool) -> (Genre, [f64; 4], String) {
 }
 
 /// 前と今の音 (`PIANO_WAV=<seed>`、1 ジャンル): 普通に伸びるピアノの音が一番多い静かな区間 (次の 1 小節まで) を、曲全体の描画から切り出し、
-/// 48 kHz・ステレオ・16 bit の PCM の 16 進で出す (`WAV before`・`WAV after` の行の次)
+/// 48 kHz・ステレオ・16 bit の PCM の 16 進で出す (`WAV before`・`WAV after` の行の次)。`PIANO_SWAP=1` で前を元の音色に。その区間から
+/// 次のドロップの頭 4 小節まで続けて出す
 #[test]
 #[ignore]
 fn piano_wav() {
@@ -142,14 +145,229 @@ fn piano_wav() {
             ev.iter().filter(|b| bars.contains(b)).count()
         })
         .unwrap();
-    println!("{} ({} 小節目から {} 小節)", sec.name, sec.at, sec.bars);
-    for (name, x) in [("before", before(&s)), ("after", s.clone())] {
+    let swap = std::env::var("PIANO_SWAP").is_ok();
+    let next = s
+        .sections
+        .iter()
+        .find(|x| x.at > sec.at && x.kind == K::Drop);
+    let end = match next {
+        Some(x) if swap => x.at + 4,
+        _ => sec.at + sec.bars + 1,
+    };
+    println!("{} ({} 小節目から {end} 小節目の前まで)", sec.name, sec.at);
+    let old = match swap {
+        true => original(heavy_genres()[0], seed).unwrap().0,
+        false => before(&s),
+    };
+    for (name, x) in [("before", old), ("after", s.clone())] {
         let r = crate::render(&x).unwrap();
         let at = |bar: u32| 2 * r.meta.bars[bar as usize - 1] as usize;
         println!("WAV {name}");
-        for v in &r.pcm[at(sec.at)..at(sec.at + sec.bars + 1)] {
+        for v in &r.pcm[at(sec.at)..at(end)] {
             print!("{:04x}", ((v * 32767.0) as i16) as u16);
         }
         println!();
     }
+}
+
+/// 鍵盤の音色 (ピアノ・エレピ・ベル・オルガン) がどの区間で、どれだけの長さで弾くか (docs/physical_piano.md 1.2 の、使う所を選ぶ表)。
+/// `cargo test --release -p ibgm-compose --features reports -- --ignored keys_census --nocapture`
+#[test]
+#[ignore]
+fn keys_census() {
+    const WORDS: &[&str] = &["piano", "rhodes", "keys", "bell", "organ", "marimba"];
+    let n = 60;
+    for g in heavy_genres() {
+        // (トラック, 音源, 区間) → (曲, 音の長さ)
+        let mut rows: BTreeMap<String, (BTreeSet<u64>, Vec<f64>)> = BTreeMap::new();
+        for seed in 1..=n {
+            let s = generate_draft(g, seed, &Options::default());
+            for t in &s.tracks {
+                let inst = match &t.inst {
+                    Instrument::Synth(x) => format!("{:?}", x.preset),
+                    Instrument::Plugin(p) => p.kind.name().to_string(),
+                    _ => continue,
+                };
+                let keys = ["keys", "ep", "pno"].contains(&t.name.as_str());
+                if !keys && !WORDS.iter().any(|w| inst.to_lowercase().contains(w)) {
+                    continue;
+                }
+                for e in stats::expand(&s, &t.name) {
+                    let bar = (e.beat / 4.0) as u32 + 1;
+                    let mut secs = s.sections.iter();
+                    if let Some(x) = secs.find(|x| (x.at..x.at + x.bars).contains(&bar)) {
+                        let key = format!("{} {inst} {:?}", t.name, x.kind);
+                        let r = rows.entry(key).or_default();
+                        r.0.insert(seed);
+                        r.1.push(e.dur);
+                    }
+                }
+            }
+        }
+        println!("== {g:?}");
+        for (key, (songs, mut d)) in rows {
+            d.sort_by(f64::total_cmp);
+            let mean = d.iter().sum::<f64>() / d.len() as f64;
+            let long = d.iter().filter(|x| **x >= 1.0).count() as f64 / d.len() as f64;
+            println!(
+                "{key}: {} / {n} 曲、1 曲 {} 音、長さ 平均 {mean:.2}・中央 {:.2} 拍、1 拍以上 {long:.2}",
+                songs.len(),
+                d.len() / songs.len(),
+                d[d.len() / 2]
+            );
+        }
+    }
+}
+
+/// 物理モデルのピアノに替える前の曲 (元の音色)。替えていない曲は None。`parts::piano::move_part` の曲は `keys_pno`・`ep_pno` を元のトラックの音源・
+/// 音量・エフェクトに戻し、`swap` の曲は候補の 0 番を強制して作り直す
+fn original(g: Genre, seed: u64) -> Option<(Score, String)> {
+    use crate::compose::internals::sound::TIMBRE_FORCE;
+    let mut s = generate(g, seed, &Options::default());
+    let has = |n: &str| s.tracks.iter().find(|t| t.name == n).cloned();
+    let to = match g {
+        Genre::PianoHouse => "ep_pno",
+        _ => "keys_pno",
+    };
+    if has(to).is_none() {
+        if g == Genre::PianoHouse {
+            return None;
+        }
+        let part = ["keys", "arp"]
+            .into_iter()
+            .find(|n| has(n).as_ref().is_some_and(is_piano))?;
+        // j-core の候補の表では、明るいグランドピアノが 2 番
+        let old = if g == Genre::JCore { 2 } else { 0 };
+        TIMBRE_FORCE.set(Some((part.into(), old)));
+        // `generate` は作った曲を使い回すので、作り直す
+        s = generate_draft(g, seed, &Options::default());
+        TIMBRE_FORCE.set(None);
+        return Some((s, part.into()));
+    }
+    let from = match g {
+        Genre::PianoHouse => has("ep").or_else(|| has("chords")),
+        Genre::DeepHouse => has("lead_alt").or_else(|| has("lead")),
+        _ => has("keys"),
+    }
+    .unwrap();
+    let t = s.tracks.iter_mut().find(|t| t.name == to).unwrap();
+    let gain = t.volume / from.volume;
+    (t.inst, t.volume, t.fx) = (from.inst, from.volume, from.fx);
+    t.clips.retain(|c| c.param.as_deref() != Some("pedal"));
+    // 音量のオートメーション (倍率を掛けた写し) も戻す
+    let lanes = t.clips.iter();
+    let lanes = lanes.filter(|c| c.param.as_deref() == Some("volume"));
+    for clip in lanes.map(|c| c.clip.clone()).collect::<BTreeSet<_>>() {
+        for x in &mut s.clips.get_mut(&clip).unwrap().env.as_mut().unwrap().0 {
+            x.1 /= gain;
+        }
+    }
+    Some((s, to.into()))
+}
+
+/// 元の音色と物理モデルのピアノの前後 (`PIANO_SEEDS` 曲。既定 4): ピアノの弾く静かな区間ごとに、ソロのラウドネス、区間全体のラウドネスと
+/// peak、一番大きいドロップとの差。最後に音色ごとの、今の倍率に掛けると揃う値を出す。`PIANO_SOLO=1` でソロだけ。
+/// `IBGM_GENRES=nu-disco cargo test --release -p ibgm-compose --features reports -- --ignored piano_swap_report --nocapture`
+#[test]
+#[ignore]
+fn piano_swap_report() {
+    let n: usize = std::env::var("PIANO_SEEDS").map_or(4, |x| x.parse().unwrap());
+    let jobs: Vec<(Genre, u64)> = heavy_genres()
+        .into_iter()
+        .flat_map(|g| {
+            let seeds = (1..=80).filter(move |s| original(g, *s).is_some());
+            seeds.take(n).map(move |s| (g, s))
+        })
+        .collect();
+    let rows: Vec<_> = std::thread::scope(|sc| {
+        let hs: Vec<_> = jobs
+            .into_iter()
+            .map(|(g, seed)| crate::test_jobs::spawn(sc, move || swapped(g, seed)))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let mut by: BTreeMap<String, Vec<f64>> = BTreeMap::new();
+    for (key, d, text) in rows {
+        print!("{text}");
+        by.entry(key).or_default().push(d);
+    }
+    for (key, d) in by {
+        let m = d.iter().sum::<f64>() / d.len() as f64;
+        let k = 10f64.powf(-m / 20.0);
+        println!(
+            "== {key}: {} 曲、ソロの差 {m:+.2} dB、倍率に掛ける値 {k:.3}",
+            d.len()
+        );
+    }
+}
+
+fn swapped(g: Genre, seed: u64) -> (String, f64, String) {
+    let new = generate(g, seed, &Options::default());
+    let (old, track) = original(g, seed).unwrap();
+    let inst = &old.tracks.iter().find(|t| t.name == track).unwrap().inst;
+    let key = match inst {
+        Instrument::Synth(x) => format!("{g:?} {track} {:?}", x.preset),
+        _ => format!("{g:?} {track}"),
+    };
+    let bars = note_bars(&new, &track);
+    // ピアノがほとんどの小節で弾く区間 (次の区間へのアウフタクトだけの所は除く)
+    let on = |x: &crate::score::Section| {
+        let n = (x.at..x.at + x.bars).filter(|b| bars.contains(b)).count();
+        !matches!(x.kind, K::Build | K::Drop) && n * 2 >= x.bars as usize
+    };
+    let one = |s: &Score, only: bool| {
+        let mut s = s.clone();
+        if only {
+            s.tracks.retain(|t| t.name == track);
+            for fx in (s.tracks.iter_mut().map(|t| &mut t.fx))
+                .chain(s.buses.iter_mut().map(|b| &mut b.fx))
+            {
+                fx.retain(|f| f.source().is_none_or(|x| x.is_empty()));
+            }
+            s.prune_buses();
+            s.master.fx.clear();
+            s.master.clips.clear();
+            s.master.volume = 0.1;
+        }
+        let r = crate::render(&s).unwrap();
+        let at = |bar: u32| {
+            let b = r.meta.bars.get(bar as usize - 1).copied();
+            2 * (b.unwrap_or(r.meta.total_frames) as usize).min(r.pcm.len() / 2)
+        };
+        let of = |x: &crate::score::Section| {
+            let pcm = &r.pcm[at(x.at)..at(x.at + x.bars)];
+            let peak = pcm.iter().fold(0f32, |m, x| m.max(x.abs())) as f64;
+            [loudness(pcm), rms_db(pcm), 20.0 * peak.max(1e-6).log10()]
+        };
+        let quiet: Vec<[f64; 3]> = s.sections.iter().filter(|x| on(x)).map(of).collect();
+        let drops = s.sections.iter().filter(|x| x.kind == K::Drop);
+        let drop = drops.map(|x| of(x)[0]).fold(-99.0, f64::max);
+        (quiet, drop, rms_db(&r.pcm))
+    };
+    let ((sa, ..), (sb, ..)) = (one(&old, true), one(&new, true));
+    let d = sa.iter().zip(&sb).map(|(a, b)| b[0] - a[0]).sum::<f64>() / sa.len().max(1) as f64;
+    if std::env::var("PIANO_SOLO").is_ok() {
+        return (key.clone(), d, format!("{key} {seed}: {d:+.1}\n"));
+    }
+    let ((a, da, ra), (b, db, rb)) = (one(&old, false), one(&new, false));
+    let mut text = format!("{key} {seed}: 曲の RMS {ra:.2} → {rb:.2}\n");
+    for (i, x) in new.sections.iter().filter(|x| on(x)).enumerate() {
+        text += &format!(
+            "  {} {}+{}: ソロ {:.1} → {:.1}、全体 {:.1} → {:.1} (RMS {:.1} → {:.1})、peak {:.1} → {:.1}、ドロップとの差 {:+.1} → {:+.1}\n",
+            x.name,
+            x.at,
+            x.bars,
+            sa[i][0] + 20.0,
+            sb[i][0] + 20.0,
+            a[i][0],
+            b[i][0],
+            a[i][1],
+            b[i][1],
+            a[i][2],
+            b[i][2],
+            a[i][0] - da,
+            b[i][0] - db
+        );
+    }
+    (key, d, text)
 }
