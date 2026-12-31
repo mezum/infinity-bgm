@@ -23,13 +23,13 @@ master e4499607ab25cdb7
 ohat b8c8706b6c1e3829
 pad c4880413ebfb49cf
 pad2 a1f50fd4d86da4e2
-perc 6781a9b3853c520d
+perc 44535dd43737fab7
 rev_clap 00806bdafda80702
 rev_crash 3ac0aed433ea4248
 rev_kick 0d9f66ea1d05d9de
 riser 9dcfaf36bc1e9895
 riser_short fc06fa5cf220130a
-shaker ef4b8db4f7ed135a
+shaker e18389df3e95b3fe
 snare 536c5922f541fb72
 sub c413407afe4733a9
 subdrop 95eb7e10e0168ecc

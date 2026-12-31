@@ -587,10 +587,34 @@ fn build(b: &mut Builder, p: &Plan, s: &Sec) {
     b.sweep("chords", "filter.cutoff", a, n - 1, from, CUT[2]);
 }
 
+/// 型 2 のイントロ (行がアルペジオもパッドも抜く、ドラムだけの入り) を厚くしていく (docs/genres/prog-house.md 24 章): 8 小節目から
+/// パーカッション、32 小節なら 24 小節目からシェイカー。パーカッションが頭から鳴る入り (`DrumsFirst`) は 8 小節目からシェイカー
+fn intro_grow(b: &mut Builder, p: &Plan) {
+    let Some(s) = p.secs.iter().find(|s| s.part == Part::Intro) else {
+        return;
+    };
+    if s.tpl
+        .and_then(|t| t.plays)
+        .is_none_or(|x| x.contains(&Chords))
+    {
+        return;
+    }
+    let add = |b: &mut Builder, t: &str, clip: &str, at: u32| {
+        b.put(t, clip, at, s.end().saturating_sub(at));
+    };
+    if p.intro == IntroKind::DrumsFirst {
+        add(b, "shaker", "shaker", s.at + 8);
+    } else {
+        add(b, "perc", p.kit.perc, s.at + 8);
+        add(b, "shaker", "shaker", s.at + 24);
+    }
+}
+
 /// 最後の山の前のブレイク (ビルドの前のブレイク。`Hooks::arranged`): キック抜きのパッドと鍵盤の主題の下で、プラックのコードを
 /// 閉じた所からヴァースと同じだけ開いていき、ビルド → ドロップへ続けて開く (ユーザーの回答 4 通目では、プラックのフィルタを
 /// ブレイクの前半かヴァースの間に少しずつ開ける。ブレイク全体にかけるのは憶測。docs/genres/prog-house.md 11 章)
 fn arranged(b: &mut Builder, p: &Plan) {
+    intro_grow(b, p);
     for (i, s) in p.secs.iter().enumerate() {
         // 雛形の行がアルペジオを鳴らす型 1 のイントロ (閉じ気味) と型 2 のミニ・ブレイク (ヴァースの続きから開く) に置く
         // (共通のイントロ・ブレイクはアルペジオを置かないので、行の `Arp` が空振りしていた。issue #5)

@@ -1,6 +1,6 @@
 (head) c53072f7438c079e
-arp f2d3f6beed5249df
-bass 8296da1baff05f10
+arp a4eb6d2162556844
+bass 6c27318a0e8c393a
 chime_down e41b4574337c7fd0
 chime_up f57dafd35a88f961
 chords c642743ad0f2ea9e
@@ -11,8 +11,8 @@ echo 7984e2d9662a0130
 fall b50bb4912059e20f
 hat d1d831120bd4154f
 impact 85dfd7696e9e230b
-keys f27528c5de486e54
-keys_pno 790cbeaa8e1e9c1e
+keys e2af56bb7a261185
+keys_pno 88e35d1218aa7ec4
 kick 03ecd475caaa7221
 kick_sc e9a3835da2d868bf
 lead 85d5c913ccf502e4
@@ -22,13 +22,13 @@ lead_click 017b89fc57df622c
 lead_oct acb8abccf718e099
 lead_pluck 18f8fcc4e1a676f6
 lead_wide 169ce30dd083a8dc
-master fd6a407ff5a14c81
+master b067ac0b6d0adbca
 ohat 98aa3368a9211410
 orch 2e97c6e91c775420
 orch_timp 66a06fbe334e9429
 pad f39e09e9524e5b18
 pad2 4a43ff004636d436
-perc 91b7f0f0e38b5ccc
+perc 29bd25cc36849c00
 pizz 3b8e8c7341e657b8
 rev_clap 229fa08dfe385ce5
 rev_crash a7ccfcff1c7df926
@@ -36,7 +36,7 @@ rev_kick 6aeb5c871971cde7
 ride ab8f91f03ab71d14
 riser 82004a4300e8a4c9
 riser_short 275b2959c735413b
-shaker f192e8d32c9396c0
+shaker ef45628ba9311e8a
 snare c6eac482dd744067
 str ca4080404dbb7c84
 sub 60467dd0776f3d49
@@ -45,4 +45,4 @@ uplift 5e7500019d636403
 verb_hall 9d7f49316e5c3722
 verb_lead dddbd623400449bb
 verb_room cc0e55cd7653fd2b
-vox 628b9d50e2e0d7ae
+vox 0c083998f5a585f6
