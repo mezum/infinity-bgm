@@ -92,7 +92,7 @@ pub const DEF: GenreDef = GenreDef {
         reply: 0.9,
         reply_by: &[("chords", 1.0, 120)],
         // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
-        breath: crate::compose::melody::Breath::SOFT,
+        breath: crate::compose::melody::Breath::MIX,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

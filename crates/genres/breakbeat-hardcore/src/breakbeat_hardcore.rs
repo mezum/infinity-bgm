@@ -39,6 +39,18 @@ pub const DEF: GenreDef = GenreDef {
         (Scale::Minor, 0.35),
     ],
     master_volume: 1.15,
+    theme: crate::compose::melody::ThemeDef {
+        // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
+        breath: crate::compose::melody::Breath::SOFT,
+        // ブレイクビーツのキック ([`KICKS`]) は 3 拍目の裏の 16 分 2 つ。1 拍半の弱起はこれを踏む
+        last_beat: [&[3, 3, 6, 6]; 2],
+        style: &crate::compose::melody::Style {
+            // もとからある弱起は 1 拍まで (1 拍半の型は同じキックを抜かす。docs/melody.md 6.29)
+            pickup_lens: &[(2, 0.4), (4, 0.6)],
+            ..*hh::BASE.theme.style
+        },
+        ..hh::BASE.theme
+    },
     // サブベースは 3+3+2 (トレシージョ)・付点 8 分・付点 4 分の長めの音を主に、16 分の裏を混ぜる (ブレイクビーツの下で
     // 低域を長く鳴らす。happy-hardcore の 8 分裏の刻みとの違い。刻みの出典は無い: 推定)
     rhythm: super::RhythmDef {

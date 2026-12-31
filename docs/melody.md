@@ -1875,9 +1875,10 @@ j-core と chiptune は 1 小節の音が多く、どの型も半分ずつに分
 
 ## 6.29 息継ぎを 2 小節の区切りからずらす (2026-12-31)
 
-「2 小節の区切りの直前に必ず息継ぎがあるから、いつも同じ系統に聞こえる」という指摘への対応。12 ジャンル (下の計測の表) と eurobeat
+「2 小節の区切りの直前に必ず息継ぎがあるから、いつも同じ系統に聞こえる」という指摘への対応。13 ジャンル (下の計測の表) と eurobeat
 の主題で、息継ぎの置き方を曲ごとに変える (`melody::rebreathe`、`ThemeDef::breath` = 置き方と重み。
-空なら掛けない)。歌もの型 (synthwave・j-core・happy-hardcore) は A メロ (`vox`) にも掛ける。
+空なら掛けない)。歌もの型 (synthwave・j-core・happy-hardcore) は A メロ (`vox`) にも掛ける
+(breakbeat-hardcore も歌もの型だが、A メロに主旋律が無い)。
 
 ### 原因
 
@@ -1887,7 +1888,8 @@ j-core と chiptune は 1 小節の音が多く、どの型も半分ずつに分
 
 ### 置き方 (`Breath`)
 
-重みは `MIX` と、返しの掛け合いが持ち味の nu-disco・deep-house に使う控えめな `SOFT` の 2 つ。
+重みは `MIX` と、breakbeat-hardcore に使う控えめな `SOFT` の 2 つ (割合は推測)。nu-disco・deep-house は初め `SOFT` で、
+試聴のあと `MIX` にした (2026-12-31。別の楽器が返す句末は `MIX` でも残す)。
 
 | 型 | `MIX` | `SOFT` | 内容 |
 |---|---|---|---|
@@ -1918,7 +1920,8 @@ j-core と chiptune は 1 小節の音が多く、どの型も半分ずつに分
     もとからある弱起 (`plan_pickup`) の `4 2` も、息継ぎを使うジャンルでは `2 4` にする。
   - 4 つ打ちでないキックには最後の拍の刻みを合わせる (`ThemeDef::last_beat`・`verse_last_beat`): euphoric はキックのフィルと同じ
     3 連の 8 分 (4 小節ごとの 2 小節目) と 8 分 (4 小節目)、melodic-dubstep は 8 分 (ハーフタイムのキックは 8 分の裏にも来る)、synthwave の
-    A メロは `2 1 1` (ヴァースのキックは最後の 16 分を踏む)。
+    A メロは `2 1 1` (ヴァースのキックは最後の 16 分を踏む)、breakbeat-hardcore は `1 1 2 2` (ブレイクビーツのキックは 3 拍目の裏の
+    16 分 2 つ)。breakbeat-hardcore は、もとからある弱起も 1 拍まで (`pickup_lens`。1 拍半の型は同じキックを抜かす)。
   - ドロップの変奏の食い (`DropVary::Push`) は、足した音とその着地には掛けない (小節の頭が空いていた)。先取り (6.24) は奇数の
     小節線だけなので、着地 (偶数) とは重ならない。
   - 着地が休みになる所 (転調の準備の遠いコード) へは足さない。拡大するブレイクは、`Land`・`Through` の音も外す。
@@ -1932,6 +1935,18 @@ j-core と chiptune は 1 小節の音が多く、どの型も半分ずつに分
   主旋律が混む小節に置かない。uplifting の広がりの層は 0.3 dB 下げた (音の詰まった主題で主役に近づきすぎる曲があった)。
   3 連の格子のドロップ (euphoric) で頭を 16 分食わせる変奏 (`DropVary::Push`) は、直前の 16 分の弱起を外す (同じ位置に寄って重なる)。
 - 乱数は専用の系列 (`melody-breath`)。`moves` (6.27) を使うジャンル (j-core・happy-hardcore・chiptune・nu-disco) は、リズムが変わると型の選び直しで高さも変わる。
+
+### 掛けないジャンル
+
+どれも推測を含む判断。息継ぎの位置は 60 曲で数えた (hard-techno・peak-time は主題が取れず、数えていない)。
+
+- french-house: ループの上の短いリフで、主役はループ。
+- tech-house: 主役は 2 小節のフックの繰り返し。
+- trap: 2 小節目の終わりは、スタブが答えるための休み。
+- rawstyle・gabber: 短いリフの反復が仕様。
+- psytrance: 同じ高さで回るリフで、2 小節の区切りの空きも 49 % と少ない。
+- peak-time・hard-techno・acid-techno・acid-house・detroit-techno・minimal-techno: 1〜2 小節の繰り返しが様式。
+- big-room・electro-house・future-house・future-bass: 2 小節の区切りの空きがもともと少ない (0〜23 %)。
 
 ### 根拠
 
@@ -1963,14 +1978,17 @@ j-core と chiptune は 1 小節の音が多く、どの型も半分ずつに分
 | happy-hardcore | 7 → 7 | 100 → 61 | 82 → 82 | 9 → 14 | 78 → 47 | 61 → 40 |
 | chiptune | 97 → 25 | 98 → 78 | 64 → 64 | 4 → 6 | 95 → 62 | 45 → 10 |
 | piano-house | 94 → 64 | 98 → 84 | 79 → 75 | 4 → 8 | 37 → 23 | 27 → 16 |
-| nu-disco (`SOFT`) | 98 → 71 | 95 → 92 | 40 → 25 | 6 → 14 | 48 → 37 | 70 → 36 |
-| deep-house (`SOFT`) | 89 → 78 | 99 → 96 | 92 → 94 | 4 → 5 | 8 → 7 | 29 → 24 |
+| nu-disco | 98 → 43 | 95 → 70 | 40 → 25 | 6 → 24 | 48 → 22 | 70 → 15 |
+| deep-house | 89 → 58 | 99 → 94 | 92 → 96 | 4 → 5 | 8 → 5 | 29 → 16 |
+| breakbeat-hardcore (`SOFT`) | 6 → 4 | 98 → 77 | 80 → 80 | 7 → 12 | 78 → 70 | 57 → 37 |
 | eurobeat | 37 → 21 | 71 → 49 | 67 → 67 | 3 → 4 | 73 → 53 | 12 → 7 |
 | 実曲 | 21 | 29 | 42 | 19 | 9 | 13 |
 
 nu-disco・piano-house・deep-house の 8 小節の空きの差は、音数で選ぶドロップが前後で違う曲があり、数える曲が変わるため
-(nu-disco は 4〜5 曲しか数えられない)。同じ曲どうしでは変わらない (テストの数え方で nu-disco 95 → 95、piano-house 87 → 87、deep-house 91 → 91)。
-happy-hardcore は 2 小節ではなく 4 小節ごとに止まっていたので、4 小節の空きが減る。
+(nu-disco は 4〜5 曲しか数えられない)。同じ曲どうしではほとんど変わらない (テストの数え方で nu-disco 95 → 95、piano-house 87 → 87。
+deep-house は 91 → 96 で、数える曲の入れ替わりのほか、8 小節目の終わりの 16 分の先取りが消えた曲が 1 つある)。
+nu-disco・deep-house は、`SOFT` では 2 小節の空きが 71・78 %、一致が 36・24 % だった。
+happy-hardcore・breakbeat-hardcore は 2 小節ではなく 4 小節ごとに止まっていたので、4 小節の空きが減る。
 
 4 小節の空きは実曲よりまだ多い。返す句末を残すことと、`Land`・`Through` が主に 4 小節の途中へ掛かることによる。
 A メロの頭 8 小節 (A メロに主旋律のある曲。synthwave 27・j-core 40・happy-hardcore 60 曲)。「跳躍」は 1 オクターブを超える跳躍のある曲の数、
@@ -2001,6 +2019,9 @@ A メロの頭 8 小節 (A メロに主旋律のある曲。synthwave 27・j-cor
 | nu-disco | 307 → 308 | 13 → 1 | 3 → 0 |
 | deep-house | 186 → 182 | 40 → 0 | 6 → 0 |
 | eurobeat (息継ぎの前 → 後) | 280 → 606 | 10 → 2 | 0 → 0 |
+
+nu-disco・deep-house は `SOFT` のときの値。`MIX` では弱起 550・362、キック抜けは 3・1 か所、着地抜けは 0。
+breakbeat-hardcore は弱起 116 → 207 (掛ける前 → 後)、キック抜け 5 → 0 か所、着地抜け 0 → 0 (`last_beat` を合わせないと 41 か所)。
 
 残りは全部、拍の外のキック (その時だけのフィル)。
 数えるのは `breath_dump` と `scripts/breath.py`、弱起のキックは `lead_dump`。テストは `breath_leaves_two_bar_grid`。
