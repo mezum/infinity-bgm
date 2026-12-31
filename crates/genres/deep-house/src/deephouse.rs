@@ -15,15 +15,15 @@ use super::{
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::parts::deephouse::safe_ninths;
-use crate::compose::sound::{CHORD_STAB_GAIN, STRING_PAD_GAIN, delay, duck, fx, sidechain, synth};
+use crate::compose::sound::{
+    Alt, CHORD_STAB_GAIN, STRING_PAD_GAIN, delay, duck, fx, pick_alt, sidechain, synth,
+};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Follow, Instrument};
-use crate::synth::DrumKind;
-use crate::synth::DrumKit;
-use crate::synth::Preset;
+use crate::synth::{DrumKind, DrumKit, Preset, Wave};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("deep-house"),
@@ -498,18 +498,56 @@ pub fn master_trim(p: &Plan) -> f32 {
     if p.kit.bass == "bass_tech" { 1.08 } else { 1.0 }
 }
 
+/// 曲ごとのベースの中域 (docs/genres/deep-house.md 23 章): 定番・1 オクターブ上の四角波・オルガン風 (3 倍音のサイン)。サブと基音の
+/// 大きさはどれも同じで、違うのは 2 倍音から上だけ。定番のほかは `preset` を外し、カットオフを動かす型 (`sound::uppers`) を掛けない
+const SUB_BASSES: &[Alt] = &[
+    (Preset::DeepSubBass, 0.5, 0.34, |_| {}),
+    (Preset::DeepSubBass, 0.3, 0.323, |s| {
+        s.preset = None;
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.35, 12.0);
+    }),
+    (Preset::DeepSubBass, 0.2, 0.323, |s| {
+        s.preset = None;
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, 0.4, 19.02);
+        s.filter.cutoff *= 2.0;
+    }),
+];
+
+/// [`SUB_BASSES`] のローリング版。定番の saw は 2・3 倍音を持っていて足した音が埋もれる (2 倍音は打ち消し合う) ので、主オシレータを
+/// 三角波にする。三角波の基音は saw の 1.27 倍なので、音量を下げ、サブを上げて揃える
+const ROLL_BASSES: &[Alt] = &[
+    (Preset::DeepRollBass, 0.5, 0.37, |_| {}),
+    (Preset::DeepRollBass, 0.3, 0.29, |s| {
+        s.preset = None;
+        (s.osc, s.sub) = (Wave::Triangle, 0.51);
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.35, 12.0);
+    }),
+    (Preset::DeepRollBass, 0.2, 0.29, |s| {
+        s.preset = None;
+        (s.osc, s.sub) = (Wave::Triangle, 0.51);
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, 0.5, 19.02);
+        s.filter.cutoff *= 1.5;
+    }),
+];
+
 /// ディープハウスの音程のあるパートのトラック
 pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "deephouse-sound");
     let lo = p.lead_oct;
     let beat_ms = 60_000.0 / crate::compose::SOUND_BPM as f32;
 
-    // ベース: テックハウスのローリング (bass_tech) は saw の短いベース、それ以外は丸いサブ寄りのベース (キックの間)
+    // ベース: テックハウスのローリング (bass_tech) は saw の短いベース、それ以外は丸いサブ寄りのベース (キックの間)。
+    // 中域は曲ごと ([`SUB_BASSES`]・[`ROLL_BASSES`])
     let (inst, vol, fx) = if p.kit.bass == "bass_tech" {
         let cut = (280.0 + 60.0 * rng.f()).round() as f32;
+        let (mut inst, vol) = pick_alt(p, "bass", ROLL_BASSES);
+        if let Instrument::Synth(s) = &mut inst {
+            // `deep_roll_bass` の 300 Hz 比
+            s.filter.cutoff = (s.filter.cutoff * cut / 300.0).round();
+        }
         (
-            synth(Preset::DeepRollBass, |s| s.filter.cutoff = cut),
-            0.37,
+            inst,
+            vol,
             vec![
                 fx!(Drive {
                     amount: 1.5,
@@ -525,9 +563,10 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             ],
         )
     } else {
+        let (inst, vol) = pick_alt(p, "bass", SUB_BASSES);
         (
-            synth(Preset::DeepSubBass, |_| {}),
-            0.34,
+            inst,
+            vol,
             vec![
                 fx!(Eq {
                     hp: 32.0,

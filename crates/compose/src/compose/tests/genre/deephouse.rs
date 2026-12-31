@@ -1,6 +1,7 @@
 //! deephouse 専用のテスト (tests/sound.rs から移した) と、共通のテストが読む基準 (`LIMITS`)
 
 use super::super::common::*;
+use super::super::song::{lowpass, rms_db};
 use super::super::sound::*;
 use super::Limits;
 use crate::compose::*;
@@ -430,4 +431,61 @@ fn deep_house_answers() {
         bad.push(format!("旋法 {scales:?}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// 曲ごとのベース (docs/genres/deep-house.md 23 章): 200 曲で定番・四角波・オルガン風が狙いの割合 ±1 割、候補を替えても
+/// ほかのトラックは変わらない。同じフレーズのソロの 120 Hz より下の大きさは定番と ±1 dB で、どれもモノラル (サブ寄り・ローリングの両方)
+#[test]
+fn deephouse_bass_mid_varies() {
+    use crate::compose::internals::sound::TIMBRE_FORCE;
+    use crate::score::Instrument;
+    use crate::synth::Wave;
+    let bass = |s: &Score| s.tracks.iter().position(|t| t.name == "bass").unwrap();
+    let mut n = [0f64; 3];
+    for seed in 1..=200 {
+        let s = generate(Genre::DeepHouse, seed, &Options::default());
+        let Instrument::Synth(x) = &s.tracks[bass(&s)].inst else {
+            panic!("ベースがシンセでない")
+        };
+        let k = match (x.preset, x.osc2) {
+            (Some(_), _) => 0,
+            (None, Wave::Square) => 1,
+            _ => 2,
+        };
+        n[k] += 1.0 / 200.0;
+    }
+    println!("定番・四角波・オルガン風: {n:.2?}");
+    for (x, want) in n.iter().zip([0.5, 0.3, 0.2]) {
+        assert!((x - want).abs() <= 0.1, "割合 {n:.2?}");
+    }
+    let mut kinds = std::collections::BTreeSet::new();
+    for seed in 1..=12 {
+        let p = plan_for(Genre::DeepHouse.def(), seed, &Options::default());
+        let roll = p.kit.bass == "bass_tech";
+        kinds.insert(roll);
+        let forced = [0, 1, 2].map(|k| {
+            TIMBRE_FORCE.set(Some(("bass".into(), k)));
+            let mut s = generate_draft(Genre::DeepHouse, seed, &Options::default());
+            TIMBRE_FORCE.set(None);
+            let &(_, text, follow, oct) = TIMBRE_PARTS.iter().find(|p| p.0 == "bass").unwrap();
+            let pcm = solo_pcm(&s, "bass", text, follow, oct).unwrap();
+            assert!(
+                pcm.chunks(2).all(|f| f[0] == f[1]),
+                "seed {seed} 候補 {k}: モノラルでない"
+            );
+            let mono: Vec<f32> = pcm.chunks(2).map(|f| f[0]).collect();
+            s.tracks.remove(bass(&s));
+            (s.tracks, rms_db(&lowpass(&mono, 120.0)))
+        });
+        for (k, x) in forced.iter().enumerate() {
+            let d = x.1 - forced[0].1;
+            println!("seed {seed} ローリング {roll} 候補 {k}: 120 Hz より下 {d:+.2} dB");
+            assert!(
+                x.0 == forced[0].0,
+                "seed {seed} 候補 {k}: ほかのトラックが変わる"
+            );
+            assert!(d.abs() <= 1.0, "seed {seed} 候補 {k}: 低域 {d:+.2} dB");
+        }
+    }
+    assert_eq!(kinds.len(), 2, "片方の種類しか測っていない");
 }
