@@ -21,7 +21,6 @@ const KNOWN_OFF: &[(&str, &str, &str)] = &[
     ("synthwave", "bass", "SynthSawBass"),
     ("french-house", "bass", "SynthBass"),
     ("french-house", "lead", "HouseOrgan"),
-    ("tech-house", "bass", "TechnoBass"),
     ("eurobeat", "bass", "FmBass"),
     ("uplifting", "bass", "UpliftPluckBass"),
     ("uplifting", "lead", "UpliftPluckLead"),

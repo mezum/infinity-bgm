@@ -1,6 +1,6 @@
 (head) 85a6c325b5e3aea3
 arp b8b01e82aaca5a63
-bass 5103a8427897b06a
+bass 58d633471d2543c2
 chords dbad2db9a7aec0d0
 clap 9f0e6fd4f6747279
 crash 538bf0b20f174bac

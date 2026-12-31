@@ -16,13 +16,13 @@ use super::{
 use crate::compose::backing::turn_riff;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::sound::step::{StepDef, StepPart};
-use crate::compose::sound::{delay, duck, fx, sidechain, synth};
+use crate::compose::sound::{Alt, delay, duck, fx, pick_alt, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Draft, Follow, Instrument, Placement, Pos};
-use crate::synth::{DrumKind, DrumKit, ModSrc, Preset};
+use crate::synth::{DrumKind, DrumKit, ModDst, ModRoute, ModSrc, Preset, Wave};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("minimal-techno"),
@@ -447,6 +447,31 @@ const MINIMAL_MOTIONS: &[(crate::compose::melody::Motion, f64)] = &[
     (crate::compose::melody::Motion::Common, 0.25),
 ];
 
+/// 曲ごとのベースの中域 (docs/genres/minimal-techno.md 20 章): 定番の saw・三角波 + 1 オクターブ上の四角波・FM の打音。サブと基音の大きさは
+/// どれも同じで、違うのは 2 倍音から上だけ。定番のほかは `preset` を外し、波形を上書きする型 (`sound::uppers`) を掛けない
+const BASSES: &[Alt] = &[
+    (Preset::TechnoBass, 0.5, 0.395, |_| {}),
+    // 三角波の基音は saw の 1.27 倍なので、音量を下げ、サブを上げて揃える
+    (Preset::TechnoBass, 0.3, 0.31, |s| {
+        s.preset = None;
+        (s.osc, s.sub) = (Wave::Triangle, 0.7);
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.35, 12.0);
+        s.filter.cutoff *= 1.3;
+    }),
+    // 変調の比が 2 なら奇数倍音だけで、この深さの範囲では基音の大きさがほぼ変わらない (J0 + J1)
+    (Preset::TechnoBass, 0.2, 0.23, |s| {
+        s.preset = None;
+        (s.osc, s.fm_ratio, s.fm_index, s.sub) = (Wave::Fm, 2.0, 0.5, 0.95);
+        s.env2.decay = 0.1;
+        s.mods.push(ModRoute {
+            src: ModSrc::Env2,
+            dst: ModDst::Fm,
+            depth: 1.3,
+        });
+        s.filter.cutoff *= 2.0;
+    }),
+];
+
 /// ミニマルテクノの音程のあるパートのトラック
 pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     for &(name, text) in STABS
@@ -464,15 +489,18 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     // ディレイ: 付点 8 分が主 (リズムに使う)、時々 8 分
     let dt = *rng.pick(&[0.75, 0.75, 0.5]);
 
-    // ベース: サブに近い短いベース (saw + サブを低く切る)。浅めのサイドチェイン
+    // ベース: サブに近い短いベース (低く切る)。中域は曲ごと ([`BASSES`])。浅めのサイドチェイン
     let bass_cut = (190.0 + 70.0 * rng.f()).round() as f32;
+    let (mut bass, bass_vol) = pick_alt(p, "bass", BASSES);
+    if let Instrument::Synth(s) = &mut bass {
+        // `techno_bass` の 260 Hz 比
+        s.filter.cutoff = (s.filter.cutoff * bass_cut / 260.0).round();
+        (s.decay, s.sustain, s.release) = (0.18, 0.2, 0.06);
+    }
     b.track(
         "bass",
-        synth(Preset::TechnoBass, |s| {
-            s.filter.cutoff = bass_cut;
-            (s.decay, s.sustain, s.release) = (0.18, 0.2, 0.06);
-        }),
-        0.395,
+        bass,
+        bass_vol,
         0.0,
         vec![
             fx!(Eq {

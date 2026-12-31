@@ -13,13 +13,13 @@ use super::{
 };
 use crate::compose::backing::turn_riff;
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
-use crate::compose::sound::{delay, duck, fx, gain_bars, sidechain, synth};
+use crate::compose::sound::{Alt, delay, duck, fx, gain_bars, pick_alt, sidechain, synth};
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
 use crate::fx::FxSpec;
 use crate::score::Scale::{self, *};
 use crate::score::{Follow, Instrument, Placement, Pos};
-use crate::synth::{DrumKind, DrumKit, Preset};
+use crate::synth::{DrumKind, DrumKit, Preset, Wave};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("tech-house"),
@@ -429,6 +429,24 @@ const STABS: &[(&str, &str)] = &[
 /// 追加の音色の音量の倍率 (peaktime.rs と同じ: ソロの RMS を元の音色に揃える)
 const PERC_STAB_GAIN: f32 = crate::compose::sound::PERC_STAB_GAIN;
 
+/// 曲ごとのベースの中域 (docs/genres/tech-house.md 17 章): 定番の saw・四角波・三角波 + 1 オクターブ上の四角波。サブと基音の大きさは
+/// どれも同じで、違うのは 2 倍音から上だけ。定番のほかは `preset` を外し、カットオフを動かす型 (`sound::uppers`) を掛けない
+const BASSES: &[Alt] = &[
+    (Preset::DeepRollBass, 0.5, 0.37, |_| {}),
+    // 四角波の基音は saw の 2 倍なので、音量を半分、サブを 2 倍に
+    (Preset::DeepRollBass, 0.3, 0.205, |s| {
+        s.preset = None;
+        (s.osc, s.sub) = (Wave::Pulse, 0.8);
+    }),
+    // 三角波の基音は saw の 1.27 倍。saw のまま足すと 2 倍音が打ち消し合う
+    (Preset::DeepRollBass, 0.2, 0.295, |s| {
+        s.preset = None;
+        (s.osc, s.sub) = (Wave::Triangle, 0.51);
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.35, 12.0);
+        s.filter.cutoff *= 1.3;
+    }),
+];
+
 /// テックハウスの音程のあるパートのトラック
 pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     for &(name, text) in STABS {
@@ -439,18 +457,14 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let beat_ms = 60_000.0 / crate::compose::SOUND_BPM as f32;
     let dt = *rng.pick(&[0.75, 0.75, 0.5]);
 
-    // ベース: 短い saw のローリング (ディープハウスの bass_tech と同じ作り) / テクノの saw + サブ。キックと同じ拍に
+    // ベース: 短いローリング (ディープハウスの bass_tech と同じ作り)。中域は曲ごと ([`BASSES`])。キックと同じ拍に
     // 音があるので深めのサイドチェイン
     let cut = (260.0 + 80.0 * rng.f()).round() as f32;
-    let (inst, vol) = crate::compose::sound::pick_timbre(
-        &mut Rng::new(p.seed, "preset:tech-house:bass"),
-        "bass",
-        &[
-            (synth(Preset::DeepRollBass, |s| s.filter.cutoff = cut), 0.37),
-            (synth(Preset::TechnoBass, |s| s.filter.cutoff = cut), 0.31),
-        ],
-    )
-    .clone();
+    let (mut inst, vol) = pick_alt(p, "bass", BASSES);
+    if let Instrument::Synth(s) = &mut inst {
+        // `deep_roll_bass` の 300 Hz 比
+        s.filter.cutoff = (s.filter.cutoff * cut / 300.0).round();
+    }
     b.track(
         "bass",
         inst,
