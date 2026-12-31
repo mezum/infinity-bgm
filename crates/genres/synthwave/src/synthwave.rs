@@ -146,6 +146,9 @@ const SONG: GenreDef = GenreDef {
         breath: crate::compose::melody::Breath::MIX,
         // ヴァースのキック (`sw_kick`) は最後の 16 分を踏む
         verse_last_beat: [&[6, 3, 3]; 2],
+        // 区切りの前と最後の山で、高い方へ最大 1 オクターブ広げる (割合は推測。docs/melody.md 6.30)
+        lift_edge: 0.6,
+        lift_peak: 0.9,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {

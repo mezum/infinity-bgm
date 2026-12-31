@@ -26,6 +26,7 @@ pub mod grid;
 pub mod harmony;
 pub mod inversion;
 pub mod leak;
+pub mod lift;
 pub mod melody;
 pub mod parts;
 mod plan;
@@ -432,7 +433,11 @@ fn lines(mut plan: Plan, mixed: u64) -> Lines {
     // メロディを先に作り、ドロップの最高音の小節に編曲の山 (レイヤー・クラッシュ・フィル) を合わせる
     let mut mel = compose_melody(&plan, &harm, &mut Rng::new(mixed, "melody"));
     plan.climbed = climb_last_drop(&plan, &harm, &mut mel);
+    if !plan.climbed {
+        lift::peak(&plan, &harm, &mut mel);
+    }
     lift_last_drop(&plan, &harm, &mut mel);
+    lift::edges(&plan, &harm, &mut mel);
     // 場所で決めた sus の間にメロディが 3 度を鳴らすなら、その sus をやめる (作り直した和声で頂点の sus を選ぶ)
     let harm = if unsus_clashes(&mut plan, &harm, &mel) {
         Harm::new(plan.scale, &plan.chords)
@@ -1398,7 +1403,7 @@ pub mod internals {
         plan_for,
     };
     pub use super::{
-        backing, chord_turn, ending, fingerprint, form, grid, harmony, melody, parts, rhythm,
+        backing, chord_turn, ending, fingerprint, form, grid, harmony, lift, melody, parts, rhythm,
         sound, stats, title, transition,
     };
 }

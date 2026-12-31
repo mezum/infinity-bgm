@@ -389,6 +389,11 @@ pub struct ThemeDef {
     pub last_beat: [&'static [i32]; 2],
     /// 歌もの型の A メロの `last_beat`
     pub verse_last_beat: [&'static [i32]; 2],
+    /// セクションの終わりの 1〜2 小節で、主旋律が高い方へ上がって次へつなぐ確率 (区切りごと。[`super::lift::edges`])。0 は掛けない
+    pub lift_edge: f64,
+    /// 最後のドロップの最後の 8 小節で、主旋律が最大 1 オクターブ上の頂点へ向かって上がる確率 (曲ごと。[`super::lift::peak`])。
+    /// 0 は掛けない
+    pub lift_peak: f64,
 }
 
 impl ThemeDef {
@@ -428,6 +433,8 @@ impl ThemeDef {
         dense: false,
         last_beat: [&[]; 2],
         verse_last_beat: [&[]; 2],
+        lift_edge: 0.0,
+        lift_peak: 0.0,
     };
 }
 
