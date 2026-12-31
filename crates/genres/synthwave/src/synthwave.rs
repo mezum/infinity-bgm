@@ -1125,12 +1125,10 @@ const PATTERNS: &[(&str, &str)] = &[
     ("fill_sw_tom", ".:2 8:16 8 5 5 3 3 1 1@115"),
 ];
 
-/// ベースを軽く歪ませる (`Hooks::finish`)。主旋律は素の音に倍音が多く、歪ませても変わらなかったので掛けない。
-/// 落ちサビの主題を DX 風のエレピが弾く曲の 4 割 (推測) は、そこを物理モデルのピアノで弾く (docs/genres/synthwave.md 24 章)。
+/// 落ちサビの主題を DX 風のエレピが弾く曲の 4 割 (推測) は、そこを物理モデルのピアノで弾く (`Hooks::finish`。docs/genres/synthwave.md 24 章)。
 /// 倍率はエレピより 1 dB 小さくなる値 (エレピのままだと、落ちサビがサビとほとんど同じ大きさ)
 fn finish(s: &mut crate::score::Draft, p: &Plan) {
     crate::compose::parts::piano::move_breaks(s, p, 0.4, 1.7);
-    crate::compose::sound::saturate::bass(s, 12.0, 0.96);
 }
 
 /// シンセウェーブ: コーラスのパッドとアルペジオ (フィルタを開いていく) を敷く (`Hooks::verse`)
