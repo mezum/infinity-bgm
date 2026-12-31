@@ -293,6 +293,10 @@ fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
         }
     }
     retune(b, "keys", |s| s.voices = 7);
+    // ブレイクの鍵盤がグランドピアノの曲の 5 割は物理モデルのピアノ (割合は推測。M1 風のピアノの曲は替えない。docs/physical_piano.md 1.2)
+    if crate::compose::sound::track_preset(b, "keys") == Some(Preset::GrandPiano) {
+        crate::compose::parts::piano::swap(b, p, "keys", 0.5, 1.03);
+    }
     retune(b, "lead2", |s| s.filter.cutoff = 3200.0);
     retune(b, "vox", |s| adsr(s, 0.09, 0.6, 0.85, 0.5));
     for &(name, text) in KICKS {

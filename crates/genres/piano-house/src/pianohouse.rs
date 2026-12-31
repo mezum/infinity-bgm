@@ -428,9 +428,10 @@ const BASS_GAIN: &[(Preset, f32)] = &[(Preset::HouseFmBass, 1.6), (Preset::Acid,
 
 /// 曲ごとに選ばれる音色 (サブベースの有無・ベース・パッド) で変わる曲の大きさとモノラル化の落ち込みを揃える
 /// (`Hooks::finish`)。どれもトラックの音量 (と音量のオートメーション) の倍率で、音色・フレーズは変えない。
-/// 先にミニ・ブレイクをピアノに移す ([`solo_piano`])
+/// 先にミニ・ブレイクとヴァースをピアノに移す ([`solo_piano`]・[`verse_piano`])
 fn finish(s: &mut Draft, p: &Plan) {
     solo_piano(s, p);
+    verse_piano(s, p);
     let preset = |s: &Draft, name: &str| {
         s.tracks
             .iter()
@@ -530,7 +531,7 @@ fn soften_breaks(b: &mut Builder, p: &Plan) {
 }
 
 /// ミニ・ブレイクを物理モデルのピアノで弾く曲の割合 (推測。和音がリリースカットの曲は全部)
-const SOLO_PIANO: f64 = 0.5;
+const SOLO_PIANO: f64 = 0.8;
 
 /// ミニ・ブレイク (雛形の「ピアノソロ」) の主旋律と和音を、普通に伸びる物理モデルのピアノ (`keys`・`pno`) に移す
 /// (docs/genres/piano-house.md 18 章)。音符は変えない。和音がリリースカットの曲は全部移し (ユーザーの決定)、縮めた音の長さも戻す。ピアノ・ブレイクは、ドロップと同じ
@@ -590,6 +591,31 @@ fn solo_piano(s: &mut Draft, p: &Plan) {
             clips,
         });
     }
+}
+
+/// ヴァースの和音を物理モデルのピアノで弾く曲の割合 (推測)
+const VERSE_PIANO: f64 = 0.7;
+
+/// ヴァースの和音 (エレピ `ep` か、スタブ・オルガン・グランドピアノの `chords`) を物理モデルのピアノ (`ep_pno`) に移す
+/// (docs/genres/piano-house.md 20 章)。音符は変えない。リリースカットと M1 風のピアノの曲は持ち味なので替えない。ドロップは M1 風のリフのまま。
+/// 倍率は元の音色と同じラウドネスになる値
+fn verse_piano(s: &mut Draft, p: &Plan) {
+    let ep = s.tracks.iter().any(|t| t.name == "ep");
+    let from = if ep { "ep" } else { "chords" };
+    let Some(t) = s.tracks.iter().find(|t| t.name == from) else {
+        return;
+    };
+    let gain = match &t.inst {
+        Instrument::Synth(x) if t.fx.iter().all(|f| f.name() != "ott") => match x.preset {
+            Some(Preset::Rhodes) => 1.11,
+            Some(Preset::HouseStab) => 0.47,
+            Some(Preset::HouseOrgan) => 1.13,
+            Some(Preset::GrandPiano) => 1.0,
+            _ => return,
+        },
+        _ => return,
+    };
+    piano::move_part(s, p, (from, "ep_pno"), Part::Verse, VERSE_PIANO, gain);
 }
 
 /// ピアノ・ブレイクのストライド (左手の低音はベースのトラック。伴奏の段で置くので、ビルドの編曲の時には見えない) で終わった後の

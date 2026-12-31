@@ -7,12 +7,12 @@ chords f3b128dcfe0817bc
 clap 66cbf401a26f82e8
 crash 0e14c1a2d4011554
 downlift 57eb8fe92a14c8e7
-echo 7c8ff6eeea4df494
+echo 7984e2d9662a0130
 fall b50bb4912059e20f
 hat d1d831120bd4154f
 impact 85dfd7696e9e230b
-keys df0e9f5c24fdf82f
-keys_pno 87e6620e97da912a
+keys f27528c5de486e54
+keys_pno 1dc6b100d6ba531e
 kick 03ecd475caaa7221
 kick_sc e9a3835da2d868bf
 lead 2aa90c1f744dbedb
@@ -22,7 +22,7 @@ lead_click 40146832882d68d5
 lead_oct 36b6b442d9e30de7
 lead_pluck 34d41a59723c8c97
 lead_wide ca95671563a5572f
-master 9c0d1013060977c0
+master fd6a407ff5a14c81
 ohat 98aa3368a9211410
 orch 2e97c6e91c775420
 orch_timp 66a06fbe334e9429
@@ -43,6 +43,6 @@ sub 60467dd0776f3d49
 subdrop 0f4f5b99712d7800
 uplift 5e7500019d636403
 verb_hall 9d7f49316e5c3722
-verb_lead c8bfb7e1f868820f
-verb_room ae95447248d9fcfe
+verb_lead dddbd623400449bb
+verb_room cc0e55cd7653fd2b
 vox 75b39322de668a19

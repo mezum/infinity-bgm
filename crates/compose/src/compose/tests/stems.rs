@@ -20,8 +20,8 @@ pub(super) const BAL_EDGES: [f64; 4] = [200.0, 500.0, 1000.0, 5000.0];
 
 /// 伴奏 (ドラム・ベース・変わり目の FX を除く上物。主役になったトラックは除いて数える)
 pub(super) const ACCOMP: &[&str] = &[
-    "lead", "keys", "keys_pno", "vox", "arp", "pizz", "chords", "ep", "str", "pno", "gtr", "gtr2",
-    "pad", "pad2", "pulse2",
+    "lead", "keys", "keys_pno", "vox", "arp", "pizz", "chords", "ep", "ep_pno", "str", "pno",
+    "gtr", "gtr2", "pad", "pad2", "pulse2",
     // melodic-dubstep のドロップのスーパーソーの壁 (docs/genres/melodic-dubstep.md 2.2)
     "wall",
 ];

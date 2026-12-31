@@ -927,8 +927,11 @@ fn build(b: &mut Builder, p: &Plan, s: &Sec) {
     b.put("arp", p.kit.arp, s.end() - 1, 1);
 }
 
-/// 譜面にした後 (`Hooks::finish`): 変わり目の合いの手の一部を 16 分の歯抜けで刻む (docs/sound_design.md「合いの手の刻み」)
+/// 譜面にした後 (`Hooks::finish`): 変わり目の合いの手の一部を 16 分の歯抜けで刻む (docs/sound_design.md「合いの手の刻み」)。
+/// ブレイクの主題をエレピが弾く曲の 5 割 (推測) は、そこを物理モデルのピアノで弾く (docs/genres/nu-disco.md 19 章)。
+/// 大きさはエレピと揃っていた (倍率 1)
 fn finish(s: &mut crate::score::Draft, p: &Plan) {
+    crate::compose::parts::piano::move_breaks(s, p, 0.5, 1.0);
     crate::compose::parts::orch_chop::vary(s, p, ORCH_CHOP);
     crate::compose::parts::orch_chop::choke(s);
 }

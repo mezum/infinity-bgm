@@ -12,7 +12,7 @@ use ibgm_sdk::Value;
 /// 主役の候補 (この順に、最初のドロップ相当で鳴るトラックを主旋律とみなす)
 pub const MAIN_ORDER: &[&str] = &[
     "lead", "riff", "lead_alt", "keys", "keys_pno", "vox", "sax", "arp", "pizz", "chords", "ep",
-    "str", "pno", "gtr", "pad", "pad2",
+    "ep_pno", "str", "pno", "gtr", "pad", "pad2",
 ];
 /// 主旋律の層 (`sound::lead_layers`。ドロップ / サビの lead と同じ音符)
 pub const LEAD_LAYERS: &[&str] = &[

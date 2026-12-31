@@ -1,7 +1,8 @@
 //! 物理モデルのピアノ (音源プラグイン `piano`。docs/physical_piano.md) の音色と、曲ごとの差し替え。
-//! 使うジャンル: 静かなブレイクの鍵盤に euphoric・rawstyle・gabber・big-room・j-core・uplifting・happy-hardcore、
+//! 使うジャンル: 静かなブレイクの鍵盤に euphoric・rawstyle・gabber・big-room・j-core・uplifting・happy-hardcore・breakbeat-hardcore、
 //! ブレイクのアルペジオに melodic-dubstep、鍵盤の全部とドロップの和音の重ねに future-bass、
-//! ミニ・ブレイクの主旋律と和音に piano-house、エレピなどの曲のブレイクだけに uk-hardcore・prog-house・uplifting・melodic-dubstep ([`move_breaks`]) (割合と音量の倍率は各ジャンルのファイル)
+//! ミニ・ブレイクの主旋律と和音、ヴァースの和音に piano-house、エレピなどの曲のブレイクだけに uk-hardcore・prog-house・uplifting・
+//! melodic-dubstep・synthwave・nu-disco・french-house・deep-house ([`move_part`]) (割合と音量の倍率は各ジャンルのファイル)
 
 use crate::compose::sound::timbre;
 use crate::compose::{Builder, Draft, Part, Plan, Rng, stats};
@@ -163,15 +164,27 @@ pub fn swap(b: &mut Builder, p: &Plan, track: &str, share: f64, gain: f32) {
     t.volume *= gain;
 }
 
-/// `keys` のブレイクの音符だけを、`share` の曲で物理モデルのピアノ (トラック `keys_pno`) に移す。ビルドの刻みなどは元の音色のまま。
-/// `Hooks::finish` から呼ぶ (強弱の揺らぎを付けた後なので、ほかのトラックは変わらない)。エフェクト・パンは `keys` の写しで、
-/// 音量に `gain` を掛ける。トラックは最後に足す (ほかの音源の乱数の種を動かさない)
+/// `keys` のブレイクの音符だけを物理モデルのピアノに移す ([`move_part`])
 pub fn move_breaks(s: &mut Draft, p: &Plan, share: f64, gain: f32) {
-    let Some(t) = s.tracks.iter_mut().find(|t| t.name == "keys") else {
+    move_part(s, p, ("keys", "keys_pno"), Part::Break, share, gain);
+}
+
+/// トラック `from` の `part` の音符だけを、`share` の曲で物理モデルのピアノ (トラック `to`) に移す。ビルドの刻みなどは元の音色のまま。
+/// `Hooks::finish` から呼ぶ (強弱の揺らぎを付けた後なので、ほかのトラックは変わらない)。エフェクト・パンは `from` の写し
+/// (エレピの持ち味のトレモロ・フェイザーは外す) で、音量に `gain` を掛ける。トラックは最後に足す (ほかの音源の乱数の種を動かさない)
+pub fn move_part(
+    s: &mut Draft,
+    p: &Plan,
+    (from, to): (&str, &str),
+    part: Part,
+    share: f64,
+    gain: f32,
+) {
+    let Some(t) = s.tracks.iter_mut().find(|t| t.name == from) else {
         return;
     };
-    let brk = |bar: u32| {
-        let mut secs = p.secs.iter().filter(|x| x.part == Part::Break);
+    let inside = |bar: u32| {
+        let mut secs = p.secs.iter().filter(|x| x.part == part);
         secs.any(|x| (x.at..x.end()).contains(&bar))
     };
     if !chosen(p, "keys", share) {
@@ -180,13 +193,18 @@ pub fn move_breaks(s: &mut Draft, p: &Plan, share: f64, gain: f32) {
     let mut pno = t.clone();
     pno.clips = t
         .clips
-        .extract_if(.., |c| c.param.is_none() && brk(c.at.bar))
+        .extract_if(.., |c| c.param.is_none() && inside(c.at.bar))
         .collect();
     if pno.clips.is_empty() {
         return;
     }
     // トラックとエフェクトのオートメーションは両方に (音源のパラメータは元の音色だけ)
-    let lane = |x: &str| ["volume", "pan", "input"].contains(&x) || x.starts_with("fx.");
+    let wobble = |x: &str| ["tremolo", "phaser"].iter().any(|n| x.starts_with(n));
+    pno.fx.retain(|f| !wobble(f.name()));
+    let lane = |x: &str| {
+        let fx = x.strip_prefix("fx.").is_some_and(|x| !wobble(x));
+        fx || ["volume", "pan", "input"].contains(&x)
+    };
     let lanes = t.clips.iter();
     let lanes = lanes.filter(|c| c.param.as_deref().is_some_and(lane));
     for mut c in lanes.cloned() {
@@ -201,7 +219,7 @@ pub fn move_breaks(s: &mut Draft, p: &Plan, share: f64, gain: f32) {
         }
         pno.clips.push(c);
     }
-    pno.name = "keys_pno".into();
+    pno.name = to.into();
     pno.inst = physical_piano();
     pno.volume *= gain;
     s.tracks.push(pno);

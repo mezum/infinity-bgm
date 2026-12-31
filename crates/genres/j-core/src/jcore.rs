@@ -457,7 +457,7 @@ pub const KEYS: &[Cand] = &[
 /// [`KEYS`] の `piano_bright` と、その次の物理モデルのピアノの番号
 const BRIGHT: usize = 2;
 /// `piano_bright` の曲のうち物理モデルのピアノにする割合 (推測。docs/physical_piano.md 1.2)
-const PHYSICAL: f64 = 0.5;
+const PHYSICAL: f64 = 0.8;
 
 /// 明るいピアノ (M1 風のハウスピアノ。FM のアタックが強く、すぐ減衰する)
 pub fn piano_house() -> Instrument {

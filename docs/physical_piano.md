@@ -29,23 +29,32 @@ cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.
 
 ### 1.2 使う所
 
-静かなブレイクの鍵盤・ピアノソロと、future-bass (2026-12-29)。2026-12-30 から、普通に伸びる所はペダルを踏み、煌びやかな音色 (`bright`) で弾く (5.4)。割合は future-bass (ユーザーの決定) のほかは**推測**で、聴いて決めた値ではない。
+静かなブレイクの鍵盤・ピアノソロと、future-bass (2026-12-29)。2026-12-30 から、普通に伸びる所はペダルを踏み、煌びやかな音色 (`bright`) で弾く (5.4)。
+2026-12-31 に使う所を広げた (ユーザーの決定: 今のジャンルは 7〜9 割の曲に、ほかのジャンルのブレイクと piano-house のヴァースにも)。割合は future-bass (ユーザーの決定) のほかは**推測**で、聴いて決めた値ではない。
+括弧は 2026-12-30 までの割合。
 
 | ジャンル | トラック | 元の音色 | 物理モデルにする割合 |
 |---|---|---|---|
-| euphoric・rawstyle・gabber | `keys` | `grand_piano` (全曲) | 7 割 |
-| big-room | `keys` | `grand_piano` の曲 | そのうち 7 割 |
-| j-core | `keys`・`keys_arp` | 明るい `grand_piano` の曲 (M1 風のピアノの曲は替えない) | そのうち 5 割 |
-| melodic-dubstep | `arp` | `grand_piano` の曲 | そのうち 5 割 |
-| melodic-dubstep | `keys_pno` (足したトラック) | ブレイクの主題 (`dub_keys`・`dub_bell_keys`)。アルペジオが物理モデルの曲は除く | そのうち 4 割。ブレイクだけ |
-| uplifting | `keys` | `soft_piano` の曲 | そのうち 5 割 |
-| uplifting | `keys_pno` (足したトラック) | ブレイクの主題が `fm_epiano` の曲 | そのうち 4 割。ブレイクだけ |
-| happy-hardcore | `keys` | `grand_piano` の曲 | そのうち 5 割 |
+| euphoric | `keys` | `grand_piano` (全曲) | 9 割 (7)。長い旋律のブレイクが見せ場 |
+| rawstyle・gabber | `keys` | `grand_piano` (全曲) | 8 割 (7)。暗く短い主題なので、くぐもった元の音も残す |
+| big-room | `keys` | `grand_piano` の曲 | そのうち 8 割 (7) |
+| j-core | `keys`・`keys_arp` | 明るい `grand_piano` の曲 (M1 風のピアノの曲は替えない) | そのうち 8 割 (5) |
+| melodic-dubstep | `arp` | `grand_piano` の曲 | そのうち 7 割 (5)。増やすほど、次の行の主題のピアノが減るので控えめに |
+| melodic-dubstep | `keys_pno` (足したトラック) | ブレイクの主題 (`dub_keys`・`dub_bell_keys`)。アルペジオが物理モデルの曲は除く | そのうち 7 割 (4)。ブレイクだけ |
+| uplifting | `keys` | `soft_piano` の曲 | そのうち 8 割 (5) |
+| uplifting | `keys_pno` (足したトラック) | ブレイクの主題が `fm_epiano` の曲 | そのうち 7 割 (4)。ブレイクだけ |
+| happy-hardcore | `keys` | `grand_piano` の曲 (M1 風のピアノの曲は替えない) | そのうち 8 割 (5) |
+| breakbeat-hardcore | `keys` | 同上 | そのうち 5 割 (新) |
 | future-bass | `keys` | FM の鍵盤・`deep_keys`・`soft_piano` | 全曲 (ビルドのロールの、32 分に詰まった所だけリリースを切る) |
 | future-bass | `pno` (足したトラック) | — | 5 割。ドロップの和音に、リリースを切って薄く重ねる |
-| piano-house | `keys`・`pno` (足したトラック) | ミニ・ブレイクの主旋律と和音 (音色は問わない) | 和音がリリースカットの曲は全部 (ユーザーの決定)、ほかの曲は 5 割 |
-| uk-hardcore | `keys_pno` (足したトラック) | ブレイクの主題が FM のピアノ (`fm_epiano`・`fm_bell`) の曲 | そのうち 5 割。ブレイクだけ |
-| prog-house | `keys_pno` (足したトラック) | ブレイクの主題 (`rhodes`) | 3 割。ブレイクだけ |
+| piano-house | `keys`・`pno` (足したトラック) | ミニ・ブレイクの主旋律と和音 (音色は問わない) | 和音がリリースカットの曲は全部 (ユーザーの決定)、ほかの曲は 8 割 (5) |
+| piano-house | `ep_pno` (足したトラック) | ヴァースの和音 (エレピ・スタブ・オルガン・グランドピアノ)。リリースカットと M1 風の曲は替えない | そのうち 7 割 (新)。ヴァースだけ |
+| uk-hardcore | `keys_pno` (足したトラック) | ブレイクの主題が FM のピアノ (`fm_epiano`・`fm_bell`) の曲 | そのうち 8 割 (5)。ブレイクだけ |
+| prog-house | `keys_pno` (足したトラック) | ブレイクの主題 (`rhodes`) | 7 割 (3)。ブレイクだけ |
+| nu-disco | `keys_pno` (足したトラック) | ブレイクの主題 (`disco_keys`) | そのうち 5 割 (新)。ブレイクだけ |
+| synthwave | `keys_pno` (足したトラック) | 落ちサビの主題 (`synth_keys`)。サックスが弾く曲は替えない | そのうち 4 割 (新)。ブレイクだけ |
+| french-house | `keys_pno` (足したトラック) | ブレイクの主題 (`synth_keys`) | 3 割 (新)。ブレイクだけ |
+| deep-house | `keys_pno` (足したトラック) | ブレイクの主題がエレピ (`deep_keys`・`rhodes`・`wurli`) の曲 | そのうち 3 割 (新)。ブレイクだけ。エレピがこのジャンルの顔なので少なめに |
 
 - future-bass の作りは [genres/future-bass.md](genres/future-bass.md) 29 章。リリースは音源の `damper` で切る (`parts::piano::CUT` = 200 /s。既定の 40 では音は前と 1 ビットも変わらない)。
   切ると弦だけでなく響板も同じ速さで止める (響板が残ると、切った後も低い余韻が続く)。指数の減衰なので切れ際に段差が無い (検査 `damper_cuts_without_click`)。
@@ -54,9 +63,21 @@ cargo run --release -p infinity-bgm-cli -- render examples/piano/physical_piano.
 - 選ぶ乱数は専用の系列 (`piano:<ジャンル>:<トラック>`、`parts/piano.rs`)。選ばれない曲は何も変わらず、選ばれた曲も鍵盤のほかのトラックは変わらない (検査 `physical_piano_touches_only_keys`)。
 - 音量は元の音色と同じラウドネスに合わせた (`timbre_gain_report`、検査 `timbre_levels_matched`)。
 - 音程を動かす仕掛け (テープ停止・ステップ LFO) は、この音源には掛からない。
-- `keys_pno` の 4 ジャンルは、ビルドの刻みなど短い音は元の音色のまま ([genres/uk-hardcore.md](genres/uk-hardcore.md) 20 章、[genres/prog-house.md](genres/prog-house.md) 22 章、[genres/melodic-dubstep.md](genres/melodic-dubstep.md) 16 章、[genres/uplifting.md](genres/uplifting.md) 20 章)。
+- `keys_pno` のジャンルは、ビルドの刻みなど短い音は元の音色のまま。エフェクトは元のトラックの写しで、エレピの揺れ (トレモロ・フェイザー) だけ外す (作りは `parts::piano::move_part`。[genres/uk-hardcore.md](genres/uk-hardcore.md) 20 章、[genres/prog-house.md](genres/prog-house.md) 22 章、[genres/melodic-dubstep.md](genres/melodic-dubstep.md) 16 章、[genres/uplifting.md](genres/uplifting.md) 20 章、[genres/synthwave.md](genres/synthwave.md) 24 章、[genres/nu-disco.md](genres/nu-disco.md) 19 章、[genres/french-house.md](genres/french-house.md) 19 章、[genres/deep-house.md](genres/deep-house.md) 20 章)。
+- 前後のソロ・区間の大きさ・peak・ドロップとの差は `piano_swap_report`、鍵盤がどの区間でどれだけの長さを弾くかは `keys_census` (どちらも `tests/reports/piano.rs`) で測り直せる。
 - trap は入れていない。鍵盤が鳴るのはイントロの短い予告 (1 音が平均 0.5〜0.7 拍、長くて 1.25 拍) とビルドのロールだけで、伸ばして弾く所が無い (60 曲を数えた)。
 - eurobeat は入れていない。グランドピアノの鍵盤は今の構成では鳴らない (`keys` に置くクリップが無い)。
+- ほかに入れていないジャンル (2026-12-31、60 曲ずつ数えた):
+
+| ジャンル | ブレイクの鍵盤 | 理由 |
+|---|---|---|
+| future-house | M1 風のピアノ・プラック。平均 0.7 拍 | M1 風のピアノが持ち味。音も短い |
+| electro-house | プラック。平均 1.1 拍 | 鍵盤でなく、鋭いプラックのフック |
+| psytrance | `dub_bell_keys`・`techno_keys`。平均 0.85 拍 | 半分が半拍以下と短く、生のピアノが合う様式でもない |
+| peak-time・hard-techno | `techno_keys`。平均 1.3 拍 | 長さは足りるが、暗いシンセの音色で、生のピアノにすると様式が変わる [推測] |
+| big-room の `fm_bell` の曲 | ベル。平均 1.4 拍 | ピアノの曲は別にある (上の表)。曲ごとの違いを残す |
+| acid-techno・detroit-techno | イントロの予告だけ。平均 0.6〜0.7 拍 | 伸ばして弾く所が無い |
+| acid-house・minimal-techno・tech-house・chiptune | 静かな区間に鍵盤が無い (次の区間へのアウフタクトだけ) | 無い所には足さない |
 
 ## 2. 方式
 

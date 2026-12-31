@@ -369,7 +369,7 @@ fn mixed(b: &mut Builder, _: &Plan) {
     }));
 }
 
-/// FM のピアノの曲の半分 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (docs/genres/uk-hardcore.md 20 章)。
+/// FM のピアノの曲の 8 割 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (docs/genres/uk-hardcore.md 20 章)。
 /// 倍率は元の音色と同じラウドネスになる値
 fn finish(s: &mut Draft, p: &Plan) {
     let keys = s.tracks.iter().find(|t| t.name == "keys");
@@ -378,7 +378,7 @@ fn finish(s: &mut Draft, p: &Plan) {
         Some(Instrument::Synth(x)) if x.preset == Some(Preset::FmBell) => 1.05,
         _ => return,
     };
-    piano::move_breaks(s, p, 0.5, gain);
+    piano::move_breaks(s, p, 0.8, gain);
 }
 
 /// 主旋律: スーパーソーのアンセム (1 小節 3〜6 音、4 分・2 分の長めの音が多い、上向きの弧)。

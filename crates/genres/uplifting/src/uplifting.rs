@@ -508,10 +508,10 @@ fn finish(s: &mut Draft, p: &Plan) {
     }
     // 主旋律のまとまりのシンセは内側 4 倍で回す (発振器の折り返しを減らす。15 章)。歪みの 4 倍は付けても外しても折り返しが変わらなかったので付けない (docs/sound_baseline.md「発振器の折り返し」)
     crate::compose::sound::oversample_leads(s);
-    // FM のエレピの曲の 4 割 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (20 章)。`soft_piano` の曲は `instruments` で替える
+    // FM のエレピの曲の 7 割 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (20 章)。`soft_piano` の曲は `instruments` で替える
     let fm = |t: &crate::score::Track| matches!(&t.inst, Instrument::Synth(x) if t.name == "keys" && x.preset == Some(Preset::FmEpiano));
     if s.tracks.iter().any(fm) {
-        crate::compose::parts::piano::move_breaks(s, p, 0.4, 1.24);
+        crate::compose::parts::piano::move_breaks(s, p, 0.7, 1.24);
     }
     crate::compose::parts::orch_chop::vary(s, p, ORCH_CHOP);
     crate::compose::parts::timpani::add(s, ORCH_TIMP);
@@ -584,8 +584,8 @@ fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
     if roll(0.45) {
         let inst = synth(Some(Preset::SoftPiano), |s| adsr(s, 0.001, 4.5, 0.0, 0.5));
         swap_inst(b, "keys", inst, 0.3);
-        // そのうち 5 割は物理モデルのピアノ (割合は推測。docs/physical_piano.md 1.2)
-        crate::compose::parts::piano::swap(b, p, "keys", 0.5, 0.98);
+        // そのうち 8 割は物理モデルのピアノ (割合は推測。docs/physical_piano.md 1.2)
+        crate::compose::parts::piano::swap(b, p, "keys", 0.8, 0.98);
     }
     // ロングトーン (vox) をビブラートの深いストリングスのレガートに
     if roll(0.5) {

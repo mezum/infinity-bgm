@@ -1201,7 +1201,7 @@ const LEAD2S: &[crate::compose::sound::Alt] = &[
     }),
 ];
 
-/// 4 割の曲 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (docs/genres/melodic-dubstep.md 16 章)。
+/// 7 割の曲 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (docs/genres/melodic-dubstep.md 16 章)。
 /// アルペジオが物理モデルの曲は除く (同じ音色・同じ高さで主題が紛れる)
 fn finish(s: &mut Draft, p: &Plan) {
     let ks =
@@ -1210,7 +1210,7 @@ fn finish(s: &mut Draft, p: &Plan) {
     if arp.is_some_and(|t| !ks(&t.inst)) && piano::chosen(p, "arp", ARP_PIANO) {
         return;
     }
-    piano::move_breaks(s, p, 0.4, 1.0);
+    piano::move_breaks(s, p, 0.7, 1.0);
 }
 
 /// ダブステップの音程のあるパートのトラック
@@ -1503,7 +1503,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             ],
             (Follow::Chord, 0),
         );
-        // ピアノの曲のうち 5 割は物理モデルのピアノ (割合は推測。docs/physical_piano.md 1.2)
+        // ピアノの曲のうち 7 割は物理モデルのピアノ (割合は推測。docs/physical_piano.md 1.2)
         if piano {
             piano::swap(b, p, "arp", ARP_PIANO, 0.70);
         }
@@ -1697,7 +1697,7 @@ const PATTERNS: &[(&str, &str)] = &[
 pub const ARP_SONGS: f64 = 0.85;
 
 /// ピアノのアルペジオを物理モデルにする割合 (推測)
-const ARP_PIANO: f64 = 0.5;
+const ARP_PIANO: f64 = 0.7;
 
 /// ブレイクのアルペジオを鳴らす曲か (専用の系列)
 fn arp_on(p: &Plan) -> bool {

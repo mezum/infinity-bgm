@@ -783,8 +783,27 @@ fn mixed(b: &mut Builder, p: &Plan) {
     }
 }
 
+/// ブレイクの主題をエレピ (`lead` か、その替えの `lead_alt`) が弾く曲の 3 割 (推測) は、そこを物理モデルのピアノで弾く (docs/genres/deep-house.md 20 章)。
+/// エレピはこのジャンルの顔なので控えめにし、ドロップと、オルガン・ビブラフォン風のブレイクは替えない。
+/// 倍率は元の音色と同じラウドネスになる値
+fn piano_break(s: &mut crate::score::Draft, p: &Plan) {
+    let alt = s.tracks.iter().any(|t| t.name == "lead_alt");
+    let from = if alt { "lead_alt" } else { "lead" };
+    let gain = match s.tracks.iter().find(|t| t.name == from).map(|t| &t.inst) {
+        Some(Instrument::Synth(x)) => match x.preset {
+            Some(Preset::DeepKeys) => 1.21,
+            Some(Preset::Rhodes | Preset::Wurli) => 1.0,
+            _ => return,
+        },
+        _ => return,
+    };
+    let part = crate::compose::Part::Break;
+    crate::compose::parts::piano::move_part(s, p, (from, "keys_pno"), part, 0.3, gain);
+}
+
 /// ベースの種類で変わる曲の大きさを揃え、ベースと主旋律を軽く歪ませる (`Hooks::finish`)
 fn finish(s: &mut crate::score::Draft, p: &Plan) {
+    piano_break(s, p);
     s.master.volume *= master_trim(p);
     // 歪みは並列の 1 段にまとめる (ローリングのベースの薄い Drive は外す)
     for t in s.tracks.iter_mut().filter(|t| t.name == "bass") {

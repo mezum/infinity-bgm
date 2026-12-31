@@ -411,8 +411,10 @@ fn curve(s: &Sec) -> (f32, f32) {
     }
 }
 
-/// ベースと主旋律を軽く歪ませる (`Hooks::finish`)
-fn finish(s: &mut crate::score::Draft, _: &Plan) {
+/// ベースと主旋律を軽く歪ませる (`Hooks::finish`)。3 割の曲 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (docs/genres/french-house.md 19 章)。
+/// 倍率は元の鍵盤より 1 dB 小さくなる値 (元のままだと、ブレイクがドロップとほとんど同じ大きさ)
+fn finish(s: &mut crate::score::Draft, p: &Plan) {
+    crate::compose::parts::piano::move_breaks(s, p, 0.3, 1.55);
     crate::compose::sound::saturate::bass(s, 12.0, 0.95);
     crate::compose::sound::saturate::lead(s);
 }

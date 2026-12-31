@@ -959,8 +959,8 @@ fn instruments(b: &mut Builder, p: &Plan, rng: &mut Rng) {
         });
         // ベルより K 特性で小さいので +1.6 dB (ヴァース・ブレイクで主役とパッドの差を保つ。balance_report)
         swap_inst(b, "keys", inst, 0.36);
-        // そのうち 7 割は物理モデルのピアノ (割合は推測。docs/physical_piano.md 1.2)
-        crate::compose::parts::piano::swap(b, p, "keys", 0.7, 1.11);
+        // そのうち 8 割は物理モデルのピアノ (割合は推測。docs/physical_piano.md 1.2)
+        crate::compose::parts::piano::swap(b, p, "keys", 0.8, 1.11);
     }
 }
 

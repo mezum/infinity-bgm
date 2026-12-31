@@ -210,7 +210,8 @@ fn pianohouse_solo() {
         let pianos: Vec<&str> = s
             .tracks
             .iter()
-            .filter(|t| is_piano(t))
+            // ヴァースのピアノ (`ep_pno`) は `piano_only_in_breaks` が見る
+            .filter(|t| is_piano(t) && t.name != "ep_pno")
             .map(|t| t.name.as_str())
             .collect();
         if pianos.is_empty() && !cut {
@@ -273,7 +274,7 @@ fn pianohouse_solo() {
     if len[1] < 0.8 * len[0] {
         bad.push(format!("リリースカットの曲の和音が短い {len:?}"));
     }
-    if !(0.3..=0.7).contains(&share) {
+    if !(0.6..=1.0).contains(&share) {
         bad.push(format!("割合 {share:.2}"));
     }
     assert!(bad.is_empty(), "{}", bad.join("\n"));

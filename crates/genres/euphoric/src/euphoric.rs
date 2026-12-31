@@ -976,8 +976,8 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         ],
         (Follow::None, lo),
     );
-    // 曲の 7 割は物理モデルのピアノ (割合は推測。docs/physical_piano.md 1.2)
-    crate::compose::parts::piano::swap(b, p, "keys", 0.7, 0.9);
+    // 曲の 9 割は物理モデルのピアノ (割合は推測。docs/physical_piano.md 1.2)
+    crate::compose::parts::piano::swap(b, p, "keys", 0.9, 0.9);
 
     // ロングトーン: 合唱のパッド (ビルド)。0.16 → 0.15: 構成の雛形で長いブレイクの後のビルド (主役は鍵盤の主題) が増え、合唱が
     // 主役から 3.7 dB しか下がらない曲があった (共通の検査 `lead_stands_out` は 4 dB。docs/genres/euphoric.md 14 章)
