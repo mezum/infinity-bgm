@@ -2730,7 +2730,7 @@ fn side_kept(db: f32) -> f32 {
 
 /// 編曲・楽器の割り当ての後に呼ぶ。セクションの半分以上の小節で主旋律のトラックにノートがあれば、伴奏を
 /// `accomp_cut` だけ下げた音量をセクションの頭で保持し (`hold`)、主旋律の無いセクションの頭で元に戻す。
-/// この後に主旋律を外したドロップは [`ease_bare_drops`] が戻す
+/// イントロの予告 (`IntroKind::Teaser`) は断片の頭から下げる。この後に主旋律を外したドロップは [`ease_bare_drops`] が戻す
 pub fn balance(b: &mut Builder, p: &Plan) -> Vec<Cut> {
     let mut cuts = vec![];
     let melody: Vec<BTreeSet<u32>> = SUNG
@@ -2799,12 +2799,20 @@ pub fn balance(b: &mut Builder, p: &Plan) -> Vec<Cut> {
                 side_kept(db),
             );
             dbs.push(db);
+            // イントロの予告は後半だけなので、断片の頭から下げる (前半は主役がいない)
+            let at = if s.part == super::Part::Intro && p.intro == super::ending::IntroKind::Teaser
+            {
+                let first = |m: &BTreeSet<u32>| m.range(s.at..s.end()).next().copied();
+                melody.iter().filter_map(first).min().unwrap_or(s.at)
+            } else {
+                s.at
+            };
             if v != vol {
-                b.hold(&name, "volume", s.at, v);
+                b.hold(&name, "volume", at, v);
                 vol = v;
             }
             if w != wide {
-                b.hold(&name, &width_param, s.at, w);
+                b.hold(&name, &width_param, at, w);
                 wide = w;
             }
         }

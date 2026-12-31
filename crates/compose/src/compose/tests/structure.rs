@@ -885,11 +885,31 @@ fn form_energy_curve() {
                         || (t.half.is_some_and(|h| h.plays.is_some()) && x.end() > mid)
                 })
                 .collect();
+            // ビルドの主役のロングトーン・ロール (主旋律のトラック) は `section_density` が数えないので、高い側として比べるときは
+            // 鳴る小節の割合を 1 本分まで足す (イントロのパッドと打楽器の数に負けて見える。docs/structure.md 3.17)
+            let sung: Vec<f64> = s
+                .sections
+                .iter()
+                .map(|x| {
+                    if x.kind != SectionKind::Build {
+                        return 0.0;
+                    }
+                    let bars: BTreeSet<u32> = MELODY_TRACKS
+                        .iter()
+                        .flat_map(|t| stats::expand(&s, t))
+                        .map(|e| (e.beat / 4.0) as u32 + 1)
+                        .filter(|b| (x.at..x.at + x.bars).contains(b))
+                        .collect();
+                    bars.len() as f64 / x.bars as f64
+                })
+                .collect();
             let flip = (0..d.len()).find_map(|i| {
                 // 密度 (鳴るトラックの数) はエネルギーの粗い目安なので、2 段以上の差だけ比べる (ビルドのロール・落ちサビの主題は
                 // トラックの数に出ない)
                 let j = (0..d.len()).find(|&j| match (e[i], e[j]) {
-                    (Some(a), Some(b)) => !thin[i] && a.0 >= b.1 + 2 && d[i] + 0.25 < d[j],
+                    (Some(a), Some(b)) => {
+                        !thin[i] && a.0 >= b.1 + 2 && d[i] + sung[i] + 0.25 < d[j]
+                    }
                     _ => false,
                 })?;
                 Some(format!(
@@ -1335,6 +1355,40 @@ fn setup_percussion_and_bass() {
         let m = n - cut;
         assert!(seconds * 10 >= m * 9, "2 種類以上の音 {seconds} / {m}");
     }
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
+
+/// セットアップの後半で鳴るパッドとクラップは、次のセクションの頭 4 小節でも鳴り続ける (次の頭で楽器が減って聞こえない。
+/// docs/structure.md 3.6)
+#[test]
+fn setup_layers_carry_over() {
+    let mut bad = vec![];
+    let mut n = 0;
+    for g in heavy_genres() {
+        for seed in 1..=60 {
+            let s = generate(g, seed, &Options::default());
+            if s.sections[0].kind != SectionKind::Setup {
+                continue;
+            }
+            let at = s.sections[1].at;
+            for t in ["pad", "clap"] {
+                let ev = stats::expand(&s, t);
+                let on = |bar: u32| {
+                    let a = (bar - 1) as f64 * 4.0;
+                    ev.iter()
+                        .any(|e| e.beat < a + 4.0 - 1e-6 && e.beat + e.dur > a + 1e-6)
+                };
+                if !(at - 4..at).all(on) {
+                    continue;
+                }
+                n += 1;
+                if !(at..at + 4).all(on) {
+                    bad.push(format!("{g:?} {seed}: {t} が次の頭で消える"));
+                }
+            }
+        }
+    }
+    println!("セットアップの後半のパッド・クラップ {n}");
     assert!(bad.is_empty(), "{}", bad.join("\n"));
 }
 

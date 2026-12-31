@@ -21,7 +21,7 @@ lead_oct 00302161936956f3
 lead_pluck 107ce51ab6f859e0
 master e4499607ab25cdb7
 ohat b8c8706b6c1e3829
-pad c53cd363a85fd5cf
+pad c4880413ebfb49cf
 pad2 a1f50fd4d86da4e2
 perc 6781a9b3853c520d
 rev_clap 00806bdafda80702

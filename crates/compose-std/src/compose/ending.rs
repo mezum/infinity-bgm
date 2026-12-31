@@ -349,7 +349,12 @@ pub fn dance_setup(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str) {
     b.put("ohat", "offbeat", a + half, n - half);
     match p.intro {
         IntroKind::DrumsFirst => b.put("perc", p.kit.perc, a, n),
-        IntroKind::FilterOpen if p.genre.arrange.intro_backbeat => {
+        // 続く行の `plays` がバックビートを抜くなら置かない (次の頭で消えて聞こえる。tech-house の型 2)
+        IntroKind::FilterOpen
+            if p.genre.arrange.intro_backbeat
+                && super::form::plays_of(p, &p.secs[1])
+                    .is_none_or(|x| x.contains(&super::form::Role::Clap)) =>
+        {
             b.put(backbeat, "backbeat", a + half, n - half)
         }
         _ => {}
@@ -386,7 +391,9 @@ pub fn dance_intro(b: &mut Builder, p: &Plan, s: &Sec, backbeat: &str, pad: &str
         IntroKind::DrumsFirst => {
             b.put("perc", p.kit.perc, a, n);
             b.put("bass", bass, a, n);
-            b.put("pad", pad, a + half, n - half);
+            // セットアップの後半にパッドが鳴るジャンルは、閉じたまま頭から続ける (途中で抜いて入れ直すと途切れて聞こえる)
+            let pa = if p.genre.setup.pad { a } else { a + half };
+            b.put("pad", pad, pa, s.end() - pa);
             b.sweep("pad", "filter.cutoff", a + half, n - half, 300.0, 2500.0);
         }
         IntroKind::FilterOpen => {

@@ -652,6 +652,23 @@ F2 https://www.musicradar.com/how-to/6-beat-programming-tricks-that-will-spice-u
 F3 https://www.attackmagazine.com/technique/beat-dissected/programming-a-nu-disco-beat/ 、
 F4 https://www.attackmagazine.com/technique/beat-dissected/dirty-tech-house/
 
+## 3.17 セットアップの楽器を次の区間の頭で減らさない (感想 2026-12)
+
+感想: セットアップの後、楽器を増やして盛り上げてほしい所で逆に少なくなるジャンルがある。30 ジャンル × 50 曲を数えて見つけた 3 つの食い違いを直した。
+
+- **パッドが消えて戻る**: セットアップの後半にパッドを置くジャンル (`SetupDef::pad`) で、ドラムから始める型 (`IntroKind::DrumsFirst`) の
+  イントロがパッドを後半からしか置いていなかった (50 曲中 nu-disco 25・french-house 15・deep-house 14・uplifting / prog-house / eurobeat 各 12)。
+  イントロの頭から閉じたまま続け、フィルタは今までどおり後半で開く (`ending::dance_intro`)。
+- **予告の前から伴奏が下がる**: 予告の型 (`IntroKind::Teaser`) は主題の断片がイントロの後半だけなのに、伴奏の下げ (`sound::balance`。パッドで
+  7 dB) が区間の頭から掛かっていた。断片の頭から下げる。ドラムの無い導入 (melodic-dubstep・trap) では曲全体の音量が落ちて聞こえていた。
+  イントロの予告だけで、ほかの区間は変えない。
+- **クラップが消える**: フィルタを開く型 (`FilterOpen`) のセットアップの後半のクラップは、続く行の `plays` がクラップを抜くなら置かない
+  (tech-house の型 2。`ending::dance_setup`)。
+
+検査: `setup_layers_carry_over` (セットアップの後半に鳴るパッドとクラップが、次の頭 4 小節でも鳴る)。
+`form_energy_curve` は、宣言のエネルギーの順を比べるとき、ビルドの主役のロングトーン (主旋律のトラック。鳴る小節の割合で 1 本分まで) を
+足すようにした。パッドが頭から続く prog-house のイントロ (打楽器 4 + パッド + アルペジオ) に、主役を数えないビルドが負けて見えたため。
+
 ## 4. 既知の制限
 
 - 型の重み・変奏の確率は調査からの推定 (【補】)。耳では確かめていない
