@@ -1,7 +1,7 @@
 //! melodicdubstep の曲全体の音量 (描画する)
 
 use super::super::super::common::*;
-use super::uplifting::{Loud, loudness};
+use super::uplifting::{LOUD, Loud, loudness};
 use crate::compose::*;
 
 /// ダブステップの曲全体の音量 (docs/sound_design.md「ダブステップ」): 10 曲を描画し、RMS が -18〜-14 dBFS (導入・アウトロのドラムを抜いたので下限 -18。`rms_floor`)、peak が
@@ -18,6 +18,7 @@ fn melodicdubstep_loudness() {
             peak_min: |_| -1.5,
             mono_min: f64::MIN,
             spread: 1.5,
+            ..LOUD
         },
     );
 }

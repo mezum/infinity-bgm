@@ -20,6 +20,9 @@ pub(super) struct Loud {
     pub(super) mono_min: f64,
     /// 曲ごとの RMS のばらつき (最大 − 最小) の上限 (dB)
     pub(super) spread: f64,
+    /// マスターのリミッタに頼って潰さない (`Song::squash`): ドロップで音量を下げた分の 95 パーセンタイル (dB) と、3 dB より大きい
+    /// 時間の割合 (%) の上限。外れたら `master_volume` か、山の突き出たトラックを下げる
+    pub(super) squash: (f64, f64),
 }
 
 pub(super) const LOUD: Loud = Loud {
@@ -27,13 +30,10 @@ pub(super) const LOUD: Loud = Loud {
     peak_min: |_| -1.3,
     mono_min: -1.5,
     spread: 2.0,
+    squash: (2.0, 2.0),
 };
 
-/// マスターのリミッタに頼って潰さない (`Song::squash`): ドロップで音量を下げた分の 95 パーセンタイル (dB) と、3 dB より大きい時間の
-/// 割合 (%) の上限。外れたら `master_volume` か、山の突き出たトラックを下げる
-const SQUASH: (f64, f64) = (2.5, 3.0);
-
-/// `*_loudness` の共通の形: `seeds` を描画して、RMS・peak・モノラル化・ばらつきが `lim`、リミッタの潰し方が [`SQUASH`] の中で NaN 無し。
+/// `*_loudness` の共通の形: `seeds` を描画して、RMS・peak・モノラル化・ばらつき・リミッタの潰し方が `lim` の中で NaN 無し。
 /// (seed, RMS) を返す
 pub(super) fn loudness(
     g: Genre,
@@ -59,8 +59,8 @@ pub(super) fn loudness(
             || peak < (lim.peak_min)(seed)
             || mono < lim.mono_min
             || x.nan > 0
-            || x.squash.0 > SQUASH.0
-            || x.squash.1 > SQUASH.1
+            || x.squash.0 > lim.squash.0
+            || x.squash.1 > lim.squash.1
         {
             bad.push(line);
         }
