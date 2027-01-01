@@ -16,15 +16,15 @@ use super::{
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::parts::piano::attack;
-use crate::compose::sound::{delay, duck, fx, sidechain, synth, tail};
+use crate::compose::sound::{Alt, delay, duck, fx, pick_alt, sidechain, synth, tail};
 use crate::compose::transition::{Fx, SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
 use crate::fx::FxSpec;
-use crate::score::Follow;
 use crate::score::Scale::{self, *};
+use crate::score::{Follow, Instrument};
 use crate::synth::DrumKind;
 use crate::synth::DrumKit;
-use crate::synth::Preset;
+use crate::synth::{Preset, Wave};
 
 pub const DEF: GenreDef = GenreDef {
     id: GenreId::new("psytrance"),
@@ -719,6 +719,26 @@ const DRUM_LATE: [&str; 4] = ["ohat", "clap", "perc", "shaker"];
 /// 山の頭の 8 小節のクローズドハットの音量の倍率 (控えめに。値は憶測: -6 dB)
 pub const HAT_SOFT: f32 = 0.5;
 
+/// 曲ごとのベースの中域 (docs/genres/psytrance.md 10 章): 転がる saw が 7 割、残りは四角波と、三角波 + 1 オクターブ上の四角波。
+/// サブと基音の大きさはどれも同じで、違うのは 2 倍音から上だけ。定番のほかは `preset` を外し、フィルタを動かす型 (`sound::uppers`) を
+/// 掛けない
+const BASSES: &[Alt] = &[
+    (Preset::PsyBass, 0.7, 0.55, |_| {}),
+    // 四角波の基音は saw の 2 倍なので、音量を半分、サブを 1.8 倍に
+    (Preset::PsyBass, 0.15, 0.28, |s| {
+        s.preset = None;
+        (s.osc, s.sub) = (Wave::Pulse, 0.54);
+        s.filter.cutoff *= 1.2;
+    }),
+    // 三角波の基音は saw の 1.27 倍。saw のまま足すと 2 倍音が打ち消し合う
+    (Preset::PsyBass, 0.15, 0.42, |s| {
+        s.preset = None;
+        (s.osc, s.sub) = (Wave::Triangle, 0.38);
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Square, 0.5, 12.0);
+        s.filter.cutoff *= 1.2;
+    }),
+];
+
 /// サイケデリックトランスの音程のあるパートのトラック。`ghost` はゴーストキックの有無 (ブレイクでもパッドをうねらせる)
 pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
     let mut rng = Rng::new(p.seed, "psytrance-sound");
@@ -729,10 +749,15 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
 
     // ベース: キックの後の 16 分の転がり (KBBB)。キックと重ならないので浅いサイドチェイン (検出の保険)
     let cut = (100.0 + 30.0 * rng.f()).round() as f32;
+    let (mut inst, vol) = pick_alt(p, "bass", BASSES);
+    if let Instrument::Synth(s) = &mut inst {
+        // `psy_bass` の 110 Hz 比
+        s.filter.cutoff = (s.filter.cutoff * cut / 110.0).round();
+    }
     b.track(
         "bass",
-        synth(Preset::PsyBass, |s| s.filter.cutoff = cut),
-        0.55,
+        inst,
+        vol,
         0.0,
         vec![
             fx!(Eq {
