@@ -19,7 +19,7 @@ lead_click 422d0cd2cb39d30b
 lead_dbl 2ec0aa2a7cd4f149
 lead_oct dda9d92d10830807
 lead_pluck feb403009c2ca6c9
-master 3b2201d70b1aa71f
+master 5f721dd92c82daf4
 ohat 5b914c1a2ca4f5ec
 pad 023bac98282b8f96
 pad2 546d390b1b641642
@@ -32,7 +32,7 @@ riser 0f67910a47371cbb
 riser_short 2605161b00d6a899
 shaker ab98c4e190a952eb
 snare 80cf1ec786aed001
-stab_loop 8cc3c5d2b109527f
+stab_loop 2e28671220480fce
 str d21788805b4b6483
 sub 98ce84ac696324c2
 subdrop eeb5823dd9e23732

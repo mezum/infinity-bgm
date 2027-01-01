@@ -1,6 +1,6 @@
 (head) c38dd95f13bc8d16
 arp 722bcaa6dc889149
-bass 5c4b581414d2af1c
+bass b286c0232dd30a45
 chime_down 9c6f5e876c75d077
 chords f7766e8c22bf1ba8
 clap 8f9cc67826897f91
@@ -21,7 +21,7 @@ lead_click fffb1cb00f001eee
 lead_dbl 4350b284eee1c783
 lead_oct b5e67fa531d04c1c
 lead_pluck b87b834d4183498d
-master cdafc9a5d3d4a7a6
+master 99d7be8cae603ed3
 ohat 18dcb2799e0ca2f5
 orch e3fa3d27500cb616
 pad 22bb9628c9651c61

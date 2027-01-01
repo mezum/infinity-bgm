@@ -31,7 +31,7 @@ pub const DEF: GenreDef = GenreDef {
     family: Family::Euro,
     scales: &[(Scale::Minor, 0.7), (Scale::Major, 0.3)],
     mood_scales: &[Major, Mixolydian, Dorian, Minor],
-    master_volume: 1.09,
+    master_volume: 1.06,
     // 速さ・夜の街・熱さ
     themes: &[
         ("race", 2.2),
@@ -1474,6 +1474,15 @@ fn orch_layers(s: &mut Draft, seed: u64) {
                     _ => {}
                 }
             }
+        }
+        // 頭の打撃 (ノイズ + 金属音) の 1 ms 未満の山がキックと重なってマスターのリミッタを引くので、フェーダーの後の大きさで切る
+        // (docs/genres/eurobeat.md 18 章)
+        if l.track == "orch_air" {
+            t.fx.push(crate::compose::parts::rawstyle::hardclip(
+                1.0,
+                0.4 / t.volume,
+                0.0,
+            ));
         }
         // ギャップの入力のオートメーションは写す (音源のパラメータは音源が違うので写さない)
         t.clips.extend(

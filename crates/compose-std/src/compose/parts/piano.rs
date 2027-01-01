@@ -140,6 +140,15 @@ pub fn punch(db: f32) -> FxSpec {
     FxSpec::plugin("transient", &[("attack", ibgm_sdk::Value::Num(db))])
 }
 
+/// 頭 (立ち上がりから `ms` ほど) だけを `db` 上げ下げする (`transient`)。負なら、波形を曲げずに突き出た山を抑える
+pub fn attack(db: f32, ms: f32) -> FxSpec {
+    use ibgm_sdk::Value::Num;
+    FxSpec::plugin(
+        "transient",
+        &[("attack", Num(db)), ("attack_time", Num(ms))],
+    )
+}
+
 /// リリースを切るときのダンパー (パラメータ `damper`、1/s)。離して約 20 ms で −40 dB (`sound::cut::RELEASE` と同じくらい)
 pub const CUT: f32 = 200.0;
 /// 普通のダンパー (`damper` の既定)
