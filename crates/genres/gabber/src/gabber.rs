@@ -13,7 +13,9 @@ use super::{
     OutroKind, Perc, ProgDef, RhythmDef, SoundDef, Tease, Tex, TransitionDef, Valley, VaryDef,
 };
 use crate::compose::melody::{self, Contour, Figure, Op::*, Style};
-use crate::compose::parts::rawstyle::{PITCH_PATTERNS, climax_layer, hardclip};
+use crate::compose::parts::rawstyle::{
+    PITCH_PATTERNS, climax_layer, grind_bass, grind_kick, hardclip,
+};
 use crate::compose::sound::{adsr, drum, duck, fx, sidechain, step, synth};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
@@ -343,7 +345,7 @@ pub fn kick_decay(bpm: f64) -> f32 {
 }
 
 /// キックの音作り: 胴の tanh → ハードクリップ → 中域 (≒ 600 Hz) を削り低域を上げる EQ → もう一度ハードクリップ →
-/// ビットクラッシュ (ガバの「909 を潰して中域を削り、もう一度歪ませる」の縮小版)。尾の長さ ([`kick_decay`])・音程 ([`kick_pitch`])
+/// 中域を歪ませる段 ([`grind_kick`]) → ビットクラッシュ (ガバの「909 を潰して中域を削り、もう一度歪ませる」の縮小版)。尾の長さ ([`kick_decay`])・音程 ([`kick_pitch`])
 fn mixed(b: &mut Builder, p: &Plan) {
     let t = b.tracks.iter_mut().find(|t| t.name == "kick").unwrap();
     if let Instrument::Drum(d) = &mut t.inst {
@@ -358,6 +360,8 @@ fn mixed(b: &mut Builder, p: &Plan) {
         mid_q: 0.8
     }));
     t.fx.push(hardclip(KICK_CLIP2.0, KICK_CLIP2.1, KICK_CLIP2.2));
+    // 中域をもう 1 段歪ませる (docs/genres/gabber.md 18 章)
+    t.fx.extend(grind_kick(2.0, 2.0, 1200.0));
     t.fx.push(fx!(Crush {
         bits: 8.0,
         downsample: 1.0,
@@ -706,9 +710,11 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
 /// リフの音色の候補: (プリセット, 重み, 音量)。early のフーバー (Alpha Juno) / mainstream のデチューンしたスーパーソー。
 /// スクリーチ (rawstyle の音) は使わない (docs/genres/gabber.md 11 章)。重みは仮
 pub const LEADS: &[(Preset, f64, f32)] = &[
-    (Preset::HardHoover, 0.65, 0.17),
-    (Preset::Supersaw, 0.35, 0.18),
+    (Preset::HardHoover, 0.65, 0.187),
+    (Preset::Supersaw, 0.35, 0.177),
 ];
+/// リフ (`lead`・`lead2`) の歪み (`filter.drive`)。声ごとに掛かるので、音を重ねても濁らない (docs/genres/gabber.md 18 章)
+const LEAD_DRIVE: f32 = 6.0;
 
 /// ベースの候補: (プリセット, 重み, 音量, 変え方)。先頭が定番。低域はキックの尾の役なので、どれもチェーンの 160 Hz の
 /// ハイパスを通す。定番以外は 1 声・広がり 0 (docs/genres/gabber.md 16 章)
@@ -788,16 +794,19 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         }),
         bass_vol,
         0.0,
-        vec![
-            fx!(Eq {
-                hp: 160.0,
-                mid: -2.0,
-                mid_freq: 300.0
-            }),
-            hardclip(3.5, 0.6, 0.0),
-            fx!(Eq { lp: 3500.0 }),
-            sidechain(3.0, 8.0, 1.0, 60.0),
-        ],
+        [
+            vec![
+                fx!(Eq {
+                    hp: 160.0,
+                    mid: -2.0,
+                    mid_freq: 300.0
+                }),
+                hardclip(3.5, 0.6, 0.0),
+            ],
+            grind_bass(3.0, 4.0, 1200.0).into(),
+            vec![fx!(Eq { lp: 5500.0 }), sidechain(3.0, 8.0, 1.0, 60.0)],
+        ]
+        .concat(),
         (Follow::Root, -2),
     );
 
@@ -877,6 +886,7 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     s.preset = Some(pre);
     s.release = s.release.min(0.08);
     s.filter.cutoff = (2500.0 + 1500.0 * alt.f()).round() as f32;
+    s.filter.drive = LEAD_DRIVE;
     step::apply(&mut s, &mut Rng::new(p.seed, "step:lead"), 0.8, 0.1);
     let drive = (2.5 + 1.5 * alt.f()) as f32;
     b.track(
@@ -909,11 +919,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         "lead2",
         synth(Some(pre), |s| {
             s.filter.cutoff = 2900.0;
+            s.filter.drive = LEAD_DRIVE;
             s.filter.reso = s.filter.reso.min(0.5);
             s.release = s.release.min(0.08);
             s.spread = 1.0;
         }),
-        vol * 0.5,
+        vol * 0.42,
         0.0,
         vec![
             fx!(Eq {

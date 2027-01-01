@@ -88,3 +88,34 @@ fn gabber_kick_low_share() {
 fn gabber_bass_low_ends() {
     super::jcore::bass_low_ends(Genre::Gabber, 2, 5, 10.0..=f64::MAX, -6.0);
 }
+
+/// ハードコアの歪みは音色の側に付く (docs/genres/uk-hardcore.md 22 章・gabber.md 18 章): seed 1・3 の歪みの成分 ([`grit`]) が狙いの範囲。
+/// uk-hardcore はキックとベースだけで、主旋律は歪ませない
+#[test]
+fn hardcore_grit() {
+    let want: [(Genre, &str, std::ops::Range<f64>); 6] = [
+        (Genre::UkHardcore, "kick", -7.0..-4.0),
+        (Genre::UkHardcore, "bass", -7.0..-3.0),
+        (Genre::UkHardcore, "lead", f64::MIN..-20.0),
+        (Genre::Gabber, "kick", -6.5..-3.5),
+        (Genre::Gabber, "bass", -5.0..-1.5),
+        (Genre::Gabber, "lead", -6.0..-3.0),
+    ];
+    let bad: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = want
+            .iter()
+            .filter(|x| !skip_genre(x.0))
+            .flat_map(|x| [(x, 1), (x, 3)])
+            .map(|((g, t, r), seed)| {
+                crate::test_jobs::spawn(sc, move || {
+                    let v = grit(&generate(*g, seed, &Options::default()), t);
+                    let line = format!("{g:?} {seed} {t}: 歪みの成分 {v:.1} dB");
+                    println!("{line}");
+                    (!r.contains(&v)).then_some(line)
+                })
+            })
+            .collect();
+        hs.into_iter().filter_map(|h| h.join().unwrap()).collect()
+    });
+    assert!(bad.is_empty(), "{}", bad.join("\n"));
+}
