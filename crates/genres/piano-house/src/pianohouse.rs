@@ -41,7 +41,7 @@ pub const DEF: GenreDef = GenreDef {
     ],
     mood_scales: &[Lydian, Major, Mixolydian, Dorian, Minor],
     // 1.15 から上げた: サブベース・PWM のパッドを下げた分 (`finish`。docs/loudness_sweep.md 2 章)
-    master_volume: 1.29,
+    master_volume: 1.24,
     // 都会・日常・夏
     themes: &[
         ("city", 3.0),
@@ -716,6 +716,8 @@ fn drop_riff(b: &mut Builder, p: &Plan) {
             sidechain(5.0, 4.0, 2.0, 150.0),
             echo(0.15),
             fx!(Width { amount: 1.3 }),
+            // 打鍵の山を抑える (マスターのリミッタを引く。docs/genres/piano-house.md 21 章)
+            piano::punch(-4.0),
         ],
         (Follow::ChordNear, 0),
     );

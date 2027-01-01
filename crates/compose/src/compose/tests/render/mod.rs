@@ -16,6 +16,7 @@ mod genre {
     mod detroit_techno;
     mod electro_house;
     mod euphoric;
+    mod eurobeat;
     mod french_house;
     mod future_bass;
     mod future_house;

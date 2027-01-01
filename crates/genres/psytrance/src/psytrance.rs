@@ -15,6 +15,7 @@ use super::{
     VaryDef, lead_layers,
 };
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
+use crate::compose::parts::piano::attack;
 use crate::compose::sound::{delay, duck, fx, sidechain, synth, tail};
 use crate::compose::transition::{Fx, SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
@@ -45,7 +46,7 @@ pub const DEF: GenreDef = GenreDef {
     ],
     // 長調まで (リディアの浮遊感は合わない。docs/new_genres.md 7 の 8)
     mood_scales: &[Major, Mixolydian, Dorian, Minor, Phrygian],
-    master_volume: 1.35,
+    master_volume: 1.30,
     // 宇宙・幻想・自然 (ゴアの森と浜)・電脳
     themes: &[
         ("space", 2.5),
@@ -740,6 +741,8 @@ pub fn tracks(b: &mut Builder, p: &Plan, ghost: bool) {
                 mid_freq: 300.0
             }),
             sidechain(3.0, 8.0, 1.0, 60.0),
+            // フィルタが開く最初の 2 ms の山だけ抑える (マスターのリミッタを引く。docs/genres/psytrance.md 9 章)
+            attack(-4.0, 2.0),
         ],
         (Follow::Root, -2),
     );
