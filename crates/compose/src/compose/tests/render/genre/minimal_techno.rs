@@ -12,6 +12,8 @@ fn minimal_techno_loudness() {
         (1..=12).chain([117]),
         Loud {
             spread: 1.5,
+            // 2.36 dB の曲が残る (docs/genres/minimal-techno.md 19 章)
+            squash: (2.5, 3.0),
             ..LOUD
         },
     );
