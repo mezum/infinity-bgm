@@ -16,7 +16,7 @@ use super::{
 use crate::compose::melody::{Contour, Figure, Op::*, Style};
 use crate::compose::parts::deephouse::safe_ninths;
 use crate::compose::sound::{
-    Alt, CHORD_STAB_GAIN, STRING_PAD_GAIN, delay, duck, fx, pick_alt, sidechain, synth,
+    Alt, CHORD_STAB_GAIN, STRING_PAD_GAIN, delay, duck, fx, pick_alt, sidechain, synth, vibrato,
 };
 use crate::compose::transition::{SPACE_CALM, SpaceDef};
 use crate::compose::{Builder, Plan, Rng};
@@ -299,7 +299,9 @@ pub const DEF: GenreDef = GenreDef {
         ],
         lead_db: &[
             (Preset::DeepKeys, -8.8),
-            (Preset::DeepStab, -9.0),
+            (Preset::HouseOrgan, -5.3),
+            (Preset::SynthLead, -8.8),
+            (Preset::TechnoVox, -6.1),
             (Preset::FmBell, -7.3),
             (Preset::Rhodes, -8.7),
             (Preset::Wurli, -10.7),
@@ -530,6 +532,27 @@ const ROLL_BASSES: &[Alt] = &[
     }),
 ];
 
+/// 曲ごとの主旋律 (docs/genres/deep-house.md 24 章): 定番のエレピ・M1 風のオルガン・丸めたアナログ (saw)・笛 (遅い立ち上がりと息)。
+/// 後ろのローパスで高い倍音は聞こえないので、違いは 2〜5 倍音と立ち上がりで作る。
+/// 倍音の少ない伸びる音は、揺らさないとブレイクの深い残響で左右が片寄る (ビブラートで散らす)
+const LEADS: &[Alt] = &[
+    (Preset::DeepKeys, 0.55, 0.3, |_| {}),
+    (Preset::HouseOrgan, 0.15, 0.2, |s| {
+        s.voices = 6;
+        vibrato(s, 6.0, 0.0, 0.2);
+    }),
+    (Preset::SynthLead, 0.15, 0.3, |s| {
+        (s.voices, s.glide, s.osc2_level) = (6, 0.0, 0.0);
+        s.filter.cutoff = 2000.0;
+    }),
+    // 立ち上がりは `finish` で遅くする
+    (Preset::TechnoVox, 0.15, 0.22, |s| {
+        (s.voices, s.attack, s.sustain, s.release) = (6, 0.004, 0.85, 0.15);
+        (s.osc2, s.osc2_level, s.osc2_pitch) = (Wave::Sine, 0.35, 12.0);
+        vibrato(s, 5.0, 0.3, 0.2);
+    }),
+];
+
 /// ディープハウスの音程のあるパートのトラック
 pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
     let mut rng = Rng::new(p.seed, "deephouse-sound");
@@ -678,7 +701,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Chord, 0),
     );
 
-    // リード: 曲ごとにエレピ (左右に揺れるトレモロ) / オルガンのスタブの単音
+    // リード: 曲ごと ([`LEADS`])。エレピだけ左右に揺れるトレモロを深く
     let hall = |mix: f32| {
         fx!(Reverb {
             size: 0.66,
@@ -688,19 +711,8 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             highcut: 7000.0
         })
     };
-    let organ = rng.chance(0.3);
-    let (inst, vol) = if organ {
-        (
-            synth(Preset::DeepStab, |s| {
-                s.voices = 6;
-                (s.decay, s.sustain, s.release) = (0.6, 0.45, 0.15);
-                s.filter.cutoff = 1800.0;
-            }),
-            0.26,
-        )
-    } else {
-        (synth(Preset::DeepKeys, |_| {}), 0.3)
-    };
+    let (inst, vol) = pick_alt(p, "lead", LEADS);
+    let keys = matches!(&inst, Instrument::Synth(s) if s.preset == Some(Preset::DeepKeys));
     b.track(
         "lead",
         inst,
@@ -713,7 +725,7 @@ pub fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
                 mid2_freq: 2500.0
             }),
             fx!(Tremolo {
-                depth: if organ { 0.15 } else { 0.3 },
+                depth: if keys { 0.3 } else { 0.15 },
                 sync: 1.0,
                 phase: 0.5
             }),
@@ -864,9 +876,17 @@ fn piano_break(s: &mut crate::score::Draft, p: &Plan) {
     crate::compose::parts::piano::move_part(s, p, (from, "keys_pno"), part, 0.3, gain);
 }
 
-/// ベースの種類で変わる曲の大きさを揃える (`Hooks::finish`)
+/// ブレイクのピアノ・笛の立ち上がりと、ベースの種類で変わる曲の大きさを揃える (`Hooks::finish`)
 fn finish(s: &mut crate::score::Draft, p: &Plan) {
     piano_break(s, p);
+    // 笛の立ち上がり。音源の段で遅くすると、揺らぎ (`sound::vary`) の引く乱数の数が変わり、ほかのパートと共有のディレイまで変わる
+    for t in &mut s.tracks {
+        if let Instrument::Synth(x) = &mut t.inst
+            && (t.name.as_str(), x.preset) == ("lead", Some(Preset::TechnoVox))
+        {
+            x.attack = 0.04;
+        }
+    }
     s.master.volume *= master_trim(p);
 }
 

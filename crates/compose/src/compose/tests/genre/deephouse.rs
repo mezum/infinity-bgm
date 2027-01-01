@@ -489,3 +489,13 @@ fn deephouse_bass_mid_varies() {
     }
     assert_eq!(kinds.len(), 2, "片方の種類しか測っていない");
 }
+
+/// 曲ごとの主旋律 (docs/genres/deep-house.md 24 章): 定番のエレピ・オルガン・丸めたアナログ・笛 ([`leads_vary`])
+#[test]
+fn deephouse_leads_vary() {
+    leads_vary(Genre::DeepHouse, &[0.55, 0.15, 0.15, 0.15], 6.0, |s| {
+        let names = ["DeepKeys", "HouseOrgan", "SynthLead", "TechnoVox"];
+        let lead = synth_name(s, "lead").unwrap();
+        names.iter().position(|n| *n == lead).unwrap()
+    });
+}

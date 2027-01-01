@@ -243,7 +243,7 @@ A = 計測で 100% か 60% 以上 / 慣習で欠けている核の音、B = 1 �
 | A **済** | jcore | chords | fm4 `fm_strings` / `fm_organ` | FM のストリングス (遅い立ち上がりの持続) / 加算的なオルガン | `fm_brass` → アタック 0.15 秒・ビブラート / algo 8 (全部キャリア) で比 1・2・3・4 |
 | A **済** | jcore | arp・lead2 | fm4 `fm_marimba` | 木琴・マリンバ (比 4 の短い打撃) | `fm_bell` → 比 4・1、減衰 0.4 秒、key_scale 0.6 |
 | A **済** | jcore | keys | fm4 `fm_epiano_bright` | DX の明るいエレピ (ティンを強く長く) | `fm_epiano` → 比 14 の op のレベル +、減衰 0.6 秒 |
-| A **済** | jcore | lead | fm4 `fm_square_lead` | 矩形に近いリード (偶数倍音の少ない FM) | `fm_lead` → 比 2 の帰還を弱めて比 3 を足す |
+| A **済** | jcore | lead | fm4 `fm_square_lead` | 矩形に近いリード (偶数倍音の少ない FM) | `fm_lead` → 比 2 の帰還を弱めて比 3 を足す (2027-01 に消した。genres/j-core.md 11 章) |
 | A | euphoric | lead | `hard_screech` | スクリーチ: BP + 強いレゾナンス + 速いピッチ / フィルタの LFO、歪み | `bigroom_growl` 系 → `filter.mode: bp`・reso 0.8、lfo1 → pitch ±0.7 半音 (8〜12 Hz)・lfo2 → cutoff 1.5 oct (1/16 同期)、チェーンにハードクリップ。フォルマントがあると本物に近い (4.3) |
 | A | euphoric | bass | `hard_rev_bass` | リバースベースの別案 (saw ではなく矩形 + saw の明るい尾) | `reese` → osc2 square 0.6・LP 900 Hz・A 0.12 秒・S 1 |
 | A | euphoric | chords | `hard_saw_stab` | 8 分裏のスタブ向きの短い supersaw + 1 oct 上の矩形波 | `supersaw` → D 0.25・S 0.2、osc2 square +12 |

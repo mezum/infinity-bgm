@@ -3,7 +3,7 @@
 //! 172〜180 BPM の速い 4 つ打ち。音程のあるパートの主役は 4 オペレータ FM の音源プラグイン `fm4` で、エレピ・ベル・
 //! FM ベース・ブラス・リードを共有の部品 (`compose::parts::fm` の `fm_*`) で作る (パッドとロングトーンだけ既存のシンセ)。
 //! 構成はダンス系の文法で、ブレイクを明るいピアノの主題、ドロップをブラスの裏打ちのスタブとベルのアルペジオの上の
-//! FM リード (スーパーソーの層を重ねる。`lead_layers::JCORE`) にする。ベースは 8 分裏 / 裏のオクターブ跳躍 (`bass_off_oct`) / ローリング
+//! FM リードかゲーム機風のパルス (スーパーソーの層を重ねる。`lead_layers::JCORE`) にする。ベースは 8 分裏 / 裏のオクターブ跳躍 (`bass_off_oct`) / ローリング
 //!
 //! 音色はパートごとの候補 (`BASS`・`CHORDS` など) から曲ごとに選び、fm4 の値を曲ごとに少し揺らす (`vary_fm`)。
 //! ドラムはガバキックの 4 つ打ち / ブレイクビーツ / 併用 (ヴァースだけブレイクビーツ) を曲ごとに選ぶ (`Drums`)。サビのキックは
@@ -421,8 +421,8 @@ static JCORE: Style = Style {
 
 /// fm4 の音色 (j-core から共有の部品へ上げた。値は同じ)
 pub use crate::compose::parts::fm::{
-    fm_bass, fm_bass_round, fm_bass_slap, fm_bell, fm_brass, fm_epiano, fm_epiano_bright, fm_lead,
-    fm_marimba, fm_organ, fm_square_lead, fm_strings,
+    fm, fm_bass, fm_bass_round, fm_bass_slap, fm_bell, fm_brass, fm_epiano, fm_epiano_bright,
+    fm_lead, fm_marimba, fm_organ, fm_strings,
 };
 
 use crate::compose::parts::piano::{chosen, physical_piano};
@@ -440,6 +440,39 @@ pub const CHORDS: &[Cand] = &[
     (fm_organ, 0.3, 1.45),
     (fm_strings, 0.3, 0.95),
 ];
+/// 主旋律 (docs/genres/j-core.md 11 章): 定番の FM リードと、ゲーム機風の 2 つ (25 % のパルス・さらに 2 オクターブ上を足した細い音)。
+/// サビは下のスーパーソーの層が倍音を埋めるので、層より上に出る 2・4 倍音で違いを作る
+pub const LEADS: &[Cand] = &[
+    (fm_lead, 0.55, 1.0),
+    (chip_pulse, 0.25, 1.37),
+    (chip_thin, 0.2, 1.2),
+];
+
+/// ゲーム機風の 25 % のパルス (4 倍音が抜けた、鼻にかかった音)
+pub fn chip_pulse() -> Instrument {
+    chip(0.0)
+}
+
+/// [`chip_pulse`] に 2 オクターブ上のサインを足した、細くきらめく音
+pub fn chip_thin() -> Instrument {
+    chip(0.7)
+}
+
+/// 矩形波 + 1 オクターブ上の矩形波 (同じ大きさで足すと 25 % のパルスに近い) + 2 オクターブ上のサイン (大きさ `top`)。
+/// 高い音で耳に痛くならないよう、ローパスは音の高さに付いて開かない
+fn chip(top: f32) -> Instrument {
+    fm(&format!(
+        "algo: 8, voices: 2, vib_depth: 0.12, vib_rate: 5.5, op4_level: 0, \
+         op1_wave: square, op1_ratio: 1, op1_level: 0.8, \
+         op1_attack: 0.002, op1_decay: 0.4, op1_sustain: 0.8, op1_release: 0.12, \
+         op2_wave: square, op2_ratio: 2, op2_level: 0.8, \
+         op2_attack: 0.002, op2_decay: 0.4, op2_sustain: 0.8, op2_release: 0.12, \
+         op3_ratio: 4, op3_level: {top}, \
+         op3_attack: 0.002, op3_decay: 0.4, op3_sustain: 0.8, op3_release: 0.12, \
+         filter_mode: lp, filter_cutoff: 14000"
+    ))
+}
+
 /// アルペジオとオクターブ上の重ね (lead2) は同じ表を別の乱数で引く
 pub const BELLS: &[Cand] = &[
     (fm_bell, 0.4, 1.0),
@@ -573,7 +606,6 @@ fn drop(b: &mut Builder, p: &Plan, s: &Sec, climax: Option<u32>) {
 
 /// 音程のあるパートのトラック (`Hooks::tracks`)。パッド・パッド 2・ロングトーン以外は fm4
 fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
-    let mut rng = Rng::new(p.seed, "jcore-sound");
     let lo = p.lead_oct;
     let hall = |mix: f32| {
         fx!(Reverb {
@@ -699,21 +731,12 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         (Follow::Chord, 0),
     );
 
-    // リード: FM リード (2/3) / FM ブラス (1/3)。そのうえで 3 割は矩形に近い FM リード (専用の系列。前の 2 つの選び方は変えない)
-    let (mut inst, mut vol) = if rng.chance(0.65) {
-        (fm_lead(), 0.2)
-    } else {
-        (fm_brass(), 0.22)
-    };
-    let mut r = Rng::new(p.seed, "jcore-fm-lead");
-    if r.chance(0.3) {
-        (inst, vol) = (fm_square_lead(), 0.2 * SQUARE_GAIN);
-    }
-    vary_fm(&mut inst, &mut r);
+    // リード: 曲ごと ([`LEADS`])。サビは下にスーパーソーの層 (`lead_layers::JCORE`)
+    let (inst, gain) = pick_fm(p, "lead", LEADS);
     b.track(
         "lead",
         inst,
-        vol,
+        0.2 * gain,
         0.0,
         vec![
             fx!(Eq {
@@ -855,9 +878,6 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
         b.notes(name, text);
     }
 }
-
-/// 矩形に近い FM リードの音量の倍率 (単体の RMS を `fm_lead` に揃える)
-pub const SQUARE_GAIN: f32 = 0.9;
 
 /// ドラムの型 (曲ごと)
 #[derive(Clone, Copy, PartialEq, Debug)]

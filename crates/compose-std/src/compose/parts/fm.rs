@@ -1,5 +1,5 @@
 //! fm4 (4 オペレータ FM の音源プラグイン) の音色。j-core から上げた部品 (2026-12、docs/sound_issues_plan.md の P2)。
-//! 使うジャンル: j-core (`fm_epiano`〜`fm_square_lead` の 12 個。値は j-core にあった時のまま)。
+//! 使うジャンル: j-core (`fm_epiano`〜`fm_epiano_bright` の 11 個。値は j-core にあった時のまま)。
 //! future-bass の kawaii 型の曲 (`fm_marimba_cut` = 余韻を短くした `fm_marimba`)。
 //! 後ろの 5 個 (`fm_donk_bass` など、issue #30 の 4 番) はまだどのジャンルにも割り当てていない (「残りの音源」の段で使う)。
 //! 値の根拠は docs/sound_issues_plan.md 8 章の P2。ここを変えると使っているジャンルの曲が変わる
@@ -140,18 +140,6 @@ pub fn fm_epiano_bright() -> Instrument {
         op2_ratio: 1, op2_level: 1, op2_attack: 0.001, op2_decay: 2.4, op2_sustain: 0.15, op2_release: 0.5, \
         op3_ratio: 1, op3_level: 0.5, op3_attack: 0.001, op3_decay: 1.2, op3_sustain: 0.15, op3_release: 0.4, \
         op4_ratio: 1, op4_level: 0.8, op4_attack: 0.001, op4_decay: 2.4, op4_sustain: 0.2, op4_release: 0.5")
-}
-
-/// 矩形に近い FM リード: 変調を全部 2 倍 (偶数倍) にして奇数倍音だけにする (帰還の鋸歯も 2 倍の上なので奇数のまま)。
-/// `fm_lead` より中域が細く鼻にかかった音
-pub fn fm_square_lead() -> Instrument {
-    fm(
-        "algo: 4, voices: 2, feedback: 0.25, key_scale: 0.3, vib_depth: 0.12, vib_rate: 5.5, \
-        op1_ratio: 2, op1_level: 0.3, op1_attack: 0.002, op1_decay: 0.4, op1_sustain: 0.6, op1_release: 0.15, \
-        op2_ratio: 2, op2_level: 0.45, op2_attack: 0.002, op2_decay: 0.3, op2_sustain: 0.7, op2_release: 0.15, \
-        op3_ratio: 2, op3_level: 0.15, op3_attack: 0.002, op3_decay: 0.5, op3_sustain: 0.6, op3_release: 0.15, \
-        op4_ratio: 1, op4_level: 1, op4_attack: 0.003, op4_decay: 0.6, op4_sustain: 0.85, op4_release: 0.15",
-    )
 }
 
 // ---------------------------------------------------------------------------
