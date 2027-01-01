@@ -455,3 +455,32 @@ tech-house・detroit-techno などと同じ手順で、制作の解説を調べ 
 - サインの芯に 1 オクターブ上の倍音と少しの四角波を足す https://modeaudio.com/magazine/deep-foundation-designing-a-deep-house-bass-sound-in-massive
 - オルガン風: Korg M1 のオルガンのベースは、三角波寄りの低音に、高いオクターブの四角波と 5 度上に合わせた三角波を重ねる
   https://www.musicradar.com/tuition/tech/how-to-create-a-korg-m1-style-organ-bass-sound-642650 。deep house に限った説明ではなく、柔らかくするために 5 度だけをサインで足したのは **類推**。
+
+## 24. 曲ごとの主旋律 (2027-01)
+
+主旋律の音色を曲ごとに違って聞こえるようにした (`LEADS`、`sound::pick_alt`。専用の乱数 `alt:lead`)。音符とほかのトラックは変わらない。
+
+| 候補 | 重み | 音 |
+|---|---|---|
+| エレピ (定番) | 0.55 | 今までの `deep_keys` |
+| オルガン | 0.15 | `house_organ` を回転スピーカー風に 6 Hz で揺らす |
+| 丸めたアナログ | 0.15 | `synth_lead` を 1 オシレータにし、2 kHz で丸める (グライド無し) |
+| 笛 | 0.15 | `techno_vox` の立ち上がりを 40 ms にし、1 オクターブ上のサインを 0.35、遅れて入る 5 Hz のビブラート |
+
+- **前の候補を替えた理由**: 前はエレピ 69 %・オルガンのスタブの単音 31 % (400 曲)。2.5 kHz のローパスを通すと、この 2 つの倍音の差は 2.1 dB しか無かった。
+- **音の距離** (dB。1〜12 倍音の大きさの差の RMS / 立ち上がりと余韻の差の RMS): 前は 2.1 / 1.2。今はエレピとの差がオルガン 12〜13 / 1.4〜2.1、
+  アナログ 6〜9 / 2.1〜3.4、笛 5〜6 / 7〜9。
+- エレピのほかは、左右の揺れ (トレモロ) を 0.3 → 0.15 に浅くした。歪みは足していない。
+- オルガン・アナログ・笛には、打撃の層 (`lead_pluck`・`lead_click`) を重ねない (`deep_bad`)。頭が硬くなると立ち上がりの違いが消える。
+- **揺らす理由**: 倍音の少ない音が伸びると、ブレイクの深い残響で左右のどちらかに片寄る (揺らさないオルガンで L/R の差が最大 4.1 dB、揺らすと 2.5 dB)。
+  今までのエレピでも起きていて (最大 3.6 dB の曲がある)、そちらは変えていない。
+- 場面で替わる音色 (`lead_alt`) の音量は `lead_db` で合わせる。ブレイクの物理ピアノ (20 章) は、エレピの曲か、替えの音色がエレピの曲だけ。
+- **残した近さ**: `lead_alt` の Rhodes はエレピとほぼ同じ (1.9 / 0.2 dB)。エレピはこのジャンルの顔なので替えていない。
+- 検査は `deephouse_leads_vary` (割合・ほかのトラックが同じ・候補どうしの距離)。
+
+出典:
+- エレピ https://musicradar.com/tuition/tech/22-deep-house-production-tips-153784
+- オルガンと、フィルタで丸めたシンセのリード https://www.native-instruments.com/blogs/blog/how-to-make-a-deep-house-track
+- 1 オシレータのリードと少し遅い立ち上がり https://www.soundbridge.io/design-your-deep-house-lead
+- 笛のハウス https://finn-johannsen.de/2018/11/08/a-guide-to-flute-house/ 。合成の笛の作り方は載っておらず、音の組み方は **類推**。
+- 重みと、カットオフ・足す量の値は **推測**。

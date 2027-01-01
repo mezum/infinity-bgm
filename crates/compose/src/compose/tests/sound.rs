@@ -2666,6 +2666,123 @@ pub(super) fn lead_feats(pcm: &[f32]) -> LeadFeats {
     }
 }
 
+/// 主旋律の候補 2 つの音の距離 (dB) を測る値: 候補を強制した譜面の `lead` (EQ だけ通す) で A4・A5 あたりの音を 1 つずつ描き、頭 85 ms と胴 (150〜320 ms) の
+/// 1〜12 倍音の大きさ (基音比、−30 dB で打ち切り) と、包絡 (5〜350 ms の 6 点、最大比) を並べる。距離は [`colour_dist`]
+pub(super) fn lead_colour(s: &Score) -> Vec<[f64; 30]> {
+    let mut s = s.clone();
+    for t in &mut s.tracks {
+        t.fx.retain(|f| f.name() == "eq");
+    }
+    let power = |x: &[f64]| {
+        let n = x.len();
+        let tau = std::f64::consts::TAU;
+        let hann = |i: usize| 0.5 - 0.5 * (tau * i as f64 / n as f64).cos();
+        let mut re: Vec<f64> = x.iter().enumerate().map(|(i, v)| v * hann(i)).collect();
+        let mut im = vec![0.0; n];
+        fft(&mut re, &mut im);
+        let p: Vec<f64> = (0..n / 2).map(|k| re[k].powi(2) + im[k].powi(2)).collect();
+        (p, 48000.0 / n as f64)
+    };
+    ["1':4 .:4 .:2", "1'':4 .:4 .:2"]
+        .iter()
+        .map(|text| {
+            let pcm = solo_pcm(&s, "lead", text, Follow::None, 0).unwrap();
+            let x: Vec<f64> = pcm.chunks(2).map(|f| 0.5 * (f[0] + f[1]) as f64).collect();
+            // 基音: 200 Hz より上で、最大の −15 dB を超える一番低い山
+            let (p, df) = power(&x[..16384]);
+            let lo = (200.0 / df) as usize;
+            let max = p[lo..].iter().cloned().fold(0.0, f64::max);
+            let f0 = (lo..p.len() - 1)
+                .find(|&k| p[k] > max * 0.03 && p[k] >= p[k + 1])
+                .unwrap() as f64
+                * df;
+            let mut out = [0.0; 30];
+            for (i, part) in [&x[..4096], &x[7200..7200 + 8192]].iter().enumerate() {
+                let (p, df) = power(part);
+                let band = |k: usize| -> f64 {
+                    let at = |h: f64| ((h * f0 / df) as usize).min(p.len());
+                    p[at(k as f64 - 0.5)..at(k as f64 + 0.5)].iter().sum()
+                };
+                for k in 1..=12 {
+                    let db = 10.0 * (band(k).max(1e-20) / band(1)).log10();
+                    out[i * 12 + k - 1] = db.max(-30.0);
+                }
+            }
+            let env = [5, 20, 50, 100, 200, 350].map(|ms: usize| {
+                let w = &x[ms * 48 - 240..ms * 48 + 240];
+                (w.iter().map(|v| v * v).sum::<f64>() / 480.0).sqrt()
+            });
+            let max = env.iter().cloned().fold(1e-9, f64::max);
+            for (o, e) in out[24..].iter_mut().zip(env) {
+                *o = (20.0 * (e / max).max(1e-9).log10()).max(-30.0);
+            }
+            out
+        })
+        .collect()
+}
+
+/// [`lead_colour`] の (倍音の差の RMS, 包絡の差の RMS) を合わせた距離 (二乗和の平方根)
+pub(super) fn colour_dist(a: &[[f64; 30]], b: &[[f64; 30]]) -> f64 {
+    let ms = |r: std::ops::Range<usize>| {
+        let n = (a.len() * r.len()) as f64;
+        let d = a
+            .iter()
+            .zip(b)
+            .flat_map(|(x, y)| r.clone().map(move |i| (x[i] - y[i]).powi(2)));
+        d.sum::<f64>() / n
+    };
+    (ms(0..24) + ms(24..30)).sqrt()
+}
+
+/// 主旋律の候補の検査 (docs/genres/<ジャンル>.md の「曲ごとの主旋律」): 400 曲で候補 (`kind` が番号を返す) が `want` の割合 ±1 割、
+/// 候補を替えても主旋律 (`lead`・その替え・層・ブレイクだけのピアノ) のほかのトラックとバス・マスター・音符は変わらず、どの組も距離が `min` dB 以上
+pub(super) fn leads_vary(g: Genre, want: &[f64], min: f64, kind: fn(&Score) -> usize) {
+    use crate::compose::internals::sound::TIMBRE_FORCE;
+    if skip_genre(g) {
+        return;
+    }
+    let mut n = vec![0.0; want.len()];
+    for seed in 1..=400 {
+        n[kind(&generate(g, seed, &Options::default()))] += 1.0 / 400.0;
+    }
+    println!("{g:?} 割合 {n:.2?}");
+    assert!(
+        n.iter().zip(want).all(|(x, w)| (x - w).abs() <= 0.1),
+        "割合 {n:.2?}"
+    );
+    for seed in 1..=8 {
+        let forced: Vec<_> = (0..want.len())
+            .map(|k| {
+                TIMBRE_FORCE.set(Some(("lead".into(), k)));
+                let mut s = generate_draft(g, seed, &Options::default());
+                TIMBRE_FORCE.set(None);
+                let c = lead_colour(&s);
+                s.tracks.retain(|t| {
+                    t.name == "lead2" || !(t.name.starts_with("lead") || t.name == "keys_pno")
+                });
+                // バスは送る元 (主旋律を含む) を除いて比べる
+                for b in &mut s.buses {
+                    b.from.clear();
+                    b.sends.clear();
+                }
+                s.clips.retain(|_, c| c.notes.is_some());
+                ((s.tracks, s.buses, s.master, s.clips), c)
+            })
+            .collect();
+        for i in 0..forced.len() {
+            assert!(
+                forced[i].0 == forced[0].0,
+                "seed {seed} 候補 {i}: 音符かほかのトラックが変わる"
+            );
+            for j in 0..i {
+                let d = colour_dist(&forced[i].1, &forced[j].1);
+                println!("{g:?} seed {seed} 候補 {j}・{i}: 距離 {d:.1} dB");
+                assert!(d >= min, "seed {seed} 候補 {j}・{i}: 距離 {d:.1} dB");
+            }
+        }
+    }
+}
+
 /// 厚いリード (euro_thick_lead): NaN なし・音域の両端で破綻しない・ブロックサイズによらず同じ PCM・
 /// 厚みの指標 (胴・倍音の密度) が従来のシンセリフ用 (euro_hyper_saw) より上で、芯は中央 (左右の相関 0.8 以上・モノラル化で -1 dB 以内。曲のモノラル互換の余裕を食わない)
 #[test]

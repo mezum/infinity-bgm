@@ -673,13 +673,19 @@ pub static TECHNO: Table = Table {
     bad: never,
     layer_vol: None,
 };
+/// ディープハウス: 打撃の層はエレピだけ (オルガン・アナログ・笛は立ち上がりの柔らかさが違いなので、頭を硬くしない)
+fn deep_bad(core: &str, _body: &[&Layer], attack: Option<&Layer>) -> bool {
+    attack.is_some() && core != "DeepKeys"
+}
+
 pub static DEEP: Table = Table {
     cores: &[],
     bodies: &[&[], &[&DH_DBL], &[&DH_UP]],
     attacks: &[None, Some(&DH_PLUCK), Some(&DH_CLICK)],
     base: 0.0,
-    bad: never,
-    layer_vol: None,
+    bad: deep_bad,
+    // 曲ごとの芯は音源の大きさが違うので、層は定番の芯の音量に合わせる
+    layer_vol: Some(0.3),
 };
 pub static DUB: Table = Table {
     cores: &DUB_CORES,
@@ -713,7 +719,7 @@ pub static PSY: Table = Table {
     bad: psy_bad,
     layer_vol: None,
 };
-/// J-core (docs/genres/j-core.md 2 章、ユーザーの仕様): スーパーソーと FM (または矩形に近い FM) の芯の重ねが定番なので、
+/// J-core (docs/genres/j-core.md 2 章、ユーザーの仕様): スーパーソーと FM (またはゲーム機風のパルス) の芯の重ねが定番なので、
 /// 全曲で重ねる (芯は jcore の選択のまま)。今までの音は層なし (base 0) で、重ねた分だけ芯を下げて合計の大きさを保つ
 pub static JCORE: Table = Table {
     cores: &[],
@@ -721,7 +727,8 @@ pub static JCORE: Table = Table {
     attacks: &[None],
     base: 0.0,
     bad: never,
-    layer_vol: None,
+    // 曲ごとの芯は音源の大きさが違うので、層は定番の芯の音量に合わせる
+    layer_vol: Some(0.2),
 };
 /// チップチューン: 層のトラックは足さない (2A03 のチャンネル数)。芯の作りを `chip` で選ぶ
 pub static CHIP: Table = Table {

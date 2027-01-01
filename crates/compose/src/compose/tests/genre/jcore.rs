@@ -1,6 +1,7 @@
 //! jcore 専用のテスト (tests/sound.rs から移した) と、共通のテストが読む基準 (`LIMITS`)
 
 use super::super::common::*;
+use super::super::sound::leads_vary;
 use super::Limits;
 use crate::compose::*;
 
@@ -80,8 +81,7 @@ fn jcore_shape() {
 /// (エイリアシング) の量と、1 音の RMS。単音 (A5・A6・A7、ベースは A1・A2・A3) を 0.5 秒描画し、ハン窓の DFT で
 /// 20 Hz〜いちばん低い成分 (基音。ベースは 1 オクターブ下) の 0.9 倍の帯域のパワーの全体比を出す。
 /// どの音色・音域でも -40 dB 以下、NaN 無し。候補の表の音色は、パートの刻み (ベル・マリンバは 16 分、ほかは 8 分) の
-/// 1 小節の RMS の 3 音域の平均 (表の音量の倍率込み) が同じ表の先頭 (今までの音色) と ±1.5 dB 以内 (矩形に近いリードは
-/// `fm_lead` と)。`--nocapture` で表を出す。鍵盤 (`KEYS`) の音量はここでは比べない: 表の倍率は実際の譜面のラウドネス (LUFS) で
+/// 1 小節の RMS の 3 音域の平均 (表の音量の倍率込み) が同じ表の先頭 (今までの音色) と ±1.5 dB 以内。`--nocapture` で表を出す。鍵盤 (`KEYS`) とリード (`LEADS`) の音量はここでは比べない: 表の倍率は実際の譜面のラウドネス (LUFS) で
 /// 揃えていて、短いフレーズの RMS とは数 dB 食い違うので、`timbre_levels_matched` (±1.5 dB) に任せる
 #[test]
 fn jcore_fm_presets() {
@@ -91,14 +91,13 @@ fn jcore_fm_presets() {
     // (名前, 候補の表, 音域 (A3 からのオクターブ), 下端の倍率)
     let up = [2, 3, 4];
     let low = [-2, -1, 0];
-    let lead: &[Cand] = &[(fm_lead, 1.0, 1.0), (fm_square_lead, 1.0, SQUARE_GAIN)];
     let brass: &[Cand] = &[(fm_brass, 1.0, 1.0)];
     let tables: [(&str, &[Cand], [i32; 3], f64); 6] = [
         ("bass", BASS, low, 0.5),
         ("chords", CHORDS, up, 1.0),
         ("bells", BELLS, up, 1.0),
         ("keys", KEYS, up, 1.0),
-        ("lead", lead, up, 1.0),
+        ("lead", LEADS, up, 1.0),
         ("brass", brass, up, 1.0),
     ];
     let mut bad = vec![];
@@ -174,7 +173,7 @@ fn jcore_fm_presets() {
                 "{row} 平均 (倍率込み) {avg:.1} dB (先頭との差 {:+.1})",
                 avg - b
             );
-            if name != "keys" && (avg - b).abs() > 1.5 {
+            if !["keys", "lead"].contains(&name) && (avg - b).abs() > 1.5 {
                 bad.push(format!("{name}[{i}]: 先頭との音量の差 {:+.1} dB", avg - b));
             }
         }
@@ -787,4 +786,20 @@ fn jcore_spec() {
     ];
     let bad: Vec<&str> = checks.iter().filter(|c| !c.1).map(|c| c.0).collect();
     assert!(bad.is_empty(), "{bad:?}");
+}
+
+/// 曲ごとの主旋律 (docs/genres/j-core.md 11 章): 定番の FM リード・25 % のパルス・細いパルス ([`leads_vary`])
+#[test]
+fn jcore_leads_vary() {
+    leads_vary(Genre::JCore, &[0.55, 0.25, 0.2], 7.0, |s| {
+        let lead = s.tracks.iter().find(|t| t.name == "lead").unwrap();
+        let crate::score::Instrument::Plugin(p) = &lead.inst else {
+            panic!("主旋律が fm4 でない")
+        };
+        match (p.params.num("op4_level"), p.params.num("op3_level")) {
+            (Ok(1.0), _) => 0,
+            (_, Ok(0.0)) => 1,
+            _ => 2,
+        }
+    });
 }
