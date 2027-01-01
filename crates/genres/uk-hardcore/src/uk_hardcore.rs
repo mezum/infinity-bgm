@@ -86,6 +86,9 @@ pub const DEF: GenreDef = GenreDef {
         ],
         // 2 小節の区切りの息継ぎの置き方 (docs/melody.md 6.29)
         breath: crate::compose::melody::Breath::MIX,
+        // 区切りの前と最後のサビの山で、高い方へ広げる (docs/melody.md 6.30。割合は推測)
+        lift_edge: 0.6,
+        lift_peak: 0.9,
         ..crate::compose::melody::ThemeDef::DEFAULT
     },
     form: FormDef {
