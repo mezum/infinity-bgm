@@ -1,5 +1,6 @@
 //! rawstyle から上げた部品。使うジャンル: rawstyle・gabber・uk-hardcore (`hardclip`)
 
+use crate::compose::sound::fx;
 use crate::compose::{Builder, Part, Plan};
 use crate::fx::FxSpec;
 use ibgm_sdk::Value::{Bool, Num};
@@ -99,6 +100,48 @@ pub fn hardclip_os(drive: f32, ceiling: f32, bias: f32) -> FxSpec {
     )
 }
 
+/// ハードコアのキックの追加の 1 段 (EQ → 歪み → EQ。docs/genres/gabber.md 18 章): 低域を引き 700 Hz を持ち上げてから潰すので、
+/// 歪みが中域に付き、後ろの EQ で戻した低域の芯は太ったままになる。`low`・`mid` は後ろの EQ の 150 Hz 以下と山 (dB)、`freq` は山の位置 (Hz)
+pub fn grind_kick(low: f32, mid: f32, freq: f32) -> [FxSpec; 3] {
+    grind(
+        (-9.0, 9.0, 700.0),
+        4.0,
+        fx!(Eq {
+            low: low,
+            mid2: mid,
+            mid2_freq: freq,
+            mid2_q: 0.7
+        }),
+    )
+}
+
+/// ハードコアのベースの追加の 1 段 ([`grind_kick`] と同じ形)。太る 300 Hz を後ろの EQ で引く
+pub fn grind_bass(low: f32, mid: f32, freq: f32) -> [FxSpec; 3] {
+    grind(
+        (-6.0, 6.0, 900.0),
+        3.0,
+        fx!(Eq {
+            low: low,
+            mid: -4.0,
+            mid_freq: 300.0,
+            mid2: mid,
+            mid2_freq: freq,
+            mid2_q: 0.7
+        }),
+    )
+}
+
+/// 前の EQ (150 Hz 以下 dB, 山 dB, 山 Hz) → ハードクリップ → 後ろの EQ
+fn grind((low, mid, mid_freq): (f32, f32, f32), drive: f32, back: FxSpec) -> [FxSpec; 3] {
+    let front = fx!(Eq {
+        low: low,
+        mid: mid,
+        mid_freq: mid_freq,
+        mid_q: 0.7
+    });
+    [front, hardclip_os(drive, 0.5, 0.05), back]
+}
+
 /// hardstyle 系のベースの系統 1 つ: (プリセット, 音量の倍率, 歪み (hardclip) の drive, 歪みの後のローパス Hz)。
 /// 音量の倍率は同じフレーズのソロの RMS を `hs_rev_bass` に揃える値 (検査 `hs_bass_families`)
 pub struct HsBass {
@@ -167,7 +210,7 @@ pub fn hs_bass(
     hp: f32,
     drive: f32,
 ) -> usize {
-    use crate::compose::sound::{fx, sidechain, step, synth};
+    use crate::compose::sound::{sidechain, step, synth};
     use crate::synth::Preset;
     let i = crate::compose::Rng::new(p.seed, "hs-bass").below(HS_BASSES.len());
     let x = crate::compose::sound::timbre("bass", &HS_BASSES, i, |x| x.gain);

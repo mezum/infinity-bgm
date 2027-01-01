@@ -79,9 +79,9 @@ fn gabber_shape() {
         let ok = matches!(&kick.inst, Instrument::Drum(d) if d.kit == DrumKit::Gabber
             && (d.decay - crate::compose::genre::gabber::kick_decay(bpm)).abs() < 1e-6);
         let clips = kick.fx.iter().filter(|f| f.name() == "hardclip").count();
-        if !ok || clips != 2 || !kick.fx.iter().any(|f| f.name() == "crush") {
+        if !ok || clips != 3 || !kick.fx.iter().any(|f| f.name() == "crush") {
             bad.push(format!(
-                "{seed}: キックがキット gabber (テンポの減衰) + hardclip 2 段 + crush でない"
+                "{seed}: キックがキット gabber (テンポの減衰) + hardclip 3 段 + crush でない"
             ));
         }
         rolls += kick

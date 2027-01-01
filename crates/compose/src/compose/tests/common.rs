@@ -409,3 +409,52 @@ pub(super) fn chroma_ornament(s: &Score, g: Genre, o: &stats::OutNote) -> bool {
                 })
         })
 }
+
+/// 歪みの成分 (dB): トラック `name` を曲の中と同じチェーン (サイドチェイン・残響込み。マスターは 12 dB 下げてコンプ・リミッタを避ける) で
+/// ソロにし、最後のドロップの頭の 8 小節で、チェーンの歪み (hardclip・drive・crush) を素通しにした音との差を測る。21 ms ごとに
+/// 素通しの音を一番近い大きさに合わせてから引くので、音量や EQ の違いは数えず、歪みで生まれた倍音と波形の潰れだけが残る。
+/// 音源の歪みも、シンセの声ごとの `filter.drive` は数える (キックの胴は数えない)。0 dB に近いほど歪みが強い (−20 dB で全体の 1 割の振幅)
+pub(super) fn grit(s: &Score, name: &str) -> f64 {
+    let (a, b) = (chain_solo(s, name, false), chain_solo(s, name, true));
+    let (mut d, mut e) = (0.0, 0.0);
+    for (x, y) in a.chunks(2048).zip(b.chunks(2048)) {
+        let dot = |p: &[f32], q: &[f32]| p.iter().zip(q).map(|(u, v)| (u * v) as f64).sum::<f64>();
+        let (xx, xy, yy) = (dot(x, x), dot(x, y), dot(y, y));
+        e += xx;
+        d += (xx - xy * xy / yy.max(1e-12)).max(0.0);
+    }
+    10.0 * (d / e.max(1e-12)).max(1e-12).log10()
+}
+
+/// [`grit`] の片方の描画。`clean` なら歪みを素通しにする
+pub(super) fn chain_solo(s: &Score, name: &str, clean: bool) -> Vec<f32> {
+    let mut x = s.clone();
+    x.tracks.retain(|t| t.name == name || t.name == "kick");
+    x.prune_buses();
+    x.master.volume *= 0.25;
+    for t in &mut x.tracks {
+        if t.name != name {
+            // サイドチェインの検出元としてだけ残す
+            t.volume = 0.0;
+            t.clips.retain(|c| c.param.as_deref() != Some("volume"));
+        } else if clean {
+            if let crate::score::Instrument::Synth(p) = &mut t.inst {
+                p.filter.drive = 0.0;
+            }
+            for f in &mut t.fx {
+                if ["hardclip", "drive", "crush"].contains(&f.name()) {
+                    *f = crate::compose::parts::rawstyle::hardclip(1.0, 1e6, 0.0);
+                }
+            }
+        }
+    }
+    let at = s
+        .sections
+        .iter()
+        .rfind(|x| x.kind == SectionKind::Drop)
+        .unwrap()
+        .at;
+    let pcm = render_until(&x, at + 7);
+    let from = crate::render::Renderer::new(&x).unwrap().meta().bars[at as usize - 1] as usize;
+    pcm[from * 2..].to_vec()
+}

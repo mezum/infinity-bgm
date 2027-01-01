@@ -16,7 +16,7 @@ use super::{
 use crate::compose::chord_turn::{Turn, TurnDef};
 use crate::compose::melody::{Contour, Figure, Motion as M, Op::*, Style};
 use crate::compose::parts::piano;
-use crate::compose::parts::rawstyle::hardclip;
+use crate::compose::parts::rawstyle::{grind_bass, grind_kick, hardclip};
 use crate::compose::sound::{adsr, duck, fx, sidechain, synth};
 use crate::compose::transition::{SPACE_BUSY, SpaceDef};
 use crate::compose::{Builder, Part, Plan, Rng, Sec};
@@ -360,15 +360,17 @@ const KICK_CLIP: (f32, f32, f32) = (3.5, 0.5, 0.08);
 fn mixed(b: &mut Builder, _: &Plan) {
     let t = b.tracks.iter_mut().find(|t| t.name == "kick").unwrap();
     t.fx.push(hardclip(KICK_CLIP.0, KICK_CLIP.1, KICK_CLIP.2));
+    // 中域をもう 1 段歪ませる。1.8 kHz は主旋律の帯域なので引く (docs/genres/uk-hardcore.md 22 章)
+    t.fx.extend(grind_kick(-1.0, -3.0, 1800.0));
     t.fx.push(fx!(Eq {
         mid: 2.0,
         mid_freq: 150.0,
         mid_q: 0.8,
         high: 10.0,
-        high_freq: 2000.0
+        high_freq: 2500.0
     }));
-    // EQ で伸びた山を、フェーダーの後で -2 dBFS に切る (マスターのリミッタで曲ごと潰さない。docs/genres/uk-hardcore.md 21 章)
-    t.fx.push(hardclip(1.0, 0.794 / t.volume, 0.0));
+    // EQ で伸びた山を、フェーダーの後で -1.7 dBFS に切る (マスターのリミッタで曲ごと潰さない。docs/genres/uk-hardcore.md 21 章)
+    t.fx.push(hardclip(1.0, 0.82 / t.volume, 0.0));
 }
 
 /// FM のピアノの曲の 8 割 (推測) は、ブレイクの主題を物理モデルのピアノで弾く (docs/genres/uk-hardcore.md 20 章)。
@@ -512,20 +514,22 @@ const BASSES: &[Bass] = &[
         (s.sub, s.filter.cutoff) = (0.4, BASS_CUT);
     }),
     // 裏の硬い saw: 頭を弾いてすぐ引く
-    (Preset::HsOffBass, 0.25, 0.34, |_| {}),
+    (Preset::HsOffBass, 0.25, 0.32, |_| {}),
     // ローリング: 暗い saw をフィルタの包絡で弾く (型「丸い / 硬い」も曲ごとに付く。`sound::uppers`)
-    (Preset::TranceRollingBass, 0.2, 0.31, |_| {}),
+    (Preset::TranceRollingBass, 0.2, 0.265, |_| {}),
     // 矩形: 中空で短い
-    (Preset::HsOffBass, 0.1, 0.27, |s| {
+    (Preset::HsOffBass, 0.1, 0.265, |s| {
         s.osc = Wave::Square;
         (s.sub, s.sustain) = (0.4, 0.3);
         (s.filter.cutoff, s.filter.env, s.filter.decay) = (600.0, 1.5, 0.05);
     }),
-    // アシッド: レゾナンスで鳴く
-    (Preset::TechnoAcid, 0.1, 0.3, |s| s.sub = 0.4),
+    // アシッド: レゾナンスで鳴く (歪ませると鳴きが前へ出て低域が下がるので、サインは多め)
+    (Preset::TechnoAcid, 0.1, 0.3, |s| s.sub = 0.56),
 ];
 /// ベースのカットオフ (曲ごとに 600〜900 Hz) の中央。候補のカットオフは同じ比で動かす
 const BASS_CUT: f32 = 750.0;
+/// 歪み ([`grind_bass`]) で増えた大きさを戻す倍率
+const BASS_TRIM: f32 = 0.84;
 
 const PATTERNS: &[(&str, &str)] = &[
     // スーパーソーの和音: 2 分の再打 (キックのポンプでうねる)
@@ -566,18 +570,21 @@ fn tracks(b: &mut Builder, p: &Plan, _ghost: bool) {
             s.glide = 0.0;
             s.filter.cutoff = (s.filter.cutoff * cut / BASS_CUT).round();
         }),
-        vol,
+        vol * BASS_TRIM,
         0.0,
-        vec![
-            fx!(Eq {
-                hp: 35.0,
-                mid: -2.0,
-                mid_freq: 300.0
-            }),
-            hardclip(2.5, 0.6, 0.0),
-            fx!(Eq { lp: 4500.0 }),
-            sidechain(4.0, 8.0, 1.0, 60.0),
-        ],
+        [
+            vec![
+                fx!(Eq {
+                    hp: 35.0,
+                    mid: -2.0,
+                    mid_freq: 300.0
+                }),
+                hardclip(2.5, 0.6, 0.0),
+            ],
+            grind_bass(4.0, 2.0, 700.0).into(),
+            vec![fx!(Eq { lp: 4000.0 }), sidechain(4.0, 8.0, 1.0, 60.0)],
+        ]
+        .concat(),
         (Follow::Root, -2),
     );
 
